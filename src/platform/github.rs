@@ -367,6 +367,10 @@ pub struct RepoLink {
     /// by the next source push, so it says the mirror is behind.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unmirrored_since: Option<u64>,
+    /// Toolsite made this repository (rather than linking one someone
+    /// already had), so its name is toolsite's to keep as `toolsite-<app>`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub made_here: bool,
 }
 
 impl RepoLink {
@@ -462,6 +466,16 @@ async fn link_for_repo(config: &Config, full_name: &str) -> Option<(String, Repo
 }
 
 // --- names ---------------------------------------------------------------------
+
+/// The name a repository toolsite makes goes by: `toolsite-` in front of
+/// whatever was asked for, unless it is there already.
+pub fn toolsite_name(asked: &str) -> String {
+    if asked.to_ascii_lowercase().starts_with("toolsite-") {
+        asked.to_string()
+    } else {
+        format!("toolsite-{asked}")
+    }
+}
 
 fn valid_repo_name(name: &str) -> bool {
     !name.is_empty()
@@ -969,8 +983,9 @@ pub async fn create(
     }
     // toolsite-<app> by default, so the repositories this site made are
     // recognisable in a long list and sort together.
-    let default_name = format!("toolsite-{app_name}");
-    let repo_name = repo_name.map(str::trim).filter(|s| !s.is_empty()).unwrap_or(&default_name);
+    // Every repository toolsite makes is named toolsite-<something>, so the
+    // organisation's list keeps them together whatever name was asked for.
+    let repo_name = &toolsite_name(repo_name.map(str::trim).filter(|s| !s.is_empty()).unwrap_or(app_name));
     if !valid_repo_name(repo_name) {
         return Err(format!("{repo_name} is not a repository name: letters, digits, '-', '_' and '.'"));
     }
@@ -1037,6 +1052,7 @@ pub async fn create(
         deployed: Some(Deployed { sha, at: now() }),
         disconnected_at: None,
         unmirrored_since: None,
+        made_here: true,
     };
     write_link(config, app_name, &link).await?;
     tracing::info!(app = %app_name, repo = %link.full_name(), "repository created");
@@ -1098,6 +1114,7 @@ pub async fn import(
         deployed: None,
         disconnected_at: None,
         unmirrored_since: None,
+        made_here: false,
     };
     let pulled = pull_into(config, app_name, &repo, &link).await?;
     link.last_push = Some(Push { at: now(), sha: pulled.sha });
@@ -1280,6 +1297,7 @@ pub async fn opt_out(config: &Config, app_name: &str) -> Result<String, String> 
         deployed: None,
         disconnected_at: Some(now()),
         unmirrored_since: None,
+        made_here: false,
     })
     .await?;
     tracing::info!(app = %app_name, "app opted out of a repository");
@@ -1334,6 +1352,65 @@ pub async fn auto_mirror(config: &Config, app_name: &str) -> Option<Result<RepoL
         }
     }
     Some(Err(last))
+}
+
+/// Renames a repository toolsite made that does not go by `toolsite-...`,
+/// and follows it in the link. A repository someone linked is theirs and
+/// keeps its name. Older links did not record who made the repository;
+/// the description toolsite writes, "<app> on toolsite", says so for them.
+/// Answers the renames made, as (app, old, new).
+pub async fn name_made_repositories(config: &Config) -> Vec<(String, String, String)> {
+    let mut renamed = Vec::new();
+    let Ok(app) = app_of(config) else { return renamed };
+    for (app_name, link) in linked_apps(config).await {
+        if link.repo.to_ascii_lowercase().starts_with("toolsite-") {
+            continue;
+        }
+        let Ok(token) = app.token(link.installation_id).await else { continue };
+        let auth = format!("Bearer {token}");
+        let path = format!("/repos/{}/{}", link.owner, link.repo);
+        let made_here = link.made_here
+            || match call(&app.api, &auth, reqwest::Method::GET, &path, None).await {
+                Ok((status, body)) if status.is_success() => body["description"].as_str() == Some(&format!("{app_name} on toolsite")),
+                _ => false,
+            };
+        if !made_here {
+            continue;
+        }
+        let mut done = None;
+        for attempt in 1..=3 {
+            let wanted = if attempt == 1 { toolsite_name(&link.repo) } else { format!("{}-{attempt}", toolsite_name(&link.repo)) };
+            match call(&app.api, &auth, reqwest::Method::PATCH, &path, Some(serde_json::json!({ "name": wanted }))).await {
+                Ok((status, body)) if status.is_success() => {
+                    done = Some(body["name"].as_str().unwrap_or(&wanted).to_string());
+                    break;
+                }
+                Ok((status, _)) if status.as_u16() == 422 => continue,
+                Ok((status, body)) => {
+                    tracing::warn!(app = %app_name, repo = %link.full_name(), %status, why = %api_message(&body), "repository not renamed");
+                    break;
+                }
+                Err(why) => {
+                    tracing::warn!(app = %app_name, repo = %link.full_name(), %why, "repository not renamed");
+                    break;
+                }
+            }
+        }
+        let Some(new_name) = done else { continue };
+        let followed = update_link(config, &app_name, |l| {
+            l.repo = new_name.clone();
+            l.made_here = true;
+        })
+        .await;
+        match followed {
+            Ok(_) => {
+                tracing::info!(app = %app_name, from = %link.full_name(), to = %format!("{}/{new_name}", link.owner), "repository renamed");
+                renamed.push((app_name, link.full_name(), format!("{}/{new_name}", link.owner)));
+            }
+            Err(why) => tracing::error!(app = %app_name, %why, "repository renamed but the link still names the old one; GitHub redirects it"),
+        }
+    }
+    renamed
 }
 
 /// A repository for every app that has source and no link yet, as the site
@@ -2326,7 +2403,7 @@ mod tests {
         let (entry, token) = deploy::create(&config, "shop", "github:o/r").await.unwrap();
         write_link(&config, "shop", &RepoLink {
             owner: "o".into(), repo: "r".into(), branch: "main".into(), directory: String::new(),
-            installation_id: 1, token_id: entry.id, connected_at: now(), last_push: None, deployed: None, disconnected_at: None, unmirrored_since: None,
+            installation_id: 1, token_id: entry.id, connected_at: now(), last_push: None, deployed: None, disconnected_at: None, unmirrored_since: None, made_here: false,
         }).await.unwrap();
         assert_eq!(linked_apps(&config).await.len(), 1);
         assert_eq!(link_for_repo(&config, "O/R").await.map(|(app, _)| app), Some("shop".to_string()));

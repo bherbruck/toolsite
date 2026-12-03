@@ -175,7 +175,7 @@ pub(crate) struct RepoRequest {
         description = "'status' says where the app's source is mirrored, the last push, which commit the live app came from, whether the repository is ahead of it, and the newest commits. 'discover' lists repositories tagged toolsite that no app is linked to yet, each with the import call to make (the app argument is ignored; pass any name). 'create' makes a new repository from the app's stored source (publish it with ?source first). 'import' links a repository you already have and pulls its branch into the app's source archive. 'pull' pulls the branch again. 'disconnect' forgets the link (the repository stays) and opts the app out: on a site that gives every app a repository, it is never given one again unless you 'create' it. Use it only for an app that must stay out of GitHub. 'installations' lists the accounts the GitHub App is installed on."
     )]
     pub(crate) action: String,
-    #[schemars(description = "For create: the repository name, default the app's slug. For import: owner/name of the existing repository.")]
+    #[schemars(description = "For create: the name after toolsite- (the repository is always toolsite-<name>), default the app's slug. For import: owner/name of the existing repository, which keeps its own name.")]
     pub(crate) repo: Option<String>,
     #[schemars(description = "For import: the branch to deploy from, default the repository's default branch.")]
     pub(crate) branch: Option<String>,
@@ -710,7 +710,7 @@ impl PageHost {
     }
 
     #[tool(
-        description = "Keep an app's source in a GitHub repository, with history. The repository is a mirror: publishing the source of a linked app pushes a commit (say why with ?source&message=...), and a push to the repository is pulled into the app's source archive. Nothing is built or run in GitHub; you build and publish from wherever you run, as always. 'create' needs the app's source to have been published with ?source, names the repository toolsite-<app> unless repo says otherwise, and tags it with the toolsite topic. Needs the site to be configured with a GitHub App (TOOLSITE_GITHUB_*); 'installations' tells you whether it is and on which accounts.",
+        description = "Keep an app's source in a GitHub repository, with history. The repository is a mirror: publishing the source of a linked app pushes a commit (say why with ?source&message=...), and a push to the repository is pulled into the app's source archive. Nothing is built or run in GitHub; you build and publish from wherever you run, as always. 'create' needs the app's source to have been published with ?source, always names the repository toolsite-<app> (toolsite-<repo> when repo is given), and tags it with the toolsite topic. Needs the site to be configured with a GitHub App (TOOLSITE_GITHUB_*); 'installations' tells you whether it is and on which accounts.",
         annotations(title = "Repository", read_only_hint = false, destructive_hint = false, idempotent_hint = false, open_world_hint = true)
     )]
     pub(crate) async fn app_repo(

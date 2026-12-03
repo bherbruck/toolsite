@@ -712,7 +712,7 @@ GitHub account, repository or token, and do not bring GitHub up; there is
 nothing for them to do.
 
 - `app_repo(app, "create")` makes a repository out of the source you
-  published with `?source`, named `toolsite-<app>` unless you say otherwise,
+  published with `?source`, always named `toolsite-<name>`,
   tagged with the `toolsite` topic.
 - `app_repo(app, "import", repo: "owner/name")` links a repository that
   already exists and pulls its branch into the app's source archive; fetch it

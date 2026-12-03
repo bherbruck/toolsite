@@ -261,6 +261,7 @@ mod fake_github {
         /// (sha, message), newest first.
         pub history: Vec<(String, String)>,
         pub tarball_downloads: usize,
+        pub description: String,
     }
 
     pub struct Fake {
@@ -305,6 +306,7 @@ mod fake_github {
                     topics: Vec::new(),
                     history: vec![(commit, "Initial commit".into())],
                     tarball_downloads: 0,
+                    description: String::new(),
                 },
             );
         }
@@ -352,7 +354,7 @@ mod fake_github {
             .route("/installation/repositories", get(installation_repos))
             .route("/orgs/{org}/repos", post(create_org_repo))
             .route("/user/repos", post(create_user_repo))
-            .route("/repos/{owner}/{repo}", get(get_repo))
+            .route("/repos/{owner}/{repo}", get(get_repo).patch(rename_repo))
             .route("/repos/{owner}/{repo}/topics", get(get_topics).put(put_topics))
             .route("/repos/{owner}/{repo}/git/ref/heads/{branch}", get(get_ref))
             .route("/repos/{owner}/{repo}/git/commits/{sha}", get(get_commit))
@@ -451,7 +453,7 @@ mod fake_github {
     }
 
     fn repo_json(r: &Repo) -> serde_json::Value {
-        serde_json::json!({ "name": r.name, "full_name": format!("{}/{}", r.owner, r.name), "owner": { "login": r.owner }, "default_branch": r.default_branch, "private": r.private })
+        serde_json::json!({ "name": r.name, "full_name": format!("{}/{}", r.owner, r.name), "owner": { "login": r.owner }, "default_branch": r.default_branch, "private": r.private, "description": r.description })
     }
 
     async fn create_org_repo(State(fake): State<Shared>, Path(org): Path<String>, headers: HeaderMap, Json(body): Json<serde_json::Value>) -> Response {
@@ -465,6 +467,7 @@ mod fake_github {
         }
         assert_eq!(body["auto_init"], true, "a new repository must be initialised or there is no branch to commit on");
         fake.add_repo(&org, &name, body["private"].as_bool().unwrap_or(false));
+        fake.repos.get_mut(&format!("{org}/{name}").to_lowercase()).unwrap().description = body["description"].as_str().unwrap_or("").to_string();
         (StatusCode::CREATED, Json(repo_json(fake.repo(&format!("{org}/{name}"))))).into_response()
     }
 
@@ -487,6 +490,24 @@ mod fake_github {
             Some(r) => Json(repo_json(r)).into_response(),
             None => (StatusCode::NOT_FOUND, Json(serde_json::json!({ "message": "Not Found" }))).into_response(),
         }
+    }
+
+    async fn rename_repo(State(fake): State<Shared>, Path((owner, repo)): Path<(String, String)>, headers: HeaderMap, Json(body): Json<serde_json::Value>) -> Response {
+        if let Err(r) = installed(&headers) {
+            return r;
+        }
+        let new = body["name"].as_str().unwrap_or("").to_string();
+        let mut fake = fake.lock().unwrap();
+        if fake.repos.contains_key(&format!("{owner}/{new}").to_lowercase()) {
+            return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({ "message": "name already exists on this account" }))).into_response();
+        }
+        let Some(mut r) = fake.repos.remove(&format!("{owner}/{repo}").to_lowercase()) else {
+            return (StatusCode::NOT_FOUND, Json(serde_json::json!({ "message": "Not Found" }))).into_response();
+        };
+        r.name = new.clone();
+        let json = repo_json(&r);
+        fake.repos.insert(format!("{owner}/{new}").to_lowercase(), r);
+        Json(json).into_response()
     }
 
     async fn get_topics(State(fake): State<Shared>, Path((owner, repo)): Path<(String, String)>, headers: HeaderMap) -> Response {
@@ -789,7 +810,7 @@ async fn creating_a_repository_pushes_the_source_and_a_readme_in_one_commit() {
         let fake = fake.lock().unwrap();
         let claims = fake.last_jwt_claims.as_ref().expect("no App JWT was presented");
         assert_eq!(claims["iss"], "12345");
-        let repo = fake.repo("acme/shop");
+        let repo = fake.repo("acme/toolsite-shop");
         assert!(repo.private);
         assert_eq!(repo.topics, ["toolsite"], "the repository was not tagged");
         assert_eq!(repo.commits_made, 1, "the project should land in one commit");
@@ -806,15 +827,15 @@ async fn creating_a_repository_pushes_the_source_and_a_readme_in_one_commit() {
     assert!(toolsite::platform::deploy::list(&config, "shop").await.is_empty(), "a deploy token was minted for a mirror");
 
     let link = toolsite::platform::github::link(&config, "shop").await.expect("no link recorded");
-    assert_eq!((link.owner.as_str(), link.repo.as_str(), link.branch.as_str()), ("acme", "shop", "main"));
+    assert_eq!((link.owner.as_str(), link.repo.as_str(), link.branch.as_str()), ("acme", "toolsite-shop", "main"));
     assert_eq!(link.deployed.as_ref().map(|d| d.sha.as_str()), Some(head.as_str()), "the live app should be the commit just pushed");
     let (_, page, _) = send(&config, get_as("/admin/apps/shop/repo", &session)).await;
-    assert!(page.contains("acme/shop"));
+    assert!(page.contains("acme/toolsite-shop"));
     assert!(page.contains("Pull from repository"));
     assert!(page.contains("The live app is the repository's head."), "{page}");
     assert!(page.contains("Add shop from toolsite"), "the commit list is missing");
     let (_, page, _) = send(&config, get_as("/admin/github", &session)).await;
-    assert!(page.contains("acme/shop"));
+    assert!(page.contains("acme/toolsite-shop"));
 
     // Twice is refused, and the repository is not touched again.
     let (_, _, headers) = send(
@@ -823,7 +844,7 @@ async fn creating_a_repository_pushes_the_source_and_a_readme_in_one_commit() {
     )
     .await;
     assert!(flash(&headers).contains("already connected"));
-    assert_eq!(fake.lock().unwrap().repo("acme/shop").commits_made, 1);
+    assert_eq!(fake.lock().unwrap().repo("acme/toolsite-shop").commits_made, 1);
 }
 
 #[tokio::test]
@@ -918,7 +939,7 @@ async fn publishing_source_to_a_linked_app_pushes_one_commit_with_the_publishers
     let (_, page, _) = send(&config, get_as("/admin/apps/shop/repo", &session)).await;
     let token = form_token_from(&page);
     send(&config, post_form("/admin/repo", &session, format!("token={token}&action=create&app=shop&installation=1&repo=shop&back=/admin/apps/shop/repo"))).await;
-    assert_eq!(fake.lock().unwrap().repo("acme/shop").commits_made, 1);
+    assert_eq!(fake.lock().unwrap().repo("acme/toolsite-shop").commits_made, 1);
 
     // The next publish: a new file, an old one gone, a message on the URL.
     let next = tgz(&[
@@ -932,10 +953,10 @@ async fn publishing_source_to_a_linked_app_pushes_one_commit_with_the_publishers
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert!(body.contains("pushed to acme/shop@main as "), "{body}");
+    assert!(body.contains("pushed to acme/toolsite-shop@main as "), "{body}");
     let head = {
         let fake = fake.lock().unwrap();
-        let repo = fake.repo("acme/shop");
+        let repo = fake.repo("acme/toolsite-shop");
         assert_eq!(repo.commits_made, 2, "one commit per publish");
         assert!(repo.files.contains_key("src/App.tsx"));
         assert!(!repo.files.contains_key("src/main.js"), "a file the project dropped is still in the repository");
@@ -954,7 +975,7 @@ async fn publishing_source_to_a_linked_app_pushes_one_commit_with_the_publishers
     let (status, body, _) = send(&config, put_plain(&format!("/upload/{ticket}?source"), next)).await;
     assert_eq!(status, StatusCode::OK);
     assert!(body.contains("unchanged"), "{body}");
-    assert_eq!(fake.lock().unwrap().repo("acme/shop").commits_made, 2);
+    assert_eq!(fake.lock().unwrap().repo("acme/toolsite-shop").commits_made, 2);
 
     // The message may also travel as a header.
     let third = tgz(&[("./package.json", b"{}"), ("./src/App.tsx", b"v3")]);
@@ -967,7 +988,7 @@ async fn publishing_source_to_a_linked_app_pushes_one_commit_with_the_publishers
         .unwrap();
     let (status, ..) = send(&config, request).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(fake.lock().unwrap().repo("acme/shop").history[0].1.lines().next(), Some("Third pass"));
+    assert_eq!(fake.lock().unwrap().repo("acme/toolsite-shop").history[0].1.lines().next(), Some("Third pass"));
 }
 
 #[tokio::test]
@@ -987,7 +1008,7 @@ async fn a_source_archive_arriving_by_deploy_token_is_stored_but_never_pushed_ba
     let (status, body, _) = send(&config, put_bytes("/deploy/shop?source&commit=0123456789abcdef0123456789abcdef01234567", &deploy_token, from_ci.clone())).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert!(!body.contains("pushed to"), "a pipeline's archive was pushed back: {body}");
-    assert_eq!(fake.lock().unwrap().repo("acme/shop").commits_made, 1, "the repository must not gain a commit");
+    assert_eq!(fake.lock().unwrap().repo("acme/toolsite-shop").commits_made, 1, "the repository must not gain a commit");
     assert_eq!(std::fs::read(dir.path().join("shop.source")).unwrap(), from_ci);
     // The pipeline said which commit it built: that is what is live now.
     let link = toolsite::platform::github::link(&config, "shop").await.unwrap();
@@ -1016,7 +1037,7 @@ async fn a_disconnected_link_does_not_push() {
     let (status, body, _) = send(&config, put_plain(&format!("/upload/{ticket}?source"), tgz(&[("./package.json", b"{}"), ("./new.js", b"1")]))).await;
     assert_eq!(status, StatusCode::OK);
     assert!(!body.contains("pushed to"), "{body}");
-    assert_eq!(fake.lock().unwrap().repo("acme/shop").commits_made, 1);
+    assert_eq!(fake.lock().unwrap().repo("acme/toolsite-shop").commits_made, 1);
 }
 
 #[tokio::test]
@@ -1034,8 +1055,8 @@ async fn the_repo_tab_says_when_the_repository_is_ahead_of_the_live_app() {
     // Somebody commits twice from a laptop.
     let newest = {
         let mut f = fake.lock().unwrap();
-        f.commit_from_outside("acme/shop", "src/a.js", b"a", "Add a");
-        f.commit_from_outside("acme/shop", "src/b.js", b"b", "Add b")
+        f.commit_from_outside("acme/toolsite-shop", "src/a.js", b"a", "Add a");
+        f.commit_from_outside("acme/toolsite-shop", "src/b.js", b"b", "Add b")
     };
     let (_, page, _) = send(&config, get_as("/admin/apps/shop/repo", &session)).await;
     assert!(page.contains("The repository is 2 commits ahead of the live app."), "{page}");
@@ -1343,7 +1364,7 @@ async fn a_source_archive_sent_in_chunks_pushes_with_its_message_like_the_put() 
     let (_, page, _) = send(&config, get_as("/admin/apps/shop/repo", &session)).await;
     let token = form_token_from(&page);
     send(&config, post_form("/admin/repo", &session, format!("token={token}&action=create&app=shop&installation=1&repo=shop&back=/admin/apps/shop/repo"))).await;
-    assert_eq!(fake.lock().unwrap().repo("acme/shop").commits_made, 1);
+    assert_eq!(fake.lock().unwrap().repo("acme/toolsite-shop").commits_made, 1);
 
     let next = tgz(&[("./package.json", b"{}"), ("./src/Phone.tsx", b"export default () => <p>phone</p>")]);
     let (is_error, text) = mcp_call(
@@ -1362,10 +1383,10 @@ async fn a_source_archive_sent_in_chunks_pushes_with_its_message_like_the_put() 
     let count = next.chunks(500).count();
     let (is_error, reply) = mcp_call(&config, "upload_finish", serde_json::json!({ "id": id, "chunks": count })).await;
     assert!(!is_error, "{reply}");
-    assert!(reply.contains("pushed to acme/shop@main as "), "{reply}");
+    assert!(reply.contains("pushed to acme/toolsite-shop@main as "), "{reply}");
 
     let fake = fake.lock().unwrap();
-    let repo = fake.repo("acme/shop");
+    let repo = fake.repo("acme/toolsite-shop");
     assert_eq!(repo.commits_made, 2, "one commit per publish");
     assert!(repo.files.contains_key("src/Phone.tsx"));
     let (_, message) = &repo.history[0];
@@ -1383,7 +1404,7 @@ async fn a_publish_the_repository_does_not_have_says_so_until_the_source_commits
     let (_, page, _) = send(&config, get_as("/admin/apps/shop/repo", &session)).await;
     let token = form_token_from(&page);
     send(&config, post_form("/admin/repo", &session, format!("token={token}&action=create&app=shop&installation=1&repo=shop&back=/admin/apps/shop/repo"))).await;
-    assert_eq!(fake.lock().unwrap().repo("acme/shop").commits_made, 1);
+    assert_eq!(fake.lock().unwrap().repo("acme/toolsite-shop").commits_made, 1);
     assert!(toolsite::platform::github::link(&config, "shop").await.unwrap().unmirrored_since.is_none());
 
     // A built bundle alone: live, and the reply says the repository lacks it.
@@ -1392,7 +1413,7 @@ async fn a_publish_the_repository_does_not_have_says_so_until_the_source_commits
     assert_eq!(status, StatusCode::OK, "{body}");
     assert!(body.contains("upload the project source") && body.contains("?source"), "{body}");
     assert!(!body.contains("GitHub") && !body.contains("github"), "a publish reply names GitHub, and agents tell people to get accounts: {body}");
-    assert_eq!(fake.lock().unwrap().repo("acme/shop").commits_made, 1, "a bundle is not source and is never committed");
+    assert_eq!(fake.lock().unwrap().repo("acme/toolsite-shop").commits_made, 1, "a bundle is not source and is never committed");
     let link = toolsite::platform::github::link(&config, "shop").await.unwrap();
     assert!(link.unmirrored_since.is_some(), "the mirror is not marked behind");
     let (_, repo_tab, _) = send(&config, get_as("/admin/apps/shop/repo", &session)).await;
@@ -1407,7 +1428,7 @@ async fn a_publish_the_repository_does_not_have_says_so_until_the_source_commits
     let ticket = upload_ticket(&config, "shop").await;
     let (status, body, _) = send(&config, put_plain(&format!("/upload/{ticket}?source&message=v2"), tgz(&[("./src/App.tsx", b"v2")]))).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert!(body.contains("pushed to acme/shop@main"), "{body}");
+    assert!(body.contains("pushed to acme/toolsite-shop@main"), "{body}");
     assert!(!body.contains("Last step: upload the project source"), "{body}");
     assert!(toolsite::platform::github::link(&config, "shop").await.unwrap().unmirrored_since.is_none());
 }
@@ -1530,4 +1551,42 @@ async fn an_app_on_several_accounts_with_none_named_is_told_why_and_nothing_is_m
     assert!(made.is_empty());
     assert!(left[0].1.contains("TOOLSITE_GITHUB_MIRROR_ACCOUNT"), "{left:?}");
     assert!(fake.lock().unwrap().repos.is_empty());
+}
+
+#[tokio::test]
+async fn a_repository_toolsite_makes_is_always_named_toolsite_and_an_old_one_is_renamed() {
+    let (fake, api) = fake_github::start().await;
+    let (_dir, config) = mirroring_server(&api, Some("acme"));
+    publish_app(&config, "checklists");
+    store_source(&config, "checklists");
+
+    // An agent asking for a bare name still gets the prefix.
+    let link = toolsite::platform::github::create(&config, "checklists", 1, Some("checklists"), true).await.unwrap();
+    assert_eq!(link.full_name(), "acme/toolsite-checklists");
+    assert!(link.made_here);
+
+    // A link from before, to a repository toolsite made under a bare name.
+    toolsite::platform::github::opt_out(&config, "checklists").await.unwrap();
+    {
+        let mut f = fake.lock().unwrap();
+        f.add_repo("acme", "old-checklists", true);
+        f.repos.get_mut("acme/old-checklists").unwrap().description = "checklists on toolsite".into();
+    }
+    toolsite::platform::github::import(&config, "checklists", 1, "acme/old-checklists", None, None).await.unwrap();
+    // And a repository someone else made, linked to another app.
+    publish_app(&config, "orders");
+    fake.lock().unwrap().add_repo("acme", "orders-app", true);
+    toolsite::platform::github::import(&config, "orders", 1, "acme/orders-app", None, None).await.unwrap();
+
+    let renamed = toolsite::platform::github::name_made_repositories(&config).await;
+    // The prefix goes in front of the name it had.
+    assert_eq!(renamed.len(), 1, "{renamed:?}");
+    assert_eq!(renamed[0].0, "checklists");
+    assert_eq!(renamed[0].2, "acme/toolsite-old-checklists");
+    assert_eq!(toolsite::platform::github::link(&config, "checklists").await.unwrap().full_name(), "acme/toolsite-old-checklists");
+    assert!(fake.lock().unwrap().repos.contains_key("acme/toolsite-old-checklists"));
+    assert_eq!(toolsite::platform::github::link(&config, "orders").await.unwrap().full_name(), "acme/orders-app", "a repository someone linked was renamed");
+
+    // Again: nothing to do.
+    assert!(toolsite::platform::github::name_made_repositories(&config).await.is_empty());
 }

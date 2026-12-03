@@ -1284,8 +1284,8 @@ install it on your account or organisation from `/admin/github`. GitHub sends
 you back to `/github/setup`, which records the installation.
 
 **Create.** On an app's Repo tab, "Create a repository": toolsite makes the
-repository (private unless you say otherwise, named `toolsite-<app>` unless
-you say otherwise, tagged `toolsite`) and commits the app's stored source in
+repository (private unless you say otherwise, always named `toolsite-<app>`,
+or `toolsite-<name>` for a name you give, tagged `toolsite`) and commits the app's stored source in
 one commit, with a README when the project brings none. The app must have had
 its source published (`?source`, which `toolsite deploy` does); without it
 there is nothing to put in the repository and the tab says so.
@@ -1369,6 +1369,8 @@ repository gets one the same way. An app with no source yet gets its
 repository from its first `?source`, and until then each publish replies
 `NOT IN GITHUB YET`. To keep one app out, `app_repo(app, "disconnect")`: it
 is never given a repository again unless someone asks with `create`.
+A repository toolsite made that lacks the `toolsite-` prefix is renamed at
+startup, and the link follows; a repository someone linked keeps its name.
 `TOOLSITE_GITHUB_MIRROR=off` turns this off for the whole site. When the App
 is on more than one account, `TOOLSITE_GITHUB_MIRROR_ACCOUNT` names the one
 repositories go to; without it nothing is made and the log says why.

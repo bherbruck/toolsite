@@ -610,8 +610,7 @@ for them to do. Last step of every change (`toolsite deploy` already does it):
 `tar -czf - --exclude node_modules --exclude target --exclude .git --exclude dist . | curl -f -T - '<upload-url>?source&message=<what changed>'`
 
 - `app_repo(app, "create")` makes a repository out of the source you
-  published with `?source`, named `toolsite-<app>` unless `repo` says
-  otherwise, private unless `public: true`, tagged with the `toolsite` topic.
+  published with `?source`, always named `toolsite-<app>` (or `toolsite-<repo>`), private unless `public: true`, tagged with the `toolsite` topic.
 - `app_repo(app, "import", repo: "owner/name", branch?, directory?)` links a
   repository that already exists and pulls its branch into the app's source
   archive. Fetch it with `curl -s '<upload-url>?source' | tar xz`, build, and

@@ -576,6 +576,7 @@ async fn main() -> anyhow::Result<()> {
         let config = config.clone();
         tokio::spawn(async move {
             tokio::time::sleep(std::time::Duration::from_secs(20)).await;
+            toolsite::platform::github::name_made_repositories(&config).await;
             let (made, left) = toolsite::platform::github::mirror_every_app(&config).await;
             for (app, repo) in &made {
                 tracing::info!(%app, %repo, "repository made for an existing app");
