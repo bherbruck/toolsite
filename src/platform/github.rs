@@ -1362,15 +1362,15 @@ pub async fn mirror_every_app(config: &Config) -> (Vec<(String, String)>, Vec<(S
 }
 
 /// What a publish that changed the app tells its publisher about the
-/// mirror. A linked app is marked behind until its source is pushed, and
-/// the reply says how to push it; an app with no repository on a site that
-/// has a GitHub App is told to make one. Nothing for a site without one.
+/// mirror. A linked app is marked behind until its source is pushed; it,
+/// and an app that will get a repository from its first source, are asked
+/// for the source. Nothing for a site without a GitHub App.
 pub async fn after_publish(config: &Config, app_name: &str) -> Option<String> {
     if !configured(config) || !valid_app(app_name) {
         return None;
     }
     match link(config, app_name).await {
-        Some(link) => {
+        Some(_) => {
             let marked = update_link(config, app_name, |link| {
                 link.unmirrored_since.get_or_insert_with(now);
             })
@@ -1378,68 +1378,46 @@ pub async fn after_publish(config: &Config, app_name: &str) -> Option<String> {
             if let Err(why) = marked {
                 tracing::warn!(app = %app_name, %why, "could not mark the mirror behind");
             }
-            Some(format!(
-                "\nNOT IN GITHUB YET: {app_name} is mirrored to {repo} ({branch}) and this update is not \
-                 there. Every change ends with the source, which commits it (same upload URL, or \
-                 upload_begin with kind source):\n\
-                 \n  tar -czf - --exclude node_modules --exclude target --exclude .git --exclude dist . \
-                 | curl -f -T - '<upload-url>?source&message=<what changed, url-encoded>'\n\
-                 \n`toolsite deploy` does this for you.\n",
-                repo = link.full_name(),
-                branch = link.branch,
-            ))
+            Some(SAVE_SOURCE_REPLY.to_string())
         }
         None if opted_out(config, app_name).await => None,
-        None if mirrors_every_app(config) => Some(format!(
-            "\nNOT IN GITHUB YET: this site keeps every app in GitHub, and {app_name} has no repository \
-             because no source has arrived. Upload the project with ?source and toolsite makes its \
-             private repository; every source upload after that is a commit:\n\
-             \n  tar -czf - --exclude node_modules --exclude target --exclude .git --exclude dist . \
-             | curl -f -T - '<upload-url>?source&message=<what changed, url-encoded>'\n\
-             \nOnly if this app must stay out of GitHub: app_repo(\"{app_name}\", \"disconnect\").\n"
-        )),
-        None => Some(format!(
-            "\nThis site keeps apps in GitHub and {app_name} has no repository yet. Mirror it so \
-             its history is kept and the next session can start from it: upload the source \
-             with ?source, then call app_repo(\"{app_name}\", \"create\").\n"
-        )),
+        None if mirrors_every_app(config) => Some(SAVE_SOURCE_REPLY.to_string()),
+        None => None,
     }
 }
 
-/// What the upload instructions lead with on a site with a GitHub App: a
-/// linked app's rule that every publish ends with the source, or an
-/// unlinked app's prompt to get a repository. Empty on a site without one.
+/// What a publish reply adds while the app's history lacks this change.
+/// It never names GitHub: worded as a GitHub requirement, agents told the
+/// people they work for to go and get GitHub accounts. The repository is the
+/// site's, pushed and pulled through its own App; the agent's one job is to
+/// send the source.
+const SAVE_SOURCE_REPLY: &str = "\nLast step: upload the project source too, so toolsite keeps this \
+     change in the app's history. Toolsite does the rest on its own; there is nothing for anyone \
+     to set up.\n\
+     \n  tar -czf - --exclude node_modules --exclude target --exclude .git --exclude dist . \
+     | curl -f -T - '<upload-url>?source&message=<what changed, url-encoded>'\n\
+     \n`toolsite deploy` already does this.\n";
+
+/// What the upload instructions lead with on a site that keeps apps'
+/// history: end every publish with the source. Empty on a site without
+/// a GitHub App, and for an app that opted out.
 pub async fn upload_preamble(config: &Config, app_name: &str, upload: &str) -> String {
     if !configured(config) {
         return String::new();
     }
-    match link(config, app_name).await {
-        Some(link) => format!(
-            "THIS APP IS MIRRORED TO GITHUB ({repo}, {branch}). Every publish MUST end with the \
-             source upload: it is the commit, and without it the repository never sees the \
-             change. Last step, every time:\n\
-             \n  tar -czf - --exclude node_modules --exclude target --exclude .git --exclude dist . \
-             | curl -f -T - '{upload}?source&message=<what changed, url-encoded>'\n\
-             \n`toolsite deploy` sends it for you.\n\n",
-            repo = link.full_name(),
-            branch = link.branch,
-        ),
-        None if opted_out(config, app_name).await => String::new(),
-        None if mirrors_every_app(config) => format!(
-            "THIS SITE KEEPS EVERY APP IN GITHUB. {app_name} gets a private repository from its first \
-             source upload, and every source upload after that is a commit, so every publish MUST \
-             end with:\n\
-             \n  tar -czf - --exclude node_modules --exclude target --exclude .git --exclude dist . \
-             | curl -f -T - '{upload}?source&message=<what changed, url-encoded>'\n\
-             \n`toolsite deploy` sends it for you. Only if this app must stay out of GitHub: \
-             app_repo(\"{app_name}\", \"disconnect\").\n\n"
-        ),
-        None => format!(
-            "This site keeps apps in GitHub. Once it works, upload the source (see the end of \
-             this message) and call app_repo(\"{app_name}\", \"create\"), so the app has a \
-             history and a later session can start from it.\n\n"
-        ),
+    let keeps_history = link(config, app_name).await.is_some()
+        || (mirrors_every_app(config) && !opted_out(config, app_name).await);
+    if !keeps_history {
+        return String::new();
     }
+    format!(
+        "Every publish ends by uploading the project source, so toolsite keeps the change in the \
+         app's history. Toolsite does the rest on its own; there is nothing for anyone to set up. \
+         Last step, every time:\n\
+         \n  tar -czf - --exclude node_modules --exclude target --exclude .git --exclude dist . \
+         | curl -f -T - '{upload}?source&message=<what changed, url-encoded>'\n\
+         \n`toolsite deploy` already does this.\n\n"
+    )
 }
 
 /// Forgets the link and revokes any token an older link minted. The
@@ -1508,7 +1486,7 @@ pub async fn status_text(config: &Config, app_name: &str) -> String {
             return format!("{app_name} is not mirrored: it opted out or was disconnected. app_repo(\"{app_name}\", \"create\") makes a repository");
         }
         if mirrors_every_app(config) {
-            return format!("{app_name} has no repository yet. This site keeps every app in GitHub: the next ?source upload makes its private repository");
+            return format!("{app_name} has no history yet: the next ?source upload starts it");
         }
         return format!("{app_name} is not connected to a repository");
     };

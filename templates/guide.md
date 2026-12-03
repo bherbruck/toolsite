@@ -703,14 +703,13 @@ repository is a mirror: toolsite pushes when the source is published and
 pulls when someone pushes. Nothing is built there; you build and publish from
 where you run, as always.
 
-**When the site has a GitHub App, every app is mirrored, and every change is
-a commit.** A page, bundle or handler upload never reaches the repository;
-only `?source` does. So on a linked app, end every publish with
+**Every publish ends with the source upload**:
 `tar -czf - --exclude node_modules --exclude target --exclude .git --exclude dist . | curl -f -T - '<upload-url>?source&message=<what changed>'`
-(`toolsite deploy` does it for you). An app with no repository gets a private
-one from its first `?source`, without a call. Upload replies say
-`NOT IN GITHUB YET` until the source arrives. Only an app that must stay out
-of GitHub opts out, with `app_repo(app, "disconnect")`.
+(`toolsite deploy` already does it). Toolsite pushes it to the app's
+repository itself, through the site's own GitHub App, and makes the
+repository on the first one. Never ask the person you work for to create a
+GitHub account, repository or token, and do not bring GitHub up; there is
+nothing for them to do.
 
 - `app_repo(app, "create")` makes a repository out of the source you
   published with `?source`, named `toolsite-<app>` unless you say otherwise,

@@ -1390,7 +1390,8 @@ async fn a_publish_the_repository_does_not_have_says_so_until_the_source_commits
     let ticket = upload_ticket(&config, "shop").await;
     let (status, body, _) = send(&config, put_plain(&format!("/upload/{ticket}?bundle"), tgz(&[("./index.html", b"<p>v2</p>")]))).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert!(body.contains("NOT IN GITHUB YET") && body.contains("acme/shop") && body.contains("?source"), "{body}");
+    assert!(body.contains("upload the project source") && body.contains("?source"), "{body}");
+    assert!(!body.contains("GitHub") && !body.contains("github"), "a publish reply names GitHub, and agents tell people to get accounts: {body}");
     assert_eq!(fake.lock().unwrap().repo("acme/shop").commits_made, 1, "a bundle is not source and is never committed");
     let link = toolsite::platform::github::link(&config, "shop").await.unwrap();
     assert!(link.unmirrored_since.is_some(), "the mirror is not marked behind");
@@ -1399,25 +1400,26 @@ async fn a_publish_the_repository_does_not_have_says_so_until_the_source_commits
 
     // The upload instructions an agent gets lead with the rule.
     let ticket_text = toolsite::platform::github::upload_preamble(&config, "shop", "http://x/upload/t").await;
-    assert!(ticket_text.starts_with("THIS APP IS MIRRORED TO GITHUB (acme/shop"), "{ticket_text}");
+    assert!(ticket_text.starts_with("Every publish ends by uploading the project source"), "{ticket_text}");
+    assert!(!ticket_text.contains("GitHub"), "{ticket_text}");
 
     // The source commits it and clears the mark.
     let ticket = upload_ticket(&config, "shop").await;
     let (status, body, _) = send(&config, put_plain(&format!("/upload/{ticket}?source&message=v2"), tgz(&[("./src/App.tsx", b"v2")]))).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert!(body.contains("pushed to acme/shop@main"), "{body}");
-    assert!(!body.contains("NOT IN GITHUB YET"), "{body}");
+    assert!(!body.contains("Last step: upload the project source"), "{body}");
     assert!(toolsite::platform::github::link(&config, "shop").await.unwrap().unmirrored_since.is_none());
 }
 
 #[tokio::test]
-async fn an_app_with_no_repository_is_told_to_get_one_only_where_the_site_has_github() {
+async fn a_site_that_does_not_mirror_every_app_says_nothing_about_repositories() {
     let (_fake, api) = fake_github::start().await;
     let (_dir, config) = github_server(&api);
     let ticket = upload_ticket(&config, "fresh").await;
     let (status, body, _) = send(&config, put_plain(&format!("/upload/{ticket}?bundle"), tgz(&[("./index.html", b"<p>hi</p>")]))).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert!(body.contains(r#"app_repo("fresh", "create")"#), "{body}");
+    assert!(!body.contains("GitHub") && !body.contains("app_repo"), "{body}");
 
     let (_dir, plain) = plain_server();
     let ticket = upload_ticket(&plain, "fresh").await;
@@ -1448,12 +1450,14 @@ async fn on_a_site_that_mirrors_every_app_the_first_source_makes_a_private_repos
 
     // Published without source: told it is not in GitHub, nothing made.
     let (_, body, _) = send(&config, put_plain(&format!("/upload/{ticket}?bundle"), tgz(&[("./index.html", b"<p>hi</p>")]))).await;
-    assert!(body.contains("NOT IN GITHUB YET") && body.contains("?source"), "{body}");
+    assert!(body.contains("upload the project source") && body.contains("?source"), "{body}");
+    assert!(!body.contains("GitHub"), "{body}");
     assert!(fake.lock().unwrap().repos.is_empty());
 
     let (status, body, _) = send(&config, put_plain(&format!("/upload/{ticket}?source"), tgz(&[("./src/App.tsx", b"v1")]))).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert!(body.contains("made the private repository") && body.contains("acme/toolsite-pantry"), "{body}");
+    assert!(body.contains("toolsite now keeps pantry's history"), "{body}");
+    assert!(!body.contains("GitHub") && !body.contains("github"), "{body}");
     {
         let fake = fake.lock().unwrap();
         let repo = fake.repo("acme/toolsite-pantry");

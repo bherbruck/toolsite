@@ -233,11 +233,10 @@ pub(crate) async fn store_for_publisher(
         if is_source {
             match crate::platform::github::auto_mirror(config, &app).await {
                 Some(Ok(link)) => {
+                    tracing::info!(app = %app, repo = %link.full_name(), "history started from the first source");
                     let note = format!(
-                        "made the private repository {} ({}) for {app}, holding this source. Every source \
-                         upload from now on is a commit; say what changed with &message=...\n",
-                        link.url(),
-                        link.branch
+                        "toolsite now keeps {app}'s history; every source upload from here on is saved in it. \
+                         Say what changed with &message=... Nothing else to do.\n"
                     );
                     return with_note(response, &note).await;
                 }
