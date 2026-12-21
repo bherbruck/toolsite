@@ -1,10 +1,11 @@
 # Postgres scale-out: design note
 
 Status: step 1 is built (PRs 1 to 11) and tried in the container (PR 12,
-section 9); steps 2 to 5 are proposals. Written against `main` at
+section 9); steps 2 to 5 are proposals, and step 6, the builder role
+(section 6.5), is a proposal ready to build. Written against `main` at
 `e8bce6d`; the "As built" notes record where the build departed from it.
 
-The approved plan has four steps:
+The approved plan has six steps:
 
 1. Platform state in Postgres when `DATABASE_URL` is set. App bundles and
    handlers in the bucket. SQLite and files stay the zero-config default.
@@ -17,8 +18,12 @@ The approved plan has four steps:
    own reverse proxy in the same binary, the only public entry point.
    `TOOLSITE_ROLE` takes a comma list: `all` (default), `control,edge`,
    `edge`, `control`, `worker`.
+6. A **builder** role (added by the owner): the same binary with
+   `TOOLSITE_ROLE=builder` as a second service or container, or
+   `all,builder` in one process, building an app's front end and handler
+   from uploaded source. Independent of steps 2 to 5 (section 6.5).
 
-This note covers step 1 in detail and says where steps 2 to 5 attach, so that
+This note covers step 1 in detail and says where steps 2 to 6 attach, so that
 step 1 leaves the right hooks and does not need to be redone.
 
 Terms used here:
@@ -1010,6 +1015,157 @@ facts from the socket, so file mode and single-runner sites behave as today.
 - `ports::listen` takes its port map and target as arguments, so the same
   code can run in an edge.
 
+### 6.5 Builder role
+
+**Why.** Agents build on their own machine today. `toolsite deploy`
+(`cli/src/main.rs`: `package_manager`, `build_front_end`, `build_handler`)
+runs the npm, pnpm, yarn or bun build and `cargo build --release --target
+wasm32-wasip2` on `handler/`, then uploads `dist` as `?bundle`, the wasm as
+`?handler`, and the tree as `?source`. A person on claude.ai, in Cowork or
+on a laptop without cargo or node cannot build at all. The builder builds
+on the server from the uploaded source.
+
+**Shape.** A second service or container from the same image, with
+`TOOLSITE_ROLE=builder`. Toolsite does not depend on where it runs. Its
+image is a `builder` Dockerfile target: the runtime image plus the Rust
+toolchain with `wasm32-wasip2`, and Node with npm, pnpm, yarn and bun. The
+compile stage holds the name `builder` today and is renamed `compile`. The
+target runs unchanged on every host below. The builder is not exposed
+publicly. All configuration is environment only: `TOOLSITE_BUILDER_URL`
+and `TOOLSITE_BUILDER_TOKEN` on control, `TOOLSITE_BUILDER_TOKEN` and
+`TOOLSITE_BUILDER_CACHE` (the cache path) on the builder. Control reaches it
+as it reaches the screenshot sidecar from `TOOLSITE_BROWSER_URL`
+(`platform/screenshot.rs`). It is not in `state.runners`, because it has no
+database.
+
+**Running it.**
+
+| Host | Shape | What isolates it |
+|---|---|---|
+| A single host, plain Docker | Two `docker run`s on one user-defined network; the builder publishes no port; a named volume for the cache | The network admits only containers on it. Docker alone cannot stop a build reaching the host's other ports or the internet |
+| docker compose | A `builder` service with no `ports:`, on an `internal: true` network shared with toolsite, a named volume for the cache | The internal network has no route out, so builds that need registries also join a second, outbound network; compose cannot limit that egress by destination |
+| Kubernetes | A Deployment and a ClusterIP Service; `securityContext` with `runAsNonRoot` and `readOnlyRootFilesystem`, the work and cache directories the only writable mounts; resource limits; a PVC or `emptyDir` for the cache | A NetworkPolicy: ingress only from toolsite pods, egress to no cluster address (registries only, where the CNI enforces it) |
+| Railway | A second service with no public domain, private networking, a volume for the cache | The private network reaches every service in the project; Railway has no per-service egress rule, so the token and the absence of secrets are the defence |
+| Single process (bare metal or one container) | `TOOLSITE_ROLE=all,builder`; control spawns the builder as a child process. Toolchains from the `all-builder` image target, or from the host's `PATH` under systemd or `cargo run` | `TOOLSITE_BUILD_USER` (a separate uid) and a cleared environment; no network boundary. With `TOOLSITE_BUILD_ISOLATION=none`, nothing (below) |
+
+**Single process.** Opt-in: `TOOLSITE_ROLE=all,builder`, in the comma-list
+grammar of 6.3. Plain `all` stays as it is today. The same mode serves one
+container and a bare-metal host (a systemd unit, or `cargo run` on a dev
+box). Control spawns `toolsite` in builder mode as a child process,
+speaking the same HTTP API over a localhost port or a unix socket with the
+same token, so control's code does not change.
+
+Toolchains: in a container, from an image target, `all-builder`, that adds
+them to the runtime image, so the default image stays small; the Dockerfile
+has both targets. On bare metal, from the host's `PATH`: cargo with the
+`wasm32-wasip2` target, node, and the package managers. The boot log says
+which were found, and `?build` is refused plainly for whatever is missing.
+
+`TOOLSITE_BUILD_USER=<user>` names the unprivileged account builds run as.
+The child:
+
+- runs as that uid, with its environment cleared, so no secret is
+  inherited. The builder's boot guard runs on the child's environment, as
+  it does in a standalone builder;
+- owns each build's temporary directory and its cache directory;
+- cannot read `DATA_DIR` or `.site/`, which are owned by toolsite's uid with
+  mode 0700, nor the parent's `/proc/<pid>/environ`, which another uid
+  cannot read.
+
+Switching to that user needs root or `CAP_SETUID` and `CAP_SETGID`. A
+container starts as root (the image has no `USER` today); a systemd unit
+can grant the two with `AmbientCapabilities`, so toolsite need not run as
+root.
+
+Without a separate user, builds run as toolsite's own user and can read
+everything it can: the data, the site key, sealed settings. That is
+acceptable only on a single-person dev box. It needs an explicit
+`TOOLSITE_BUILD_ISOLATION=none`, which logs a warning at boot; with neither
+that nor `TOOLSITE_BUILD_USER`, `all,builder` refuses to start.
+
+Either way it is weaker than a separate container (section 7): the kernel
+and the network namespace are shared, so a build can reach toolsite's own
+ports on localhost and anything the host can reach. Recommendation: the
+single process for a single host or a home deployment; a separate container
+wherever builds come from people the owner does not fully trust.
+
+Later, where the host has it: each build in a transient systemd scope
+(`systemd-run` with `PrivateTmp`, `ProtectSystem`, a reduced capability set,
+`IPAddressDeny`), or under bubblewrap. The child starts builds through one
+seam, so these slot in without a change to control or to `POST /build`.
+
+Later, on Kubernetes: one Job or pod per build, so no build ever shares a
+process or a filesystem with another. `POST /build` stays the same, so that
+change fits behind it. A Kubernetes manifest example is a follow-up; the
+repository has no `deploy/` directory yet, so it would start one.
+
+The builder is the first role actually built. Its PR introduces the
+`TOOLSITE_ROLE` parser, which accepts `all`, `builder` and `all,builder`
+now; `control`,
+`worker` and `edge` join it in 6.3 and 6.4.
+
+**It holds no secrets, on purpose.** No `DATABASE_URL`, no
+`TOOLSITE_SECRET_KEY`, no data volume, no app settings. A builder refuses to
+start when `DATABASE_URL`, the secret key, a sign-in provider's secret or
+the GitHub App's key is set. It mounts only `/healthz` and `POST /build` on
+its internal port, the second behind the bearer check. It never calls
+control; control calls it. A compromised builder can therefore only falsify
+the output of builds sent to it, and control treats that output as an
+untrusted upload (the bundle traversal defence, wasm validation). That is no
+more power than the app's own editor already has.
+
+**One recipe.** The CLI's detection and build code moves into a small
+shared crate, `crates/build`, used by the CLI and the builder, so a local
+`toolsite deploy` and a server build give the same result. The base path
+reaches the build as `TOOLSITE_BASE_PATH` (`/p/<app>/` in path mode, `/` on
+an app host), which the scaffold's front-end config reads.
+
+**Flow.**
+
+| Step | Where | What happens |
+|---|---|---|
+| 1 | Agent | Uploads the source with `?source&build`, through an upload ticket, `upload_finish`, or `/deploy` with a deploy token |
+| 2 | Control | Stores the source as today (the GitHub App pushes it as today), records a build, answers `202` with a build id |
+| 3 | Control | Sends the tarball to the builder: one synchronous `POST /build`, timeout 10 minutes |
+| 4 | Builder | Answers a tar.gz of `dist`, `handler.wasm` and the log, or `422` with the log |
+| 5 | Control | Applies the manifest and migrations from the source itself, then publishes the bundle and the handler through the existing upload code |
+
+One build per app runs at a time; a small site-wide queue holds the rest.
+Build records (id, app, status, times, log tail) live in `.site/builds/` in
+file mode and in a new state migration, `state/005_builds.sql`, on
+Postgres; pushed migrations are never edited. Two MCP tools:
+`build_status(app | id)` (status and log tail) and `build_app(app)`
+(rebuild from the stored source).
+
+**Inside the builder.**
+
+| Concern | Rule |
+|---|---|
+| Concurrency | One build at a time to start |
+| Workspace | A fresh temporary directory per build, removed after |
+| User | An unprivileged user that owns nothing outside the workspace and its app's cache (Kubernetes also enforces `runAsNonRoot`) |
+| Limits | Time (10 minutes), memory (4 GB), process count, output size and file count, set by the builder per build; the container's own limit (`--memory`, compose `mem_limit`, Kubernetes `resources.limits`) is the outer bound. The process group is killed at a limit |
+| Caches | Per-app cargo and npm cache directories under `TOOLSITE_BUILDER_CACHE`, each seeded by copying a read-only warm template baked into the image (the scaffold's dependencies, prebuilt). Apps never share a writable cache |
+| Network | Registry access (npm, crates.io) is needed; there is nothing in the container to steal. Inbound and internal reach are limited by the host where it can (compose internal network, Kubernetes NetworkPolicy); plain Docker and Railway cannot, which the "Running it" table states. Egress limiting by destination is a later option |
+| Environment | Only the non-secret `[build.env]` from toolsite.toml; never app settings |
+
+The risk the caches answer is cross-app poisoning: a `build.rs` or
+`postinstall` that writes into a shared cache which another app's build
+reads later. Copying from the template keeps first builds fast without
+sharing.
+
+**Speed.** A warm rebuild takes about 20 to 60 s. A cold Rust build takes
+several minutes, which is why the template exists.
+
+**Replies.** Agent-facing text says only what to do: "upload with
+`?source&build`, then call `build_status`". It never implies the person
+must set anything up (a reply that named GitHub once led agents to tell
+staff to get GitHub accounts). A site with no builder refuses `?build`
+with a plain message pointing to `toolsite deploy`.
+
+Step 1 hook: none needed. The builder uses the upload code, the `Files`
+store and the state migration ladder as they stand.
+
 ---
 
 ## 7. Security
@@ -1038,6 +1194,17 @@ facts from the socket, so file mode and single-runner sites behave as today.
 | Edge: host confusion | An app host with a platform path, or a main host with an app path | The edge classifies with `origins::classify`; the worker runs `route_by_host` again | The `subdomains.rs` cases run through an edge with the same results |
 | Edge: exhaustion | Slow headers, many idle sockets, a UDP flood | Header read timeout, in-flight caps, per-IP limits and UDP rate at the edge | A slow-header client is cut off; one IP past its limit does not starve another |
 | Edge: draining | New traffic to a draining worker | `draining` flag and bus event | A draining worker gets no new requests; its WebSockets close with `1012` and reconnect elsewhere |
+| Builder: bypass | A request reaches `POST /build` without control's token | Not exposed publicly on any host; bearer check against `TOOLSITE_BUILDER_TOKEN`, compared in constant time | `/build` with no token, a wrong token and a token in the query string: each `401`, logged at `warn` without the token |
+| Builder: secrets in the builder | A build reads a key, a database password or an app setting | Boot guard: the builder refuses to start with `DATABASE_URL`, `TOOLSITE_SECRET_KEY`, provider or GitHub App secrets set; no volume, no settings sent | Each variable set in turn: boot refused, naming it |
+| Builder: malicious output | A compromised builder returns `..` paths, symlinks, a huge archive or a wasm file that is not one | Control treats the answer as an untrusted upload: the bundle traversal defence, size and file-count ceilings from `Config`, wasm validation | Forged archives built by hand (as `bundle.rs` fixtures are) and an invalid wasm, each refused; the app's last good version still served |
+| Builder: cross-app cache poisoning | A `build.rs` or `postinstall` writes into a cache another app's build reads | Per-app cache directories seeded from a read-only template; the template is owned by root | App A's build writes a marker into every path it can reach; app B's next build finds none |
+| Builder: reaching other services | A build script calls control's internal port, the screenshot sidecar or another private service | The builder holds no credential any of them accepts; control's internal routes need the edge MAC (6.4). Where the host can, its network rule blocks the reach (Kubernetes NetworkPolicy, compose internal network); on plain Docker and Railway only the credentials stand | A build that calls control's internal port and `/build` on itself is refused by both |
+| Builder: exhaustion | Fork bomb, endless loop, giant output, many files | One build at a time; time, memory, process-count, output-size and file-count limits; the process group killed at the limit | Each, as a fixture build: ended at its limit with a log; the next build runs normally |
+| Builder: secrets in the log | The build log shows a credential | None is present in the builder; the log is capped in size and kept with the build record | The cap holds; a log never holds the builder token |
+| Builder, single process: shared kernel and network | A build reaches toolsite's own ports on localhost and anything the host or container can reach; a kernel flaw is shared | Not defended beyond the uid: stated, and the single process recommended only where builders are trusted. Control's internal routes still need their own credentials. Later: a transient systemd scope with `IPAddressDeny`, or bubblewrap | A build that calls toolsite on localhost gets only what an anonymous visitor gets |
+| Builder, single process: privilege drop | The child keeps toolsite's uid, or inherits the parent's environment | `TOOLSITE_BUILD_USER` and a cleared environment; the boot guard checks the child's environment; switching needs root or `CAP_SETUID` and `CAP_SETGID` (systemd `AmbientCapabilities`), or `all,builder` refuses to start | The child cannot read `DATA_DIR`, `.site/`, the parent's `/proc/<pid>/environ`, or a sealed setting; without the capabilities boot is refused, naming them |
+| Builder, single process: no isolation | `TOOLSITE_BUILD_ISOLATION=none`: a build reads the data, the site key and sealed settings | Only with that explicit setting, for a single-person dev box; a warning at every boot; with neither it nor a build user, boot is refused | Boot refused with neither set; with `none`, the warning logged |
+| Builder: editor scope | A caller builds an app it cannot edit | The editor check runs at upload (`?source&build`) and when `build_app` is called, as for any publish | `build_app` and `?build` by a person without Edit: refused, no build recorded |
 
 Every step gets an adversarial pass before it is pushed, as agreed.
 
@@ -1070,7 +1237,7 @@ touches call sites in `admin.rs`, `mcp.rs` and `upload.rs`.
 
 After step 1 a site can run on Postgres with **one** runner (the volume still
 holds SQLite app data). That is the intended first production use: move the
-Herbrucks site's platform state, watch it, then go on to steps 2 and 3.
+production site's platform state, watch it, then go on to steps 2 and 3.
 
 Step 1 also leaves the edge hooks of 6.4 (runner columns, `TransportFacts`,
 `ports::listen` arguments). They belong in PR 1 and in PR 6's touch of
@@ -1092,6 +1259,21 @@ row is one PR, in order.
 | E7 | Draining and container trial | SIGTERM handling on edge and worker; compose file with two edges, two workers, one control; Railway notes | Draining tests; the whole set tried in the container | 1.5 days |
 
 About 12 agent-days.
+
+### 8.2 Builder role, as its own step
+
+Depends on step 1 only. It needs no bus, no lease and no route groups, so it
+can be built before or beside steps 2 to 5. Each row is one PR, in order.
+
+| # | PR | Scope | Tests | Estimate |
+|---|---|---|---|---|
+| B1 | Shared build crate | `crates/build`: `package_manager`, `build_front_end`, `build_handler` and the base-path variable moved out of `cli/src/main.rs`; the CLI calls the crate, its behaviour unchanged | Detection of each package manager from its lockfile; a fixture app built through the crate gives the same `dist` and wasm the CLI gave | 0.25 day |
+| B2 | Builder role | `TOOLSITE_ROLE` parser (`all`, `builder`, `all,builder`); builder router with `/healthz` and `POST /build`; bearer check; boot guards; unprivileged user, temp dir, limits; per-app caches under `TOOLSITE_BUILDER_CACHE` from the template; `builder` and `all-builder` Dockerfile targets, usable on every host in 6.5; the single-process child (`TOOLSITE_BUILD_USER`, cleared environment, localhost or unix socket; toolchains found on `PATH` and logged; `TOOLSITE_BUILD_ISOLATION=none`) | Each boot refusal; `/build` without or with a wrong token `401`; a build past each limit ends with its log; a build cannot read another app's cache; single process: the child cannot read `DATA_DIR`, the parent's environ or the sealed settings; `?build` refused naming a missing toolchain; boot refused with no build user and no `none` | 1 day |
+| B3 | Control side | Build records on both backends (`state/005`); `?source&build` on the upload ticket, `upload_finish` and `/deploy`; queue; the call; publish through the upload code; `build_status`, `build_app`; replies; refusal with no builder | Conformance on both backends; a hostile builder answer (traversal, symlink, huge archive, invalid wasm) refused; `build_app` refused for a non-editor; one build per app | 0.75 day |
+| B4 | Container trial | A compose file: toolsite and a `builder` service with no published ports on an internal network, a named cache volume; the scaffold app (React and a handler) built end to end; cold and warm timings recorded in this note | Manual, as section 9 | 0.25 day |
+| B5 | Adversarial pass | The builder rows of section 7, tried as an attacker would | Each row's test, plus a fork bomb and a `postinstall` that writes outside its cache | 0.25 day |
+
+About 2.5 agent-days.
 
 ---
 
@@ -1229,3 +1411,21 @@ S3="-e TOOLSITE_BLOB_S3_ENDPOINT=http://trial12-minio:9000 -e TOOLSITE_BLOB_S3_B
    the edge service and the edge binds `TOOLSITE_PORTS`. Is that the wanted
    shape for the MQTT and syslog ports? Per-IP limits then live at the edge,
    which also answers part of question 4.
+8. **Builder caches.** Per-app cache directories, each seeded from a
+   read-only template baked into the image, or one shared warm cache for
+   every app? Recommendation: per-app. A shared writable cache lets one
+   app's `build.rs` or `postinstall` change what another app's build reads,
+   and the template already makes a first build fast.
+9. **Build on push.** When a linked GitHub repository is pushed, toolsite
+   already pulls the source. Should it also build? Recommendation: yes, opt
+   in per app with `[build] on_push = true` in toolsite.toml, so a push
+   never publishes an app whose owner did not ask for it.
+10. **Builder limits.** Are 10 minutes, 4 GB of memory and one build at a
+    time right to start? Recommendation: yes; the queue makes a second build
+    wait rather than fail, and a site with many builders can raise the count
+    later.
+11. **Build-time environment.** Is it acceptable that a build sees only the
+    non-secret `[build.env]` from toolsite.toml and never an app setting?
+    Recommendation: yes. A build that needs a secret (a private registry
+    token) is a later, separate decision, because the builder holds no
+    secrets by design.
