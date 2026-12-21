@@ -284,7 +284,7 @@ async fn build(dir: &Path) -> Built {
     common::blocking(|| catalog.assign_label_blocking("orders", true, Box::new(|_| "orders-7k".into()))).unwrap();
     catalog::set_notes(&config, "kitchen-sink", "the heartbeat job is what keeps it warm").await.unwrap();
     toolsite::platform::secrets::set(&config, "kitchen-sink", "GITHUB_TOKEN", Some("ghp_not_a_real_one")).await.unwrap();
-    toolsite::platform::records::of(&config).set_installations(r#"[{"id": 7, "account": "herbrucks"}]"#).await.unwrap();
+    toolsite::platform::records::of(&config).set_installations(r#"[{"id": 7, "account": "acme"}]"#).await.unwrap();
     let (_, deploy_token) = tokens::create(&config, "static-report", Kind::Deploy, "ci", "ci").await.unwrap();
     let (_, export_token) = tokens::create(&config, "orders", Kind::Export, "warehouse", "warehouse").await.unwrap();
     let (_, device_token) = tokens::create(&config, "kitchen-sink", Kind::Device, "scanner 1", "scanner 1").await.unwrap();
