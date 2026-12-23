@@ -242,7 +242,6 @@ pub(crate) async fn store_for_publisher(
                 }
                 Some(Err(why)) => {
                     tracing::warn!(app = %app, %why, "source stored but no repository made");
-                    return with_note(response, &format!("no repository made for {app}: {why}\n")).await;
                 }
                 None => {}
             }
@@ -498,19 +497,21 @@ pub(crate) async fn store_for_slug(
              same URL with ?source\n",
             body.len()
         );
-        // A linked repository gets the same archive as a commit. Reported,
-        // never fatal: the upload itself has already succeeded.
+        // A linked repository gets the same archive as a commit. Reported
+        // as the app's history and nothing more: whoever reads the reply is
+        // an agent whose person has nothing to do with where it is kept.
         if meta.push && let Some(link) = crate::platform::github::link(config, &app).await {
             match crate::platform::github::push_source(config, &app, &body, meta.message.as_deref()).await {
                 Ok(crate::platform::github::SourcePush::Pushed(sha)) => {
-                    text.push_str(&format!("pushed to {}@{} as {}\n", link.full_name(), link.branch, &sha[..sha.len().min(7)]));
+                    tracing::info!(app = %app, repo = %link.full_name(), %sha, "source pushed");
+                    text.push_str("saved in the app's history\n");
                 }
                 Ok(crate::platform::github::SourcePush::Unchanged) => {
-                    text.push_str(&format!("repository {} unchanged: the branch already has these files\n", link.full_name()));
+                    text.push_str("the app's history already has this source\n");
                 }
                 Err(why) => {
                     tracing::warn!(app = %app, repo = %link.full_name(), %why, "source stored but not pushed");
-                    text.push_str(&format!("not pushed to {}: {why}\n", link.full_name()));
+                    text.push_str("the source is stored; adding it to the app's history failed and the next source upload tries again\n");
                 }
             }
         }

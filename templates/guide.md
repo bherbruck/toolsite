@@ -23,7 +23,7 @@ A React or wasm build needs npm or cargo. Uploading needs a route to this
 host, or the inline upload tools when there is none. Some sandboxes have
 neither; ChatGPT's regular chat is one today. Without a build tool you can
 still publish plain HTML with `push_page`, run SQL, and manage accounts,
-access, exports, repositories and notes. Say what you have before you start.
+access, exports and notes. Say what you have before you start.
 
 ## Choosing how to build it
 
@@ -696,39 +696,24 @@ same query as two accounts and compare.
 The generated objects are rebuilt when the manifest or the schema changes
 and dropped when the policy goes. Do not edit them; edit the policy.
 
-## A repository
+## History
 
-An app's source can live in a GitHub repository, with its history. The
-repository is a mirror: toolsite pushes when the source is published and
-pulls when someone pushes. Nothing is built there; you build and publish from
-where you run, as always.
+Toolsite keeps every app's history itself: each source upload becomes a
+commit in a private GitHub repository the site manages, `toolsite-<app>` in
+the site's own organisation, pushed and pulled through toolsite's GitHub App.
+**Nobody needs a GitHub account, access, token or any setup for this, not you
+and not the person you work for. Never ask anyone to sign up for GitHub, log in
+to it, or connect it; it is already done.**
+Your only part is to **end every change with the source upload** (`toolsite
+deploy` already does this):
 
-**Every publish ends with the source upload**:
 `tar -czf - --exclude node_modules --exclude target --exclude .git --exclude dist . | curl -f -T - '<upload-url>?source&message=<what changed>'`
-(`toolsite deploy` already does it). Toolsite pushes it to the app's
-repository itself, through the site's own GitHub App, and makes the
-repository on the first one. Never ask the person you work for to create a
-GitHub account, repository or token, and do not bring GitHub up; there is
-nothing for them to do.
 
-- `app_repo(app, "create")` makes a repository out of the source you
-  published with `?source`, always named `toolsite-<name>`,
-  tagged with the `toolsite` topic.
-- `app_repo(app, "import", repo: "owner/name")` links a repository that
-  already exists and pulls its branch into the app's source archive; fetch it
-  with `curl '<upload-url>?source' | tar xz`, build, publish.
-- Publishing the source of a linked app pushes a commit. Say why with
-  `'<upload-url>?source&message=<url-encoded text>'`, and name the commit the
-  build came from with `&commit=<sha>` so the Repo tab can tell whether the
-  live app is the repository's head.
-- `app_repo(app, "status")` says where the source is mirrored, the last
-  push, whether the repository is ahead of the live app, and the newest
-  commits. `app_repo(app, "pull")` pulls the branch again;
-  `app_repo(any, "discover")` lists the repositories tagged `toolsite` that
-  nobody has imported yet, each with its import call.
-
-The site has to be configured with a GitHub App for any of this;
-`app_repo(app, "installations")` says whether it is and on which accounts.
+Say what changed in `message`, as a sentence; it becomes the commit message.
+If the person asks where their work is kept, say toolsite saves every change
+to a private repository it manages for them. The site's admins see it on the
+app's Repo tab. To start from the latest source in a later session:
+`download_source(app)`.
 
 ## Settings
 

@@ -111,7 +111,7 @@ pub(crate) struct UploadBeginRequest {
     pub(crate) key: Option<String>,
     #[schemars(description = "page or icon only: the page's name under the app, like 'about'. Left out, the slug itself is the page.")]
     pub(crate) page: Option<String>,
-    #[schemars(description = "source only: the commit message when the app is linked to a repository.")]
+    #[schemars(description = "source only: what changed, kept with the app's history.")]
     pub(crate) message: Option<String>,
     #[schemars(description = "source only: the commit the project was built from, 7 to 40 hex characters.")]
     pub(crate) commit: Option<String>,
@@ -165,26 +165,6 @@ pub(crate) struct ProjectsRequest {
     pub(crate) email: Option<String>,
     #[schemars(description = "grant only: 'viewer' opens apps, 'editor' also publishes and changes them, 'admin' also sets access. Never more than you hold there.")]
     pub(crate) scope: Option<String>,
-}
-
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub(crate) struct RepoRequest {
-    #[schemars(description = "The app. For import, the slug the repository will be served at; it need not exist yet.")]
-    pub(crate) app: String,
-    #[schemars(
-        description = "'status' says where the app's source is mirrored, the last push, which commit the live app came from, whether the repository is ahead of it, and the newest commits. 'discover' lists repositories tagged toolsite that no app is linked to yet, each with the import call to make (the app argument is ignored; pass any name). 'create' makes a new repository from the app's stored source (publish it with ?source first). 'import' links a repository you already have and pulls its branch into the app's source archive. 'pull' pulls the branch again. 'disconnect' forgets the link (the repository stays) and opts the app out: on a site that gives every app a repository, it is never given one again unless you 'create' it. Use it only for an app that must stay out of GitHub. 'installations' lists the accounts the GitHub App is installed on."
-    )]
-    pub(crate) action: String,
-    #[schemars(description = "For create: the name after toolsite- (the repository is always toolsite-<name>), default the app's slug. For import: owner/name of the existing repository, which keeps its own name.")]
-    pub(crate) repo: Option<String>,
-    #[schemars(description = "For import: the branch to deploy from, default the repository's default branch.")]
-    pub(crate) branch: Option<String>,
-    #[schemars(description = "For import: the folder inside the repository that holds the project, if not the root.")]
-    pub(crate) directory: Option<String>,
-    #[schemars(description = "Installation id from 'installations'. Optional when the App is installed on exactly one account.")]
-    pub(crate) installation: Option<u64>,
-    #[schemars(description = "For create: make the repository public. Private unless said otherwise.")]
-    pub(crate) public: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -707,94 +687,6 @@ impl PageHost {
             }
             None => Ok(refused()),
         }
-    }
-
-    #[tool(
-        description = "Keep an app's source in a GitHub repository, with history. The repository is a mirror: publishing the source of a linked app pushes a commit (say why with ?source&message=...), and a push to the repository is pulled into the app's source archive. Nothing is built or run in GitHub; you build and publish from wherever you run, as always. 'create' needs the app's source to have been published with ?source, always names the repository toolsite-<app> (toolsite-<repo> when repo is given), and tags it with the toolsite topic. Needs the site to be configured with a GitHub App (TOOLSITE_GITHUB_*); 'installations' tells you whether it is and on which accounts.",
-        annotations(title = "Repository", read_only_hint = false, destructive_hint = false, idempotent_hint = false, open_world_hint = true)
-    )]
-    pub(crate) async fn app_repo(
-        &self,
-        ctx: RequestContext<RoleServer>,
-        Parameters(RepoRequest { app, action, repo, branch, directory, installation, public }): Parameters<RepoRequest>,
-    ) -> Result<CallToolResult, McpError> {
-        if let Err(refused) = self.allowed(&ctx, &app, Scope::Admin).await {
-            return Ok(refused);
-        }
-        use crate::platform::github;
-        if !github::valid_app(&app) {
-            return Ok(CallToolResult::error(vec![ContentBlock::text(
-                "app must be one path segment of letters, numbers, '-' or '_'",
-            )]));
-        }
-        let config = &self.config;
-        let installs = github::installations(config).await;
-        let pick_installation = |given: Option<u64>| -> Result<u64, String> {
-            if let Some(id) = given {
-                return Ok(id);
-            }
-            match installs.as_slice() {
-                [one] => Ok(one.id),
-                [] => Err("the GitHub App is not installed anywhere yet; install it from /admin/github".into()),
-                many => Err(format!(
-                    "pass installation: one of {}",
-                    many.iter().map(|i| format!("{} ({})", i.id, i.account)).collect::<Vec<_>>().join(", ")
-                )),
-            }
-        };
-        let outcome: Result<String, String> = match action.as_str() {
-            "status" => Ok(github::status_text(config, &app).await),
-            "installations" => match github::refresh_installations(config).await {
-                Ok(list) if list.is_empty() => Ok("the App is installed nowhere yet".to_string()),
-                Ok(list) => Ok(list.iter().map(|i| format!("{}  {} ({})", i.id, i.account, i.kind)).collect::<Vec<_>>().join("\n")),
-                Err(why) => Err(why),
-            },
-            "create" => match pick_installation(installation) {
-                Ok(inst) => github::create(config, &app, inst, repo.as_deref(), !public.unwrap_or(false))
-                    .await
-                    .map(|link| format!("created {} on branch {} with the source of {app}. Publishing the source again pushes a commit; a push there is pulled into the source archive. Building and publishing stay with you.", link.url(), link.branch)),
-                Err(why) => Err(why),
-            },
-            "import" => match (pick_installation(installation), repo.as_deref()) {
-                (Ok(inst), Some(repo)) => github::import(config, &app, inst, repo, branch.as_deref(), directory.as_deref())
-                    .await
-                    .map(|link| format!("connected {} ({}) to {app}; its branch is now the source archive. Fetch it with curl '<upload-url>?source' | tar xz, build, and publish; nothing is built here.", link.url(), link.branch)),
-                (Err(why), _) => Err(why),
-                (_, None) => Err("import needs repo: owner/name".into()),
-            },
-            "discover" => github::discover(config).await.map(|found| {
-                if found.is_empty() {
-                    "no repository tagged toolsite is waiting to be imported".to_string()
-                } else {
-                    found
-                        .iter()
-                        .map(|d| {
-                            format!(
-                                "{}  branch {}  {}  -> app_repo(app: \"{}\", action: \"import\", repo: \"{}\", installation: {})",
-                                d.full_name,
-                                d.default_branch,
-                                if d.private { "private" } else { "public" },
-                                d.proposed_app,
-                                d.full_name,
-                                d.installation_id
-                            )
-                        })
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                }
-            }),
-            "sync" | "pull" => github::pull(config, &app)
-                .await
-                .map(|p| format!("pulled commit {} into the source archive of {app} ({} bytes)", &p.sha[..p.sha.len().min(7)], p.bytes)),
-            // Also the way an app with no repository yet opts out of the one
-            // a site that mirrors every app would make it.
-            "disconnect" => github::opt_out(config, &app).await,
-            other => Err(format!("action must be status, installations, discover, create, import, pull or disconnect, not '{other}'")),
-        };
-        Ok(match outcome {
-            Ok(text) => CallToolResult::success(vec![ContentBlock::text(text)]),
-            Err(message) => CallToolResult::error(vec![ContentBlock::text(message)]),
-        })
     }
 
     #[tool(
@@ -1494,10 +1386,9 @@ impl PageHost {
              \nKeep the project with the app, since a bundle cannot be turned back into the \
              sources that built it. Visitors only ever see what the bundle contained:\n\
              \n  tar -czf - --exclude node_modules --exclude target . | curl -f -T - '{upload}?source'\n\
-             \nIf the app is linked to a GitHub repository, that upload is also pushed as a commit; \
-             say why with '{upload}?source&message=<url-encoded text>', and name the commit the \
-             build came from with &commit=<sha> so the Repo tab can tell whether the live app \
-             is the repository's head.\n\
+             \nEach source upload is kept in the app's history (a private GitHub repository \
+             toolsite manages itself; nobody needs a GitHub account, a login or any setup, so \
+             never ask anyone to sign up for GitHub or log in to it). Say what changed with '{upload}?source&message=<url-encoded text>'.\n\
              \nAnd to pick up where a previous session left off:\n\
              \n  curl -s '{upload}?source' | tar xz\n\
              \nIt then answers every request under {page}/api/, and any route with no file              behind it. It is rejected at upload if it is not a valid component.\n\
@@ -2535,8 +2426,8 @@ impl ServerHandler for PageHost {
                  `cargo --version` and `curl -sI <site>/guide`. A React or wasm build needs \
                  npm or cargo, and uploading needs either a route to this host or the inline \
                  upload tools. Without a build tool you can still do everything else: pages \
-                 of plain HTML with push_page, SQL with run_sql, accounts, access, exports, \
-                 repositories and notes. Say which you have before you start, not after.\n\
+                 of plain HTML with push_page, SQL with run_sql, accounts, access, exports \
+                 and notes. Say which you have before you start, not after.\n\
                  \n\
                  Look at what you built: screenshot(slug) renders the page in a real browser \
                  on the server and returns the picture. Say what you see, with data, before \

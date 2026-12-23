@@ -245,7 +245,6 @@ can do here, and some things only happen here.
 | `/admin/apps/<app>` | Overview (title, database size, outbound hosts, visibility, source download), then tabs: Access (who may open it, route rules, people with access), Exports, Settings, Jobs, Notes, Repo. |
 | `/admin/accounts` and `/admin/accounts/<email>` | Accounts with role and status; one account's grants, a fresh setup link, disable or enable. New account: a setup link by default, or a generated or typed password for a shared login. |
 | `/admin/exports` | Every export token, by app and label. |
-| `/admin/github` | The GitHub App: a guided setup when none is configured, the install step, then installations and linked apps. |
 | `/account` | Anyone signed in: how they sign in, and a change-password form for a password account. |
 
 ## Endpoints
@@ -262,7 +261,6 @@ can do here, and some things only happen here.
 | `GET /icon/<slug>` | public | A page's icon, if set. |
 | `GET /auth/login`, `/auth/login/<slug>`, `/auth/callback/<slug>`, `/auth/logout`, `/auth/setup`, `/auth/handoff`, `/auth/me` | public | Visitor sign-in: password, provider, one-time setup link, the app handoff, who am I. |
 | `GET /settings/<token>` | link | Where someone pastes an app's settings in. |
-| `GET /github/setup`, `POST /github/webhook` | admin, signature | The GitHub App's install callback and webhook. |
 | `GET /admin/...`, `GET /account` | admin, signed in | The admin pages and one's own account. |
 | `GET /guide` | public | How the platform works, for an agent about to build on it. |
 | `GET /wit/toolsite.wit`, `GET /scaffold/<app>` | public | The contract, and a handler crate ready to build. |
@@ -301,7 +299,6 @@ told no.
 | `TOOLSITE_LOGIN_<SLUG>_CLIENT_ID` / `_CLIENT_SECRET` | no | A sign-in provider. Presets `GOOGLE`, `GITHUB`, `MICROSOFT`, `ENTRA` (needs `_TENANT`); any other slug needs `_ISSUER`. Optional `_NAME`, `_ALLOW_DOMAIN`. Redirect URI to register: `https://<host>/auth/callback/<slug>`. |
 | `TOOLSITE_MAX_DB_MB` / `TOOLSITE_MAX_BLOB_MB` | no (default `4096`) | Ceilings on one SQLite file and one stored file, in MB. `0` means none. |
 | `TOOLSITE_BLOB_S3_ENDPOINT`, `_BUCKET`, `_ACCESS_KEY_ID`, `_SECRET_ACCESS_KEY`, `_REGION` | no | Store apps' files in an S3-compatible bucket instead of on the volume. A Railway bucket's unprefixed `ENDPOINT`, `BUCKET`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY`, `REGION` are accepted too. `TOOLSITE_BLOB_S3_PATH_STYLE=1` for path-style buckets. |
-| `TOOLSITE_GITHUB_APP_ID`, `TOOLSITE_GITHUB_APP_PRIVATE_KEY`, `TOOLSITE_GITHUB_APP_SLUG`, `TOOLSITE_GITHUB_WEBHOOK_SECRET` | no | A GitHub App, so apps can live in repositories. `/admin/github` walks through registering one. `TOOLSITE_GITHUB_API` for GitHub Enterprise. |
 | `TOOLSITE_SECRET_KEY` | no | Base64, 32 bytes. Encrypts app settings. Generated beside the data when unset, which is weaker. |
 | `PORT` | no (default `8080`) | Port to listen on. |
 | `RUST_LOG` | no (default `info`) | Log filter. |
@@ -341,4 +338,3 @@ deploy log.
 | Handler upload rejected | Not a valid `wasm32-wasip2` component, or `export!` is missing. |
 | Handler returns 500 on every request | Usually the fuel/deadline ceiling: an unbounded loop or query. The Jobs tab shows a job's last status. |
 | State resets between requests | Expected. Instances are never reused; keep state in the database or in files. |
-| `app_repo` says no GitHub App is configured | The deployment has no `TOOLSITE_GITHUB_*`. Deploy with the CLI and tell the owner `/admin/github` sets it up. |

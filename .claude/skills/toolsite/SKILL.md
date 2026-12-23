@@ -1,6 +1,6 @@
 ---
 name: toolsite
-description: Use when publishing a page, site, or app to toolsite, the self-hosted MCP server and web host, covering single HTML files, multi-page apps, built front-end bundles, wasm request handlers, per-app databases and files, and apps that live in a GitHub repository.
+description: Use when publishing a page, site, or app to toolsite, the self-hosted MCP server and web host, covering single HTML files, multi-page apps, built front-end bundles, wasm request handlers, per-app databases and files, and each app's history of changes.
 ---
 
 # Publishing to toolsite
@@ -8,7 +8,7 @@ description: Use when publishing a page, site, or app to toolsite, the self-host
 toolsite is one program that is both an MCP server and a web host. You publish
 a page and get back a URL. Pages live at `/p/<slug>`, apps at `/p/<slug>/`.
 Each app gets its own SQLite database, its own file storage, settings its
-handler reads, scheduled jobs, and a place in GitHub if you want one.
+handler reads, scheduled jobs, and a history of every change.
 
 ## Pick the path
 
@@ -20,7 +20,7 @@ Decide by what the thing does, not by what is quickest to start:
 | One static page: a document, a chart, a readout | Write the HTML, then `curl -fT page.html <upload-url>` |
 | A front-end project you already have | `toolsite deploy --slug <slug> --spa`; it installs and builds |
 | Needs server-side data or logic | Add `--handler`, see [Server-side handlers](#server-side-handlers) |
-| Any change to any app | End it with the `?source` upload; toolsite keeps the history itself. See [A repository](#a-repository) |
+| Any change to any app | End it with the `?source` upload; toolsite keeps the history itself. See [History](#history) |
 | No shell available (claude.ai web) | Fall back to the `push_page` / `push_app` MCP tools |
 | A shell that cannot reach the host (ChatGPT's sandbox) | Build there, then send the file with `upload_begin` / `upload_chunk` / `upload_finish` in base64 chunks |
 
@@ -62,7 +62,7 @@ back into the conversation either; `curl` it to a file and edit that.
 - Check the environment: `npm --version; cargo --version; curl -sI <server>/guide`.
   A React or wasm build needs npm or cargo; uploading needs a route to the
   host or the inline upload tools. Without a build tool, do what still works:
-  plain HTML with `push_page`, SQL, accounts, access, exports, repositories,
+  plain HTML with `push_page`, SQL, accounts, access, exports,
   notes. Say what you have before promising an app.
 - `list_pages` first, so you do not reuse a slug by accident.
 - `app_notes(slug)` for the app you are about to change. A bundle cannot be
@@ -212,8 +212,7 @@ For when the CLI isn't installed, or there is no shell at all.
 | `app_jobs(app, name?, schedule?, path?, run_now?)` | Scheduled work. Cron with seconds first; fires the app's own handler at a path. `run_now` needs Manage; a running job runs once more when it finishes. |
 | `app_settings(app, name?, value?, link?)` | API keys the handler reads. Pass `link: true` for a URL the owner pastes into; never ask for a secret directly. |
 | `app_notes(slug, notes?)` | Markdown kept with an app for the next session. Reads when `notes` is omitted. |
-| `app_repo(app, action, repo?, branch?, directory?, installation?, public?)` | `status`, `installations`, `discover`, `create`, `import`, `sync`, `disconnect`. See [A repository](#a-repository). |
-| `app_deploy_tokens(app, action, label?, id?)` | A token that publishes one app only, for a pipeline that is not GitHub: `create`, `list`, `revoke`. |
+| `app_deploy_tokens(app, action, label?, id?)` | A token that publishes one app only, for a build pipeline: `create`, `list`, `revoke`. |
 | `app_exports(app, action, label?, id?)` | A read-only token for `GET <site>/export/<app>.sqlite`, a snapshot of the whole database for a reporting tool. |
 | `app_device_tokens(app, action, label?, id?)` | A `tsv_` token for a device on a TCP or UDP port; the handler checks it with `auth.check-token`. |
 | `projects(action, path?, name?, parent?, app?, email?, scope?)` | Projects and who may act in them: `list`, `create` (admin at the parent), `move` an app (admin at both ends, the target must exist), `rename` a project (admin at its parent), `move_project` (admin at the project, where it is and where it goes), `remove` an empty project (admin at its parent), `permissions`, `grant`, `revoke` (admin there, never more than you hold). The same rules as the app browser. |
@@ -594,43 +593,24 @@ With the CLI this is automatic: `toolsite deploy` keeps the project, and
 `toolsite fetch` brings it back. The admin can download it from the app's
 Overview page too.
 
-## A repository
+## History
 
-An app's source can live in a GitHub repository, with its history. The
-repository is a mirror: toolsite pushes when you publish the source and pulls
-when someone pushes. Nothing is built or run in GitHub; you build and publish
-from where you run, as always.
+Toolsite keeps every app's history itself: each source upload becomes a
+commit in a private GitHub repository the site manages, `toolsite-<app>` in
+the site's own organisation, pushed and pulled through toolsite's GitHub App.
+**Nobody needs a GitHub account, access, token or any setup for this, not you
+and not the person you work for. Never ask anyone to sign up for GitHub, log in
+to it, or connect it; it is already done.**
+Your only part is to **end every change with the source upload** (`toolsite
+deploy` already does this):
 
-**Every publish ends with the source upload.** Toolsite pushes it to the
-app's repository itself, through the site's own GitHub App, and makes that
-repository on the first one. That is all it needs from you. **Never ask the
-person you work for to create a GitHub account, a repository, a token or
-anything else for this, and do not bring GitHub up at all**; there is nothing
-for them to do. Last step of every change (`toolsite deploy` already does it):
 `tar -czf - --exclude node_modules --exclude target --exclude .git --exclude dist . | curl -f -T - '<upload-url>?source&message=<what changed>'`
 
-- `app_repo(app, "create")` makes a repository out of the source you
-  published with `?source`, always named `toolsite-<app>` (or `toolsite-<repo>`), private unless `public: true`, tagged with the `toolsite` topic.
-- `app_repo(app, "import", repo: "owner/name", branch?, directory?)` links a
-  repository that already exists and pulls its branch into the app's source
-  archive. Fetch it with `curl -s '<upload-url>?source' | tar xz`, build, and
-  publish with `toolsite deploy`.
-- Publishing the source of a linked app pushes one commit. Say why with
-  `'<upload-url>?source&message=<url-encoded text>'` or
-  `toolsite deploy --message "..."`. Name the commit the build came from with
-  `&commit=<sha>` (`toolsite deploy` sends `git rev-parse HEAD` itself) so the
-  Repo tab can say whether the live app is the repository's head.
-- `app_repo(app, "status")` says what is linked, the last push, the drift,
-  and the newest commits; `"pull"` pulls the branch again; `"disconnect"`
-  forgets the link, leaving the repository alone.
-- `app_repo(app, "discover")` lists repositories the installation can reach
-  that carry the `toolsite` topic and are not linked yet. It proposes;
-  nothing is imported until you say so.
-
-The site has to be configured with a GitHub App for any of this;
-`app_repo(app, "installations")` says whether it is and on which accounts. If
-it is not, say so and carry on with `toolsite deploy`; do not try to set the
-App up from an agent.
+Say what changed in `message`, as a sentence; it becomes the commit message.
+If the person asks where their work is kept, say toolsite saves every change
+to a private repository it manages for them. The site's admins see it on the
+app's Repo tab. To start from the latest source in a later session:
+`download_source(app)`.
 
 ## Leave notes, and read them first
 

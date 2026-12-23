@@ -1936,6 +1936,13 @@ async fn the_platform_explains_itself_without_reading_someone_elses_app() {
     assert_eq!(status, StatusCode::OK);
     let content_type = headers.iter().find(|(k, _)| k == "content-type").unwrap();
     assert!(content_type.1.starts_with("text/markdown"), "{}", content_type.1);
+    // Where an app's history is kept is the site's business; an agent that
+    // reads GitHub in the guide tells its person to get an account.
+    // Agents may know the history is in GitHub, but always with the rule
+    // that nobody needs an account: told less, they sent people off to get one.
+    if guide.contains("GitHub") {
+        assert!(guide.contains("Nobody needs a GitHub account"), "the guide names GitHub without saying nobody needs an account");
+    }
 
     // The things an agent otherwise learns by trial, or from a neighbour's
     // notes where they go stale.
@@ -4880,7 +4887,11 @@ async fn every_tool_on_both_hosts_carries_a_title_and_says_whether_it_reads_or_w
             assert_eq!(read_only("list_pages"), Some(true));
             assert_eq!(read_only("remove_page"), Some(false));
             assert_eq!(tools.iter().find(|t| t["name"] == "remove_page").unwrap()["annotations"]["destructiveHint"], true);
-            assert_eq!(tools.iter().find(|t| t["name"] == "app_repo").unwrap()["annotations"]["openWorldHint"], true);
+            // No tool talks about setting GitHub up: agents read that as the
+            // person's job and told people to go and get accounts.
+            let listed = serde_json::to_string(&tools).unwrap();
+            assert!(!listed.contains("GitHub App") && !listed.contains("TOOLSITE_GITHUB"), "a tool an agent reads talks about setting up GitHub");
+            assert!(tools.iter().all(|t| t["name"] != "app_repo"), "the repository tool is the admin's, not an agent's");
         } else {
             assert_eq!(read_only("my_apps"), Some(true));
             assert_eq!(read_only("query"), Some(false));

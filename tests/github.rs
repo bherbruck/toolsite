@@ -953,7 +953,7 @@ async fn publishing_source_to_a_linked_app_pushes_one_commit_with_the_publishers
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert!(body.contains("pushed to acme/toolsite-shop@main as "), "{body}");
+    assert!(body.contains("saved in the app's history") && !body.to_lowercase().contains("github"), "{body}");
     let head = {
         let fake = fake.lock().unwrap();
         let repo = fake.repo("acme/toolsite-shop");
@@ -974,7 +974,7 @@ async fn publishing_source_to_a_linked_app_pushes_one_commit_with_the_publishers
     let ticket = upload_ticket(&config, "shop").await;
     let (status, body, _) = send(&config, put_plain(&format!("/upload/{ticket}?source"), next)).await;
     assert_eq!(status, StatusCode::OK);
-    assert!(body.contains("unchanged"), "{body}");
+    assert!(body.contains("already has this source"), "{body}");
     assert_eq!(fake.lock().unwrap().repo("acme/toolsite-shop").commits_made, 2);
 
     // The message may also travel as a header.
@@ -1383,7 +1383,7 @@ async fn a_source_archive_sent_in_chunks_pushes_with_its_message_like_the_put() 
     let count = next.chunks(500).count();
     let (is_error, reply) = mcp_call(&config, "upload_finish", serde_json::json!({ "id": id, "chunks": count })).await;
     assert!(!is_error, "{reply}");
-    assert!(reply.contains("pushed to acme/toolsite-shop@main as "), "{reply}");
+    assert!(reply.contains("saved in the app's history"), "{reply}");
 
     let fake = fake.lock().unwrap();
     let repo = fake.repo("acme/toolsite-shop");
@@ -1428,7 +1428,7 @@ async fn a_publish_the_repository_does_not_have_says_so_until_the_source_commits
     let ticket = upload_ticket(&config, "shop").await;
     let (status, body, _) = send(&config, put_plain(&format!("/upload/{ticket}?source&message=v2"), tgz(&[("./src/App.tsx", b"v2")]))).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert!(body.contains("pushed to acme/toolsite-shop@main"), "{body}");
+    assert!(body.contains("saved in the app's history"), "{body}");
     assert!(!body.contains("Last step: upload the project source"), "{body}");
     assert!(toolsite::platform::github::link(&config, "shop").await.unwrap().unmirrored_since.is_none());
 }
@@ -1490,7 +1490,7 @@ async fn on_a_site_that_mirrors_every_app_the_first_source_makes_a_private_repos
 
     // From then on a source upload is a commit, not another repository.
     let (_, body, _) = send(&config, put_plain(&format!("/upload/{ticket}?source&message=v2"), tgz(&[("./src/App.tsx", b"v2")]))).await;
-    assert!(body.contains("pushed to acme/toolsite-pantry@main"), "{body}");
+    assert!(body.contains("saved in the app's history"), "{body}");
     assert_eq!(fake.lock().unwrap().repos.len(), 1);
 }
 
