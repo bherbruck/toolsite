@@ -54,7 +54,7 @@ To check the connection, [publish a coffee calculator](docs/getting-started.md#p
 
 ## Build an order form for the warehouse
 
-The [Orders example](examples/orders/) includes a database and an approval queue. Give this prompt to a coding agent that can compile the backend.
+The [Orders example](examples/orders/) includes a database and an approval queue. Give this prompt to a coding agent that can compile the backend. If your assistant can only upload source, an administrator can [enable server-side builds](docs/builders.md) for trusted publishers.
 
 > Use Toolsite's Orders example to make an app for our warehouse. We need to save drafts, see totals and submit orders to Finance. Publish it in a restricted project I can edit and send me the link.
 
@@ -73,8 +73,6 @@ IT can [connect your company's sign-in provider](docs/reference.md#signing-in-wi
 For example, give warehouse staff **View**, the people building the app **Edit**, and the project owner **Manage**. An assistant can publish only where its user can.
 
 New sites default to restricted access. Check the app's **Access** tab before sharing it. If people who publish apps don't all trust each other, [give each app its own subdomain](docs/reference.md#subdomain-mode). Keep [public demos separate from internal data](docs/isolation.md).
-
-By default your assistant builds apps locally. For a team that wants to upload source from chat, see [server-side builds](docs/builders.md).
 
 ## Contributing
 

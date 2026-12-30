@@ -288,13 +288,12 @@ Neither platform migration command copies those schemas.
 **For SQLite apps, run one Toolsite process.** SQLite apps need the volume. When another
 runner is live on the same platform database, Toolsite refuses to open
 SQLite app databases and their exports answer 503. A runner that exits
-unexpectedly can count as live for up to 30 seconds. WebSockets, resident
-apps and TCP or UDP ports also rely on process-local state.
+unexpectedly can count as live for up to 30 seconds. To run app workers on
+separate machines, follow [worker pools](#worker-pools).
 
 `docker compose --profile postgres up -d` runs this locally with Postgres
 and MinIO beside toolsite; `compose.yml` lists the variables to set.
-`docs/design/postgres-scaleout.md` has the design, the trial and the steps
-still to come.
+See the [original design and database trial](design/postgres-scaleout.md).
 
 ### Worker pools
 

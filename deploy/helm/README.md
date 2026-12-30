@@ -54,7 +54,7 @@ Point your HTTPS ingress at `my-tools-toolsite:8080`. Open the setup link privat
 
 ### Assign an app
 
-New apps use the default pool. To return an app to it, set `pool = "default"` explicitly. To send an ordinary app to the reporting workers, put this section in its `toolsite.toml` and redeploy the app.
+New apps use the default pool. To return an app to it, set `pool = "default"` explicitly. To send an app to the reporting workers, put this section in its `toolsite.toml` and redeploy the app.
 
 ```toml
 [runtime]
