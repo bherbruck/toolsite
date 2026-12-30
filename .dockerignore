@@ -8,6 +8,7 @@ target
 !**/.env.example
 **/.local
 data
+website
 .claude
 
 # Example apps: dependencies and build output.

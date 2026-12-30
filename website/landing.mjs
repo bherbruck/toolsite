@@ -1,0 +1,31 @@
+export function landing({docsUrl,repo,arrow}) {
+  const examples = [
+    ["Orders","Build an order form for the warehouse. Let us save drafts and send orders to Finance for approval.","orders","The warehouse order form with a draft for Northwind Supply","Explore the Orders example",repo+"/tree/main/examples/orders"],
+    ["Coffee calculator","Make a coffee calculator. I want to change the amount of water and see how many grams of beans to grind.","coffee","Coffee calculator showing a recipe for the selected ratio","Build this in chat",docsUrl+"/getting-started/#publish-a-coffee-calculator"],
+  ];
+  return `<main id="main">
+<section class="hero wrap">
+  <div class="pitch">
+    <h1>Talk apps<br>into existence<span>.</span></h1>
+    <p>Tell your AI assistant what you need at work. Open the app, try it, then ask for changes in the same chat. IT manages access to every app in one place.</p>
+    <div class="actions"><a class="button" href="${docsUrl}/getting-started/">Build your first app <span>→</span></a><a class="text-link" href="${docsUrl}/deploy/">Deploy Toolsite ${arrow}</a></div>
+  </div>
+  <div class="drawing"><img width="320" height="450" src="/brand/stack.svg" alt="An app running on a Toolsite server above its database"></div>
+</section>
+<section class="demo" id="examples"><div class="wrap">
+  <div class="section-head"><h2>Start with a request.</h2>
+  <div class="selector" role="group" aria-label="Example app">${examples.map(([name],i)=>`<button aria-pressed="${!i}" aria-controls="demo-${i}">${name}</button>`).join("")}</div></div>
+  ${examples.map(([,prompt,img,alt,action,url],i)=>`<div id="demo-${i}" class="sample" ${i?'hidden':''}>
+  <div><blockquote>“${prompt}”</blockquote><a class="text-link" href="${url}">${action} ${arrow}</a></div>
+  <img loading="lazy" src="/${img}.png" alt="${alt}"></div>`).join("")}
+</div></section>
+<section class="manage wrap"><div><h2>One sign-in for every team’s apps.</h2>
+  <p>Give warehouse staff access to the order form, let Finance review orders and choose who can change the app. When someone moves teams, update their access in Toolsite.</p>
+  <p>SSO is included. Set permissions for a whole project or for just one app.</p>
+  <a class="text-link" href="${docsUrl}/reference/#projects-and-scopes">See how permissions work ${arrow}</a></div>
+  <img src="/apps.png" alt="Toolsite dashboard with apps organized by team" loading="lazy">
+</section>
+<section class="start"><div class="wrap"><h2>What would you build first?</h2>
+  <div class="actions"><a class="button" href="${docsUrl}/agent-setup/">Set up with an agent →</a><a class="text-link" href="${docsUrl}/getting-started/#connect-your-assistant">Connect to an existing site ${arrow}</a></div>
+</div></section></main>`;
+}
