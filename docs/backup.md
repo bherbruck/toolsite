@@ -16,7 +16,7 @@ python3 scripts/test-backup.py -v
    marker and exported database or bucket settings. It cannot see settings
    outside its process. A Postgres or bucket deployment requires coordinated
    backups of those services and the app SQLite volume. See
-   [Running on Postgres](../README.md#running-on-postgres).
+   [Running on Postgres](reference.md#running-on-postgres).
 2. Stop every runner, scheduled task, migration and other writer. Keep them
    stopped until backup succeeds. `--stopped` confirms that you stopped
    the writers. It cannot stop or detect them. A live file copy can mix

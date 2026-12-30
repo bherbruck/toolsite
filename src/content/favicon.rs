@@ -290,16 +290,16 @@ fn ico(images: &[(u32, Vec<u8>)]) -> Vec<u8> {
 
 // --- toolsite's own -----------------------------------------------------
 
-/// The sidebar's mark: a lowercase t on the primary colour.
-pub(crate) fn site_svg() -> String {
-    badge_svg("t", "#18181b").replace(r#"font-size="36""#, r#"font-size="40""#)
+/// The same vector mark is used in the sidebar and at both favicon sizes.
+pub(crate) fn site_svg() -> &'static str {
+    include_str!("../../assets/brand/icon.svg")
 }
 
 pub(crate) fn site_ico() -> Vec<u8> {
     let svg = site_svg();
     let pngs: Vec<(u32, Vec<u8>)> = ICO_SIZES
         .iter()
-        .map(|&size| (size, render(&svg, size).unwrap_or_default()))
+        .map(|&size| (size, render(svg, size).unwrap_or_default()))
         .collect();
     ico(&pngs)
 }

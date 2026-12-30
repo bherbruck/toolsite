@@ -372,6 +372,73 @@ pub(crate) async fn browse(
     render(config, headers, project, query).await
 }
 
+/// Copyable instructions for the publishing connector. Only shown to editors
+/// and admins on the main host. Never infer a public address from a request.
+fn connect_ai(base: Option<&str>, first: bool) -> Markup {
+    let endpoint = base.map(|url| format!("{}/mcp", url.trim_end_matches('/')));
+    let prompt = "Use Toolsite to build a coffee calculator. Let me change the number of cups and the brew ratio, then show grams of coffee and water. Publish it as a new app in a project I can edit, keep the current access rules, and give me the link.";
+    html! {
+        div."ai-guide" {
+            div."intro" {
+                div."intro-copy" {
+                    h2 id="ai-title" {
+                        @if first { "Build your first app" } @else { "Connect your AI" }
+                    }
+                    p {
+                        "Connect your assistant to Toolsite, describe what you need, and get a working link back."
+                    }
+                    @if let Some(url) = &endpoint {
+                        div."copy-line" {
+                            code id="mcp-url" { (url) }
+                            button type="button" data-copy="mcp-url" aria-live="polite" { "Copy URL" }
+                        }
+                    } @else {
+                        p."base-hint" {
+                            "Ask your site admin to set " code { "TOOLSITE_BASE_URL" }
+                            " to this site's public HTTPS address and restart Toolsite to enable connector sign-in."
+                        }
+                    }
+                }
+                div."stack-art" aria-hidden="true" { (PreEscaped(include_str!("../../assets/brand/stack.svg"))) }
+            }
+            @if let Some(url) = &endpoint {
+                div."steps" {
+                    section {
+                        h3 { span { "1" } "Choose your assistant" }
+                        p { "Add the MCP server, then sign in to Toolsite and review the permissions." }
+                        details name="client" {
+                            summary { "Claude" }
+                            p { "Open Settings → Connectors → Add custom connector. Name it Toolsite and paste the URL above." }
+                        }
+                        details name="client" {
+                            summary { "Claude Code" }
+                            p { "Run this command, then open " code { "/mcp" } " in Claude Code to sign in." }
+                            code { "claude mcp add --transport http toolsite " (url) }
+                        }
+                        details name="client" {
+                            summary { "Codex CLI" }
+                            p { "Add the server in your terminal. If sign-in doesn't start, run " code { "codex mcp login toolsite" } "." }
+                            code { "codex mcp add toolsite --url " (url) }
+                        }
+                        details name="client" {
+                            summary { "ChatGPT" }
+                            p { "In Settings → Apps, create a custom app using the URL above and OAuth. Enable it in your chat. Publishing needs a workspace with developer mode and write tools." }
+                        }
+                    }
+                    section {
+                        h3 { span { "2" } "Try a prompt" }
+                        p { "Start a chat with Toolsite enabled. Try this, or ask for something of your own." }
+                        div."sample" {
+                            p id="first-prompt" { (prompt) }
+                            button."quiet" type="button" data-copy="first-prompt" aria-live="polite" { "Copy prompt" }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 async fn render(config: Arc<Config>, headers: HeaderMap, project: String, query: BrowseQuery) -> Response {
     let viewer = users::current_site_user(&config, &headers).await;
     let q = query.q.clone().unwrap_or_default().trim().to_string();
@@ -407,6 +474,13 @@ async fn render(config: Arc<Config>, headers: HeaderMap, project: String, query:
     let title = if project.is_empty() { "Apps" } else { name_of(&project) };
     let shown = if q.is_empty() { tree.apps_in(&project).len() } else { 0 };
 
+    let manages = match &viewer {
+        Some(user) => admin::manages_something(&config, user).await,
+        None => false,
+    };
+    let home = tab == "apps" && project.is_empty();
+    let empty = home && q.is_empty() && tree.entries.is_empty() && tree.projects.is_empty();
+    let guide = home && manages;
     let body = html! {
         @if !project.is_empty() {
             nav."crumbs" {
@@ -426,14 +500,15 @@ async fn render(config: Arc<Config>, headers: HeaderMap, project: String, query:
                 }
             }
             div."actions" {
-                @if tab == "apps" {
-                    div."seg icons" role="group" aria-label="View" {
-                        button type="button" data-view="cards" aria-pressed="true" aria-label="Cards" title="Cards" { (PreEscaped(ICON_CARDS)) }
-                        button type="button" data-view="list" aria-pressed="false" aria-label="List" title="List" { (PreEscaped(ICON_LIST)) }
-                    }
-                }
                 @if admin_here {
                     (new_project_control(&project, &token, &back))
+                }
+                @if guide && !empty {
+                    button."connect" type="button" data-dialog="connect-ai" { "Connect AI" }
+                    dialog id="connect-ai" aria-labelledby="ai-title" {
+                        button."quiet close-guide" type="button" data-close aria-label="Close" { "×" }
+                        (connect_ai(config.base_url.as_deref(), false))
+                    }
                 }
             }
         }
@@ -455,28 +530,45 @@ async fn render(config: Arc<Config>, headers: HeaderMap, project: String, query:
                 ).await)
             }
         } @else {
-            form."search" method="get" action=(browser_url(&project)) {
-                (ui::search_field("q", &q, &(if project.is_empty() { "Search apps and projects".to_string() } else { format!("Search in {title}") }), Some("q")))
-            }
-            @if q.is_empty() {
-                (level(&tree, &project, shown, &open, &ctx))
+            @if empty && manages {
+                (connect_ai(config.base_url.as_deref(), true))
+            } @else if empty {
+                div."nothing" {
+                    div."stack-art" aria-hidden="true" { (PreEscaped(include_str!("../../assets/brand/stack.svg"))) }
+                    h2 { "No apps to show" }
+                    @if viewer.is_some() {
+                        p { "Apps shared with you will appear here." }
+                    } @else {
+                        p { a href="/auth/login?next=/" { "Sign in" } " to see apps shared with you." }
+                    }
+                }
             } @else {
+                div."browser-toolbar" {
+                    form."search" method="get" action=(browser_url(&project)) {
+                        (ui::search_field("q", &q, &(if project.is_empty() { "Search apps and projects".to_string() } else { format!("Search in {title}") }), Some("q")))
+                    }
+                    div."seg icons" role="group" aria-label="View" {
+                        button type="button" data-view="cards" aria-pressed="true" aria-label="Cards" title="Cards" { (PreEscaped(ICON_CARDS)) }
+                        button type="button" data-view="list" aria-pressed="false" aria-label="List" title="List" { (PreEscaped(ICON_LIST)) }
+                    }
+                }
+            }
+            @if !empty && q.is_empty() {
+                (level(&tree, &project, shown, &open, &ctx))
+            } @else if !q.is_empty() {
                 (results(&tree, &project, &q, &ctx))
             }
             p."no-match" id="no-match" { "Nothing on this page matches. Press Enter to search below this level." }
         }
     };
 
-    let manages = match &viewer {
-        Some(user) => admin::manages_something(&config, user).await,
-        None => false,
-    };
     let flash = admin::take_flash(&headers);
-    let markup = ui::shell(
+    let markup = ui::shell_with_style(
         title,
         admin::sidebar("site", viewer.as_ref(), manages),
         body,
         (tab == "apps").then_some(ui::FILTER_SCRIPT),
+        include_str!("browse.css"),
     );
     let mut response = ([admin::no_store()], Html(markup.into_string())).into_response();
     if flash.is_some() {
@@ -727,6 +819,9 @@ fn app_tile(entry: &Entry, show_path: bool, ctx: &Ctx) -> Markup {
         li."tile" data-slug=(entry.slug.to_lowercase()) data-title=(entry.label().to_lowercase()) data-menu=[menu] {
             a."card" href=(entry.href) {
                 (icon_markup(&entry.icon))
+                @if entry.scope.is_some_and(|scope| scope >= Scope::Editor) {
+                    span."tile-gate" { (admin::gate_label(&entry.gate)) }
+                }
                 span."meta" {
                     span."title" { (entry.label()) }
                     span."slug" {
@@ -769,8 +864,7 @@ fn level(tree: &Tree, project: &str, shown: usize, open: &BTreeSet<String>, ctx:
     html! {
         @if children.is_empty() && apps.is_empty() {
             p."empty" {
-                @if project.is_empty() { "There are no apps. Publish an app to show it here." }
-                @else { "This project is empty. Publish an app into it, or move one here." }
+                "This project is empty. Publish an app into it, or move one here."
             }
         } @else {
             div id="list" class="browse" data-shown=(shown) {

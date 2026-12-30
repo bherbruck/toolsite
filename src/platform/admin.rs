@@ -267,21 +267,28 @@ pub(crate) fn clear_flash() -> (header::HeaderName, String) {
 /// `manages` says whether the viewer holds editor or admin somewhere, which
 /// is what shows the Admin group to someone who is not a site admin.
 pub(crate) fn sidebar(active: &str, viewer: Option<&User>, manages: bool) -> Markup {
+    let glyph = |d: &str| html! {
+        svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" { path d=(d) {} }
+    };
     let is_admin = viewer.is_some_and(|user| user.is_admin);
     html! {
-        a."brand" href="/" { span."mark" { "t" } "toolsite" }
+        a."brand" href="/" aria-label="Toolsite home" {
+            img src="/favicon.svg" width="32" height="32" alt="";
+            span { "Toolsite" }
+        }
         div."nav-group" {
             div."label" { "Site" }
-            a."active"[active == "site"] href="/" { "Apps" }
+            a."active"[active == "site"] href="/" { (glyph("M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z")) "Apps" }
         }
         @if is_admin || manages {
             div."nav-group" {
                 div."label" { "Admin" }
-                a."active"[active == "apps"] href="/admin/apps" { "App settings" }
+                a."active"[active == "apps"] href="/admin/apps" { (glyph("M3 6h3m4 0h11M3 12h11m4 0h3M3 18h3m4 0h11M6 4h4v4H6zM14 10h4v4h-4zM6 16h4v4H6z")) "App settings" }
                 @if is_admin {
-                    a."active"[active == "accounts"] href="/admin/accounts" { "Accounts" }
-                    a."active"[active == "exports"] href="/admin/exports" { "Exports" }
-                    a."active"[active == "github"] href="/admin/github" { "GitHub" }
+                    a."active"[active == "accounts"] href="/admin/accounts" { (glyph("M2 20v-2q0-4 7-4t7 4v2M9 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8M16 5a3 3 0 0 1 0 6m2 4q4 0 4 5")) "Accounts" }
+                    a."active"[active == "exports"] href="/admin/exports" { (glyph("M3 15v5h18v-5M12 3v12m-5-5 5 5 5-5")) "Exports" }
+                    a."active"[active == "github"] href="/admin/github" { (glyph("M6 8v8m0-8a3 3 0 1 0 0-6 3 3 0 0 0 0 6m0 8a3 3 0 1 0 0 6 3 3 0 0 0 0-6m12-8a3 3 0 1 0 0-6 3 3 0 0 0 0 6m0 0q0 6-6 6t-6 2")) "GitHub" }
                 }
             }
         }
@@ -289,10 +296,10 @@ pub(crate) fn sidebar(active: &str, viewer: Option<&User>, manages: bool) -> Mar
             @match viewer {
                 Some(user) => {
                     a."who"."active"[active == "account"] href="/account" title="Your account" { (user.email) }
-                    a href="/auth/logout" { "Sign out" }
+                    a href="/auth/logout" { (glyph("M10 3H4v18h6m6-14 5 5-5 5m-7-5h12")) "Sign out" }
                 }
                 None => {
-                    a href="/auth/login?next=/" { "Sign in" }
+                    a href="/auth/login?next=/" { (glyph("M14 3h6v18h-6M8 7l5 5-5 5m-5-5h10")) "Sign in" }
                 }
             }
         }

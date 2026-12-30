@@ -156,6 +156,12 @@ pub fn build_router(config: Arc<Config>, runtime: Arc<Runtime>) -> Router {
         .route("/", get(index))
         // For a platform's health check, on any host (see `app_hosts`).
         .route(crate::platform::app_hosts::HEALTH_PATH, get(|| async { "ok" }))
+        .route("/assets/inter-latin.woff2", get(|| async {
+            ([
+                ("content-type", "font/woff2"),
+                ("cache-control", "public, max-age=604800"),
+            ], &include_bytes!("../assets/fonts/Inter-latin.woff2")[..])
+        }))
         .route("/favicon.svg", get(crate::content::serve::site_favicon_svg))
         .route("/favicon.ico", get(crate::content::serve::site_favicon_ico))
         .route("/browse/{*path}", get(browse))

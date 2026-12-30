@@ -41,7 +41,7 @@ WORKDIR /app
 # Screenshots are off unless asked for. Two ways to turn them on:
 #   - build with WITH_BROWSER=1, and the image carries chrome-headless-shell;
 #   - or leave this off and run a browser sidecar, named at run time by
-#     TOOLSITE_BROWSER_URL (see README, "Looking at what you built").
+#     TOOLSITE_BROWSER_URL (see docs/reference.md, "Looking at what you built").
 # Railway passes a service variable called WITH_BROWSER into the build.
 ARG WITH_BROWSER=0
 

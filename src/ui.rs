@@ -551,22 +551,19 @@ div.column { display: flex; flex-direction: column; gap: var(--gap); }
   font-size: .9rem;
 }
 .brand {
-  display: flex; align-items: center; gap: .5rem;
-  font-weight: 600; padding: .25rem .6rem; margin-bottom: 1rem; color: var(--fg);
+  display: flex; align-items: center; gap: .55rem; color: var(--fg);
+  font: 900 1.55rem/1 Inter, system-ui, sans-serif; letter-spacing: -.065em;
+  padding: .25rem .6rem; margin-bottom: 1rem;
 }
 .brand:hover { text-decoration: none; }
-.brand .mark {
-  width: 1.5rem; height: 1.5rem; border-radius: .4rem;
-  background: var(--primary); color: var(--primary-fg);
-  display: grid; place-items: center; font-size: .8rem;
-}
+.brand span::after { content: ""; display: inline-block; width: .21em; height: .21em; margin-left: .04em; background: #ff480e; }
 .nav-group { margin-top: 1rem; }
 .nav-group > .label {
   padding: 0 .6rem .3rem; font-size: .72rem; font-weight: 500;
   letter-spacing: .04em; text-transform: uppercase; color: var(--muted);
 }
 .sidebar a:not(.brand) {
-  display: flex; align-items: center; justify-content: space-between; gap: .5rem;
+  display: flex; align-items: center; justify-content: flex-start; gap: .65rem;
   padding: .4rem .6rem; border-radius: .4rem;
   color: var(--fg); text-decoration: none;
 }
@@ -661,12 +658,24 @@ pub const SHELL_SCRIPT: &str = r#"
     dialog.querySelector('[data-cancel]').addEventListener('click', () => dialog.close());
   }
   document.querySelectorAll('[data-copy]').forEach((button) => {
+    const label = button.textContent;
+    let reset;
     button.addEventListener('click', async () => {
-      const text = document.getElementById(button.dataset.copy)?.textContent || '';
-      try { await navigator.clipboard.writeText(text); } catch {}
-      const was = button.textContent;
-      button.textContent = 'Copied';
-      setTimeout(() => { button.textContent = was; }, 1200);
+      const source = document.getElementById(button.dataset.copy);
+      if (!source) return;
+      try {
+        await navigator.clipboard.writeText(source.textContent);
+        button.textContent = 'Copied';
+      } catch {
+        const range = document.createRange();
+        range.selectNodeContents(source);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        button.textContent = 'Copy manually';
+      }
+      clearTimeout(reset);
+      reset = setTimeout(() => { button.textContent = label; }, 1600);
     });
   });
   document.querySelectorAll('.flash [data-dismiss]').forEach((button) => {
@@ -1127,6 +1136,10 @@ pub fn page(title: &str, body: Markup, script: Option<&str>) -> Markup {
 /// dialog and the shell script come with it, so a page only has to mark a
 /// form `data-confirm` to get a real confirmation.
 pub fn shell(title: &str, sidebar: Markup, body: Markup, script: Option<&str>) -> Markup {
+    shell_with_style(title, sidebar, body, script, "")
+}
+
+pub(crate) fn shell_with_style(title: &str, sidebar: Markup, body: Markup, script: Option<&str>, style: &'static str) -> Markup {
     html! {
         (DOCTYPE)
         html lang="en" {
@@ -1135,7 +1148,7 @@ pub fn shell(title: &str, sidebar: Markup, body: Markup, script: Option<&str>) -
                 link rel="icon" href="/favicon.svg" type="image/svg+xml";
                 meta name="viewport" content="width=device-width, initial-scale=1";
                 title { (tab_title(title)) }
-                style { (PreEscaped(STYLE)) }
+                style { (PreEscaped(STYLE)) (PreEscaped(style)) }
             }
             body {
                 input."drawer-toggle" id="drawer" type="checkbox";

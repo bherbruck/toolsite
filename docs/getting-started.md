@@ -1,0 +1,176 @@
+# Publish your first app with AI
+
+Ask your AI assistant to build a coffee calculator and send you a working link.
+This example runs entirely in the browser. The assistant can publish it as a
+single page without installing a compiler or getting access to your machine.
+
+- **I have a Toolsite account.** [Connect my assistant](#connect-your-assistant).
+- **I have a server and a domain.** [Start a site](#start-a-site).
+- **I want a coding agent to help with setup.** [Give it this brief](#ask-an-agent-to-help-with-setup).
+
+## Connect your assistant
+
+Open your Toolsite site and sign in. You need **Edit** or **Manage** on
+the project where you'll publish, or a site admin account. For a shared
+site, ask the owner for **Edit** on one project.
+
+Select **Connect AI** on the Apps page. On a new site, you'll see the
+setup panel immediately. Click **Copy URL**.
+
+![First app setup showing the connector address, client instructions and starter prompt](images/first-app.png)
+
+The address ends in `/mcp`. This is the publishing connector. It uses
+Streamable HTTP and OAuth, so you sign in through a browser. Replace
+`tools.example.com` below with **your installation's hostname**. The product
+domain `toolsite.ai` isn't a shared publishing server.
+
+Choose one client. The assistant needs permission to use tools that make changes.
+
+### Claude
+
+In Claude's web app, open **Settings → Connectors → Add custom connector**.
+Enter **Toolsite** and the URL you copied. Connect, sign in to Toolsite and
+review the permissions. Enable Toolsite in your chat's tools menu.
+
+### Claude Code
+
+Run this in your project directory.
+
+```sh
+claude mcp add --transport http toolsite https://tools.example.com/mcp
+```
+
+Start Claude Code, open `/mcp`, select **toolsite** and authenticate in the
+browser. Return to Claude Code after approval.
+
+### Codex CLI
+
+Run this in a terminal.
+
+```sh
+codex mcp add toolsite --url https://tools.example.com/mcp
+```
+
+Complete browser sign-in if prompted. If you still need to authenticate,
+run `codex mcp login toolsite`. Start a new Codex session and use `/mcp`
+to check that Toolsite is connected.
+
+### ChatGPT
+
+Use a workspace that allows custom MCP apps and write actions. In
+**Settings → Apps**, enable developer mode if needed, create a custom app
+named **Toolsite**, enter the URL and choose OAuth. Connect the app, then
+select it in a new chat. Workspace administrators can restrict these options.
+If only search and fetch are available, use a client with publishing tools.
+
+### Another MCP client
+
+Choose **Streamable HTTP**, enter the same URL and sign in with OAuth. Your
+client needs to support Toolsite's registration and consent flow. A client
+running in the cloud must be able to reach your server over HTTPS.
+
+## Try the connection
+
+Approve only a connection you started. Check the account and client destination
+on the consent screen. Your assistant can act with your permissions. Keep
+passwords, setup links, recovery codes and bearer tokens out of chat.
+
+First ask for a read-only check.
+
+> Use the Toolsite connector to list the projects I can edit. If this is a new
+> site, tell me whether I can publish at the top level. Don't change anything.
+
+Look for a Toolsite tool call. An empty list is normal for a new installation.
+If there is more than one writable project, name one in the next prompt.
+
+## Publish a coffee calculator
+
+> Use Toolsite to build a coffee calculator. Let me change the number of cups and the brew ratio, then show grams of coffee and water. Publish it as a new app in a project I can edit, keep the current access rules, and give me the link.
+
+Open the returned link. Increase the cup count and check that both amounts
+increase. Reload **Apps** on your site to find the calculator again.
+
+Now change it in the same chat.
+
+> Update that same Toolsite app. Add a cold brew preset with a 1 to 8 ratio
+> and keep the existing URL. Check that the original controls still work.
+
+Open the original link and try the new preset. If you want to share it, review
+the app's **Access** tab first. New installations default to restricted access.
+Project rules and explicit public settings can change who can open an app.
+
+## Build something with data
+
+An assistant with a shell can use your server's `/guide` and `/examples`
+to build a frontend and a Rust WebAssembly handler. For example, try this
+after replacing the hostname.
+
+> Read https://tools.example.com/guide and look at the orders example on that
+> site. Build a small order tracker in my project with sample data, a status
+> filter and a form to add an order. Store orders in the app database. Check
+> that an order survives a reload and publish the source with the app.
+
+For a self-contained page, an assistant without a shell can use `push_page`.
+For compiled apps, use a coding agent with the build tools described in the
+[agent guide](../templates/guide.md). You can also use the [CLI](reference.md#the-cli).
+
+## Start a site
+
+For a first installation with one trusted publisher, use a server with Docker,
+a hostname and an HTTPS reverse proxy. The following example keeps the app
+port on loopback for a proxy on the same machine. Replace the example origin
+and email with your own. Run these in a fresh directory.
+
+```sh
+git clone https://github.com/bherbruck/toolsite.git
+cd toolsite
+docker build --tag toolsite .
+docker run --detach --name toolsite --restart unless-stopped \
+  --publish 127.0.0.1:8080:8080 \
+  --volume toolsite-data:/data \
+  --env TOOLSITE_BASE_URL=https://tools.example.com \
+  toolsite
+```
+
+Point your DNS record at the server, configure the proxy to serve the same
+HTTPS hostname and forward to `http://127.0.0.1:8080`, and preserve the
+original Host header. Open your HTTPS address and confirm you get the sign-in
+page. Create the first account from the server terminal.
+
+```sh
+docker exec toolsite toolsite user add you@example.com --admin
+```
+
+Open the one-time link privately, set a password, enroll an authenticator
+and save the recovery codes. [Connect your assistant](#connect-your-assistant).
+For daily use, create a project and grant a separate account **Edit** on it.
+
+The volume holds your site data and, by default, its local encryption key.
+Keep a [backup](backup.md). For multiple publishers who don't fully trust each
+other, configure [separate app origins](reference.md#subdomain-mode) first.
+Read the [deployment checks](reference.md#deployment-checks) before selecting
+a profile or changing key storage.
+
+## Ask an agent to help with setup
+
+Give a coding agent the repository and this brief. Keep control of your host,
+account setup and credentials.
+
+> Read docs/getting-started.md and docs/reference.md in this checkout. Help me
+> run Toolsite on my server. Check what is installed, ask me for the intended
+> hostname and explain where the data will persist. Show me the plan before
+> changing anything. Leave secrets and first-admin enrollment to me. Once the
+> site is ready, show me the publishing connector URL for my AI client.
+
+## Troubleshooting
+
+| What you see | What to check |
+| --- | --- |
+| No **Connect AI** button | On an empty site the setup is already visible. Otherwise return to the top-level **Apps** page, sign in and check for Edit or Manage access. |
+| A message about the base URL | Set `TOOLSITE_BASE_URL` to the site's HTTPS origin, without `/mcp`, and restart the server. |
+| The assistant only lists existing apps | Check for the publishing URL `/mcp`. The personal connector `/me/mcp` and individual app connectors serve different purposes. Check whether your client allows write tools. |
+| A browser error when connecting | Check that the client can reach the hostname, the certificate is valid and the proxy forwards OAuth discovery and sign-in requests. A cloud client cannot reach your laptop's localhost. |
+| The assistant replies with a file | Ask it to publish through Toolsite and return the URL. For plain HTML it can use `push_page` when a shell upload is unavailable. |
+| The link works for you but a teammate cannot open it | Review the project's permissions and the app's access settings. Grant the teammate access without making the app public. |
+
+[Back to Toolsite](../README.md) · [Reference](reference.md) · [Examples](../examples/)

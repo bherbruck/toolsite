@@ -10,8 +10,8 @@
 //!    (RFC 7591) and gets an id. That proves nothing and grants nothing; it
 //!    pins the redirect URIs a code may later be sent to.
 //! 3. `/authorize`: the person signs in if they have not, sees who is asking
-//!    and where the answer will go, and says yes or no. Only an admin account
-//!    can say yes, because a connection publishes with the account's standing.
+//!    and where the answer will go, and says yes or no. The account's current
+//!    permissions and the connector determine what the client may do.
 //! 4. `/token`: the client trades the code, plus PKCE proof that it is the
 //!    same client that started, for an access token and a refresh token.
 //!
@@ -343,9 +343,7 @@ fn validate_request(config: &Config, params: &AuthorizeParams) -> Result<(), Res
 }
 
 /// Who is at the consent screen. Any active account may connect a client:
-/// an admin's client publishes through `/mcp`, anyone else's reads what the
-/// account may open through `/me/mcp`. Which one is decided where the token
-/// is presented, not here.
+/// the publishing connector checks for editor or admin access on each request.
 async fn consenting_user(
     config: &Arc<Config>,
     headers: &HeaderMap,
@@ -398,7 +396,8 @@ pub(crate) async fn authorize_form(
         Err(response) => return response,
     };
     let token = users::derive_form_token(&config, &admin.id);
-    let markup = crate::ui::form_page("Connect", consent(&client, &params, &admin, &token));
+    let publisher = admin.is_admin || super::admin::manages_something(&config, &admin).await;
+    let markup = crate::ui::form_page("Connect", consent(&client, &params, &admin, &token, publisher));
     (
         [(header::CACHE_CONTROL, "no-store")],
         Html(markup.into_string()),
@@ -406,7 +405,7 @@ pub(crate) async fn authorize_form(
         .into_response()
 }
 
-fn consent(client: &Client, params: &AuthorizeParams, admin: &User, token: &str) -> Markup {
+fn consent(client: &Client, params: &AuthorizeParams, admin: &User, token: &str, publisher: bool) -> Markup {
     // What the token will be good for decides what the screen promises.
     let resource_path = params
         .resource
@@ -431,9 +430,9 @@ fn consent(client: &Client, params: &AuthorizeParams, admin: &User, token: &str)
             // What is proven comes first: where the code goes. What the
             // client says about itself comes second, as a claim.
             @if local {
-                p { strong { "A program on this computer" } " requests access to publish here." }
+                p { strong { "A program on this computer" } " requests access to Toolsite." }
             } @else {
-                p { strong { (host) } " requests access to publish here." }
+                p { strong { (host) } " requests access to Toolsite." }
             }
             @if let Some(name) = &client.name {
                 p."muted" { "The client name is " (name) "." }
@@ -451,6 +450,12 @@ fn consent(client: &Client, params: &AuthorizeParams, admin: &User, token: &str)
                 p."muted" {
                     "The client acts as " (admin.email) " with all permissions of this account. "
                     "The client can publish and remove apps, run SQL on each app, and manage accounts and access."
+                }
+            } @else if publisher && !for_person {
+                p."muted" {
+                    "The client acts as " (admin.email) " with this account's permissions. "
+                    "It can publish and change apps where you have Edit or Manage access. "
+                    "It can also manage access where you have Manage permissions."
                 }
             } @else {
                 p."muted" {

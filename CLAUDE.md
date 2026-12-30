@@ -122,7 +122,7 @@ nothing in `state` reaches `Config` or anything above it.
 
 - Storage is plain files under `DATA_DIR` by default; with `DATABASE_URL`
   platform state is in Postgres and published files in the bucket
-  (`docs/design/postgres-scaleout.md`, README "Running on Postgres"), and
+  (`docs/design/postgres-scaleout.md`, docs/reference.md "Running on Postgres"), and
   file mode must keep behaving exactly as before. Apps' SQLite databases
   stay on the volume either way, so a second live runner makes every
   runner refuse them (`Stores::sqlite_refusal`); a surface that opens one

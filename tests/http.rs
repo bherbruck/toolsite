@@ -3542,6 +3542,77 @@ async fn an_admin_can_put_an_app_back_on_the_site_default() {
 // --- the second pass on the admin pages ----------------------------------------
 
 #[tokio::test]
+async fn publishers_get_the_site_connector_and_a_first_prompt() {
+    let (_dir, config) = scoped_site();
+    account(&config, "editor@example.com", "correct horse");
+    scope(&config, "editor@example.com", "", "editor");
+    let editor = sign_in(&config, "editor@example.com", "correct horse");
+    let client = register(&config, CALLBACK).await;
+    let (_, consent_page, _) = send(&config, get_as(&authorize_url(&client, CALLBACK), &editor)).await;
+    assert!(consent_page.contains("where you have Edit or Manage access"));
+    assert!(!consent_page.contains("cannot publish"));
+    let personal = authorize_url(&client, CALLBACK).replace(
+        &format!("resource={}", urlencoding::encode(&format!("{BASE}/mcp"))),
+        &format!("resource={}", urlencoding::encode(&format!("{BASE}/me/mcp"))),
+    );
+    let (status, personal_page, _) = send(&config, get_as(&personal, &editor)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(personal_page.contains("cannot publish"));
+    let (_, page, headers) = send(&config, get_as("/", &editor)).await;
+    assert_private_response(&headers);
+    assert!(page.contains("Build your first app"));
+    assert!(page.contains(r#"<code id="mcp-url">https://site.test/mcp</code>"#));
+    assert!(page.contains(r#"data-copy="first-prompt""#));
+    assert!(!page.contains("toolsite.ai/mcp"));
+
+    // Follow the guide with a publishing client, including the shell-free path.
+    let token = mcp_token_for(&config, "editor@example.com", "correct horse").await;
+    let mut mcp = Mcp::open(&config, &token).await;
+    let (error, result) = mcp.call("projects", serde_json::json!({"action": "list"})).await;
+    assert!(!error, "{result}");
+    for title in ["Coffee calculator", "Coffee calculator with cold brew"] {
+        let args = serde_json::json!({"slug": "coffee", "html": format!("<title>{title}</title>")});
+        let (error, result) = mcp.call("push_page", args).await;
+        assert!(!error && result.contains("https://site.test/p/coffee"), "{result}");
+        let (status, app, _) = send(&config, get_as("/p/coffee", &editor)).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(app.contains(title));
+    }
+    let (_, page, _) = send(&config, get_as("/", &editor)).await;
+    assert!(page.contains(r#"data-dialog="connect-ai""#));
+    assert!(page.contains(r#"id="connect-ai""#));
+    assert!(page.contains(r#"href="/p/coffee""#));
+    let (_, results, _) = send(&config, get_as("/?q=coffee", &editor)).await;
+    assert!(results.contains(r#"href="/p/coffee""#));
+}
+
+#[tokio::test]
+async fn visitors_and_readers_see_their_apps_without_publishing_instructions() {
+    let (_dir, config) = scoped_site();
+    account(&config, "reader@example.com", "correct horse");
+    let reader = sign_in(&config, "reader@example.com", "correct horse");
+    for request in [get("/"), get_as("/", &reader)] {
+        let (status, page, _) = send(&config, request).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(page.contains("No apps to show"));
+        assert!(!page.contains("first-prompt") && !page.contains("site.test/mcp"));
+    }
+}
+
+#[tokio::test]
+async fn a_site_without_a_base_url_explains_setup_to_publishers() {
+    let (_dir, config) = server();
+    admin_account(&config, "owner@example.com", "correct horse");
+    let admin = sign_in(&config, "owner@example.com", "correct horse");
+    let (_, page, _) = send(&config, get_as("/", &admin)).await;
+    assert!(page.contains("TOOLSITE_BASE_URL"));
+    assert!(!page.contains(r#"data-copy="mcp-url""#));
+    let (status, bytes) = send_bytes(&config, get("/assets/inter-latin.woff2")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(bytes.starts_with(b"wOF2"));
+}
+
+#[tokio::test]
 async fn the_index_is_called_apps_and_offers_cards_or_a_list() {
     let (_dir, config) = server();
     write_page(&config, "one", "<title>One</title>");
@@ -5729,6 +5800,15 @@ async fn the_old_project_link_goes_to_the_level_path() {
     assert_eq!(location, "/browse/ops?open=yard");
 }
 
+/// Check the actual control. The inline stylesheet names its target even
+/// when the viewer has no permission to create projects.
+fn has_new_project_button(page: &str) -> bool {
+    let (_, body) = page.split_once("<body>").expect("app browser body");
+    body.split("<button ").skip(1).any(|button| {
+        button.split_once('>').is_some_and(|(attrs, _)| attrs.contains(r#"popovertarget="new-project""#))
+    })
+}
+
 #[tokio::test]
 async fn project_controls_show_only_for_the_scope_that_may_use_them() {
     let (_dir, config) = scoped_site();
@@ -5743,7 +5823,7 @@ async fn project_controls_show_only_for_the_scope_that_may_use_them() {
 
     let fa = sign_in(&config, "fa@example.com", "correct horse");
     let (_, page, _) = send(&config, get_as("/browse/ops", &fa)).await;
-    assert!(page.contains("popovertarget=\"new-project\""), "an admin has no New project");
+    assert!(has_new_project_button(&page), "an admin has no New project");
     assert!(page.contains("Move to project"), "an admin has no Move");
     assert!(page.contains("href=\"/admin/apps/forklifts/access\""), "an admin has no Permissions item");
     assert!(page.contains("?tab=permissions"), "an admin has no Permissions tab");
@@ -5751,7 +5831,7 @@ async fn project_controls_show_only_for_the_scope_that_may_use_them() {
     let ed = sign_in(&config, "ed@example.com", "correct horse");
     let (_, page, _) = send(&config, get_as("/browse/ops", &ed)).await;
     assert!(page.contains("href=\"/admin/apps/forklifts\""), "an editor has no Settings");
-    assert!(!page.contains("popovertarget=\"new-project\""));
+    assert!(!has_new_project_button(&page));
     assert!(!page.contains("Move to project"), "an editor was offered Move");
     assert!(!page.contains("href=\"/admin/apps/forklifts/access\""), "an editor was offered Permissions");
     assert!(!page.contains("?tab=permissions"));
@@ -5877,7 +5957,7 @@ async fn a_stranger_still_gets_the_app_list_on_an_open_site() {
     let (status, page, _) = send(&config, get("/")).await;
     assert_eq!(status, StatusCode::OK);
     assert!(page.contains("Lunch"));
-    assert!(!page.contains("popovertarget=\"new-project\""));
+    assert!(!has_new_project_button(&page));
     assert!(!page.contains("class=\"ghost sm menu-btn\""), "a stranger was offered an actions menu");
 }
 
@@ -6495,7 +6575,7 @@ async fn toolsites_own_pages_have_a_favicon() {
     let (_dir, config) = server();
     let (status, body, _) = send(&config, get("/favicon.svg")).await;
     assert_eq!(status, StatusCode::OK);
-    assert!(body.contains("<svg") && body.contains(">t<"));
+    assert_eq!(body, include_str!("../assets/brand/icon.svg"));
     let (status, ico) = send_bytes(&config, get("/favicon.ico")).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(&ico[..4], &[0, 0, 1, 0]);

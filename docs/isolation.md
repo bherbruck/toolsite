@@ -71,4 +71,4 @@ On the **demo** site, open the intended app's **Access** tab and set
 Leave the site and project defaults restricted. An app, project or route
 can override the site default, so review those settings when importing apps.
 For staff projects that must stay restricted, set the project's general
-access to **Restricted** and lock its permissions. See [Gates](../README.md#gates).
+access to **Restricted** and lock its permissions. See [Gates](reference.md#gates).
