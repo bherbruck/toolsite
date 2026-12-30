@@ -8,13 +8,16 @@ An agent with editor access can upload a project and ask Toolsite to build it. A
 
 Use a Linux host with Docker Compose and **Landlock ABI 3 or newer** (Linux 6.2+ with Landlock enabled). The container security profile must allow its system calls. The builder refuses to start if the required isolation is unavailable. The builder targets require a checkout with this feature. The v0.1.0 image predates it.
 
-From the repo root, save a random token in a secret manager, then supply it to Compose. Reuse the same value on both services.
+On Linux amd64, use the [matching prebuilt images](../deploy/builder-images.yaml) from GitHub Container Registry. From the repo root, generate the shared token once and save it in a secret manager.
 
 ```sh
 export TOOLSITE_BUILDER_TOKEN="$(openssl rand -hex 32)"
-docker compose -f deploy/builder/compose.yml up --build -d --wait
-docker compose -f deploy/builder/compose.yml exec toolsite toolsite user add you@example.com --admin
+export COMPOSE_FILE=deploy/builder/compose.yml:deploy/builder-images.yaml
+docker compose up --no-build --pull always -d --wait
+docker compose exec toolsite toolsite user add you@example.com --admin
 ```
+
+To build from a checkout instead, set `COMPOSE_FILE=deploy/builder/compose.yml` and run `docker compose up --build -d --wait`.
 
 Use the setup link privately and connect your agent to `http://localhost:8080/mcp`. For a shared site set `TOOLSITE_BASE_URL` to its public HTTPS origin and put a reverse proxy in front of port 8080. The [Compose example](../deploy/builder/compose.yml) exposes only the main service on loopback. Its builder has a separate cache volume and no access to the site volume.
 

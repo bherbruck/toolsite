@@ -1,0 +1,6 @@
+# Apply after builder/compose.yml with --no-build. Both images use the same revision.
+services:
+  toolsite:
+    image: ghcr.io/bherbruck/toolsite:railway-762bcfd52065e354f210bb66864d5495fe905eab
+  builder:
+    image: ghcr.io/bherbruck/toolsite:builder-762bcfd52065e354f210bb66864d5495fe905eab
