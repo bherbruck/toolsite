@@ -86,7 +86,8 @@ jobs:
         run: |
           tag=$(python3 scripts/release.py version)
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
-          sed "s|ghcr.io/bherbruck/toolsite:latest|$image:$tag|" deploy/docker/compose.yml >dist/compose.yml
+          sed -E "s|ghcr.io/bherbruck/toolsite:v[0-9]+[.][0-9]+[.][0-9]+|$image:$tag|" deploy/docker/compose.yml >dist/compose.yml
+          grep -qF "$image:$tag}" dist/compose.yml
           TOOLSITE_BASE_URL=https://tools.example.com docker compose -f dist/compose.yml config -q
           helm lint deploy/helm/toolsite --set baseUrl=https://tools.example.com
           helm package deploy/helm/toolsite --version "${tag#v}" --app-version "${tag#v}" -d dist

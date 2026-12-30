@@ -2,12 +2,11 @@
 services:
   - type: web
     name: toolsite
-    runtime: docker
+    runtime: image
     plan: standard
-    dockerfilePath: ./Dockerfile
-    dockerContext: .
+    image:
+      url: ghcr.io/bherbruck/toolsite:v0.1.0
     healthCheckPath: /healthz
-    autoDeployTrigger: "off"
     numInstances: 1
     disk:
       name: toolsite-data

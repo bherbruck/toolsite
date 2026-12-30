@@ -2,7 +2,7 @@
 primary_region = "ord"
 
 [build]
-  image = "ghcr.io/bherbruck/toolsite:latest"
+  image = "ghcr.io/bherbruck/toolsite:v0.1.0"
 
 [env]
   PORT = "8080"
