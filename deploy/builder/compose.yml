@@ -1,0 +1,47 @@
+# Run from a checkout. Only the Toolsite HTTP port is published on loopback.
+services:
+  toolsite:
+    build:
+      context: ../..
+      target: server
+    environment:
+      TOOLSITE_BASE_URL: ${TOOLSITE_BASE_URL:-http://localhost:8080}
+      TOOLSITE_BUILDER_URL: http://builder:8082
+      TOOLSITE_BUILDER_TOKEN: ${TOOLSITE_BUILDER_TOKEN:?Generate a private builder token}
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - data:/data
+    networks: [default, builds]
+    depends_on:
+      builder:
+        condition: service_healthy
+  builder:
+    build:
+      context: ../..
+      target: builder
+    environment:
+      TOOLSITE_BUILDER_TOKEN: ${TOOLSITE_BUILDER_TOKEN:?Generate a private builder token}
+    networks: [builds, registries]
+    volumes:
+      - cache:/cache
+    read_only: true
+    tmpfs:
+      - /tmp:rw,exec,nosuid,nodev,size=2g
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 4g
+    pids_limit: 160
+    init: true
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8082/healthz').then(r => process.exit(r.ok ? 0 : 1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+networks:
+  builds:
+    internal: true
+  registries: {}
+volumes:
+  data:
+  cache:

@@ -36,7 +36,7 @@ RUN mkdir -p /opt/browser \
          && rm /tmp/shell.zip; \
        fi
 
-FROM debian:bookworm-slim
+FROM debian:bookworm-slim AS runtime
 WORKDIR /app
 
 # Screenshots are off unless asked for. Two ways to turn them on:
@@ -74,3 +74,43 @@ ENV TOOLSITE_DATA_DIR=/data
 EXPOSE 8080
 
 CMD ["toolsite"]
+
+# Optional build services. These stages are skipped by the default BuildKit build.
+FROM node:24-bookworm-slim AS node
+FROM rust:1-slim-bookworm AS toolchains
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
+    && npm install -g pnpm@10 yarn@1 bun@1 \
+    && rustup target add wasm32-wasip2 \
+    && useradd --uid 10001 --user-group --no-create-home --shell /usr/sbin/nologin build \
+    && install -d -o build -g build -m 0700 /cache \
+    && install -d -m 0700 /data
+
+# Seed from the example lockfiles. Every app gets a private writable copy.
+COPY examples/kitchen-sink/package*.json /tmp/seed/
+COPY examples/kitchen-sink/handler/Cargo.* /tmp/seed/handler/
+COPY examples/kitchen-sink/handler/src /tmp/seed/handler/src
+COPY wit /tmp/seed/handler/wit
+RUN cd /tmp/seed \
+    && npm ci --cache /opt/toolsite-seed/npm --ignore-scripts --no-audit --no-fund \
+    && CARGO_HOME=/opt/toolsite-seed/cargo cargo build --locked --release --target wasm32-wasip2 --manifest-path handler/Cargo.toml \
+    && chmod -R a+rX /opt/toolsite-seed \
+    && rm -rf /tmp/seed
+COPY --from=runtime /usr/local/bin/toolsite /usr/local/bin/toolsite
+COPY --from=runtime /usr/share/doc/toolsite /usr/share/doc/toolsite
+ENV TOOLSITE_BUILDER_CACHE=/cache
+CMD ["toolsite"]
+
+FROM toolchains AS builder
+ENV TOOLSITE_ROLE=builder PORT=8082
+USER build
+EXPOSE 8082
+
+FROM toolchains AS all-builder
+ENV TOOLSITE_ROLE=all,builder TOOLSITE_BUILD_USER=build TOOLSITE_DATA_DIR=/data
+EXPOSE 8080
+
+# Remain a runtime-only image unless an explicit target is requested.
+FROM runtime AS server

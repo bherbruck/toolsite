@@ -412,3 +412,153 @@ pub async fn start_local(data_dir: &Path) -> Result<Child> {
     super::set_endpoint(format!("http://127.0.0.1:{port}"), token)?;
     Ok(child)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::content::bundle::forged::tarball;
+    use axum::body::Body;
+    use tower::ServiceExt;
+
+    #[test]
+    fn refuses_platform_credentials() {
+        for key in [
+            "DATABASE_URL",
+            "TOOLSITE_APPS_DATABASE_URL",
+            "TOOLSITE_SECRET_KEY",
+            "TOOLSITE_LOGIN_MICROSOFT_CLIENT_SECRET",
+            "TOOLSITE_GITHUB_APP_PRIVATE_KEY",
+            "TOOLSITE_BLOB_S3_SECRET_ACCESS_KEY",
+            "TOOLSITE_MCP_TOKEN",
+            "SECRET_ACCESS_KEY",
+        ] {
+            assert!(forbidden(key), "{key}");
+        }
+        assert!(!forbidden("TOOLSITE_BUILDER_TOKEN"));
+    }
+
+    #[tokio::test]
+    async fn only_health_and_authenticated_build_exist() {
+        let cache = tempfile::tempdir().unwrap();
+        let server = router(Server {
+            token: "test-token".into(),
+            cache: Arc::new(cache.path().to_owned()),
+            busy: Arc::new(Semaphore::new(1)),
+        });
+        for (path, expected) in [("/healthz", 200), ("/mcp", 404), ("/", 404)] {
+            let req = Request::get(path).body(Body::empty()).unwrap();
+            assert_eq!(
+                server.clone().oneshot(req).await.unwrap().status(),
+                expected
+            );
+        }
+        for credential in ["", "Bearer wrong", "Bearer test-tokeN", "Basic test-token"] {
+            let req = Request::post("/build")
+                .header(header::AUTHORIZATION, credential)
+                .body(Body::empty())
+                .unwrap();
+            assert_eq!(server.clone().oneshot(req).await.unwrap().status(), 401);
+        }
+        let invalid = Request::post("/build")
+            .header(header::AUTHORIZATION, "Bearer test-token")
+            .header("x-toolsite-app", "../outside")
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(server.oneshot(invalid).await.unwrap().status(), 400);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn source_ticket_builds_static_assets_without_exposing_project_files() {
+        use crate::{
+            config::Config,
+            platform::upload::{self, UploadTicket},
+            runtime::wasm::Runtime,
+        };
+        let temp = tempfile::tempdir().unwrap();
+        let cache = tempfile::tempdir().unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let token = random_token(48);
+        let server = router(Server {
+            token: token.clone().into(),
+            cache: Arc::new(cache.path().to_owned()),
+            busy: Arc::new(Semaphore::new(1)),
+        });
+        tokio::spawn(async move { axum::serve(listener, server).await.unwrap() });
+        super::super::set_endpoint(endpoint, token).unwrap();
+        let config = Arc::new(Config::local(temp.path().to_owned(), "mcp"));
+        let runtime = Runtime::new().unwrap();
+        let ticket = upload::issue_ticket(
+            &config,
+            &UploadTicket {
+                slug: "demo".into(),
+                user: None,
+                project: None,
+            },
+            Duration::from_secs(60),
+        )
+        .await
+        .unwrap();
+        let router = crate::build_router(config.clone(), runtime.clone());
+        let source = tarball(&[
+            ("index.html", "built"),
+            ("toolsite.toml", "slug = 'demo'"),
+            ("README.md", "private"),
+        ]);
+        let req = Request::put(format!("/upload/{ticket}?source&build"))
+            .body(Body::from(source))
+            .unwrap();
+        let response = router.oneshot(req).await.unwrap();
+        assert_eq!(response.status(), 202);
+        let text = String::from_utf8(to_bytes(response.into_body(), 1024).await.unwrap().to_vec())
+            .unwrap();
+        let id = text.split_whitespace().nth(1).unwrap();
+        let status = tokio::time::timeout(Duration::from_secs(15), async {
+            loop {
+                let record = super::super::lookup(&config, None, Some(id)).await.unwrap();
+                let status = serde_json::json!(record);
+                if !status["finished"].is_null() {
+                    break status;
+                }
+                tokio::time::sleep(Duration::from_millis(30)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(status["status"], "published", "{status}");
+        assert_eq!(
+            super::super::lookup(&config, Some("demo"), None)
+                .await
+                .unwrap()
+                .id,
+            id
+        );
+        assert!(cache.path().join("demo").is_dir());
+        assert_eq!(
+            fs::read(temp.path().join("demo/index.html")).unwrap(),
+            b"built"
+        );
+        assert!(!temp.path().join("demo/toolsite.toml").exists());
+        assert!(!temp.path().join("demo/README.md").exists());
+        let first = super::super::reserve(
+            &config,
+            &runtime,
+            "queue",
+            super::super::Origin::Publisher(None),
+        )
+        .await
+        .unwrap();
+        assert!(
+            super::super::reserve(
+                &config,
+                &runtime,
+                "queue",
+                super::super::Origin::Publisher(None)
+            )
+            .await
+            .is_err()
+        );
+        drop(first);
+    }
+}

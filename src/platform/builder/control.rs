@@ -348,3 +348,60 @@ fn stages(
     stages.push((UploadKind::Bundle { spa }, bundle.into()));
     Ok((stages, log))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::content::bundle::forged::tarball;
+
+    #[test]
+    fn validates_all_outputs_and_uses_manifest_only_from_source() {
+        let runtime = Runtime::new().unwrap();
+        let source = tarball(&[
+            ("toolsite.toml", "spa = true"),
+            ("migrations/001.sql", "select 1"),
+        ]);
+        let good = ("dist/index.html", "page");
+        for bad in [
+            "dist/../bad",
+            "/dist/bad",
+            "dist/link@",
+            "toolsite.toml",
+            "migrations/001.sql",
+            "handler.wasm",
+            "dist/index.html",
+        ] {
+            let body = tarball(&[good, (bad, "unexpected")]);
+            assert!(stages(&runtime, &source, &body).is_err(), "{bad}");
+        }
+        let (parts, log) =
+            stages(&runtime, &source, &tarball(&[good, ("build.log", "ok")])).unwrap();
+        assert!(matches!(parts[0].0, UploadKind::Manifest));
+        assert!(matches!(parts[1].0, UploadKind::Migrations));
+        assert!(matches!(parts[2].0, UploadKind::Bundle { spa: true }));
+        assert_eq!(log, "ok");
+    }
+
+    #[test]
+    fn secret_files_and_too_many_entries_are_rejected() {
+        for name in [
+            ".git/config",
+            ".env",
+            "nested/.env.local",
+            "../app.txt",
+            "link@",
+        ] {
+            assert!(
+                archive::unpack(&tarball(&[(name, "")]), true).is_err(),
+                "{name}"
+            );
+        }
+        let big = archive::pack(
+            (0..=crate::content::bundle::MAX_BUNDLE_ENTRIES).map(|i| (format!("dist/{i}"), vec![])),
+        )
+        .unwrap();
+        assert!(archive::unpack(&big, false).is_err());
+        let tail = log_tail(&format!("{}token", "é".repeat(LOG_BYTES)), "token");
+        assert!(tail.len() <= LOG_BYTES && tail.ends_with("[redacted]"));
+    }
+}
