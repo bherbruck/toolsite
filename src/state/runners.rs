@@ -1,14 +1,15 @@
 //! The runner registry: one row per toolsite process on a database, kept
 //! fresh by a heartbeat, so a runner can tell whether it is alone.
 //!
-//! Until app databases leave the volume, two live runners mean two writers
-//! on one set of SQLite files. A runner that sees another refuses those
-//! databases (`Stores::sqlite_refusal`) and says so at error, which turns a
-//! silent split brain into a loud one. The row also says where the runner is
-//! reachable and what it serves, which an edge reads later to route work.
+//! The combined role may have SQLite apps. It warns if a peer appears
+//! because those files cannot be shared (`Stores::sqlite_refusal`). Split
+//! roles require shared app Postgres and expect peers. The control process
+//! uses the role, pool and address here to find available workers.
 
+use super::placement::Role;
 use deadpool_postgres::Pool;
 use std::{
+    net::IpAddr,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -28,11 +29,21 @@ pub const DEFAULT_POOL: &str = "default";
 /// does not say.
 pub const DEFAULT_INTERNAL_PORT: u16 = 8081;
 
+/// Validate at both registration and dispatch. A pod advertises a literal
+/// address on the private network. Loopback supports single-host workers.
+pub fn worker_ip(value: &str) -> Result<IpAddr, String> {
+    match value.trim().parse::<IpAddr>() {
+        Ok(ip) if ip.is_loopback() => Ok(ip),
+        Ok(IpAddr::V4(ip)) if ip.is_private() => Ok(ip.into()),
+        Ok(IpAddr::V6(ip)) if ip.is_unique_local() => Ok(ip.into()),
+        _ => Err("TOOLSITE_RUNNER_ADDRESS must be a private IPv4, unique-local IPv6 or loopback address".into()),
+    }
+}
+
 pub struct Runner {
     /// Random per process: a restart is a new runner.
     pub id: String,
-    /// What this runner serves: `control` and `worker` (`all`) until role
-    /// sets arrive.
+    /// What this runner serves, e.g. both `control` and `worker` for `all`.
     pub roles: Vec<String>,
     /// The worker pool it belongs to, from `TOOLSITE_POOL`.
     pub pool: String,
@@ -133,68 +144,80 @@ impl Runner {
             .map_err(|e| format!("could not sweep the runner registry: {e}"))?;
         drop(client);
         let peers = self.beat(pool).await?;
-        report(&self.id, &[], &peers);
+        report(self, &[], &peers);
         Ok(peers)
     }
 
     /// Takes this runner's row out, so a restart is not mistaken for a
     /// second runner while the old row is still fresh.
     pub async fn leave(&self, pool: &Pool) {
-        let gone = async {
-            let client = pool.get().await.map_err(|e| e.to_string())?;
-            client
-                .execute("delete from state.runners where id = $1", &[&self.id])
-                .await
-                .map_err(|e| e.to_string())
+        self.retire(pool, false).await;
+    }
+
+    async fn retire(&self, pool: &Pool, draining: bool) {
+        let sql = if draining {
+            "update state.runners set draining = true where id = $1"
+        } else {
+            "delete from state.runners where id = $1"
         };
-        match tokio::time::timeout(Duration::from_secs(3), gone).await {
+        let change = async {
+            let client = pool.get().await.map_err(|e| e.to_string())?;
+            client.execute(sql, &[&self.id]).await.map_err(|e| e.to_string())
+        };
+        match tokio::time::timeout(Duration::from_secs(3), change).await {
+            Ok(Ok(_)) if draining => tracing::info!(runner = %self.id, "draining requests"),
             Ok(Ok(_)) => tracing::info!(runner = %self.id, "left the runner registry"),
-            Ok(Err(why)) => tracing::warn!(runner = %self.id, %why, "could not leave the runner registry"),
-            Err(_) => tracing::warn!(runner = %self.id, "timed out leaving the runner registry"),
+            Ok(Err(why)) => tracing::warn!(runner = %self.id, %why, "could not update the runner registry on shutdown"),
+            Err(_) => tracing::warn!(runner = %self.id, "timed out updating the runner registry on shutdown"),
         }
     }
 
-    /// Beats every `HEARTBEAT` for as long as the process runs, logging
-    /// each time another runner appears or goes.
-    pub fn spawn(self: Arc<Self>, pool: Pool) {
-        tokio::spawn(async move {
-            let mut ticks = tokio::time::interval(HEARTBEAT);
-            ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-            ticks.tick().await;
-            loop {
-                ticks.tick().await;
-                let before = self.peers();
-                match self.beat(&pool).await {
-                    Ok(peers) => report(&self.id, &before, &peers),
-                    Err(why) => tracing::warn!(runner = %self.id, %why, "heartbeat failed"),
-                }
+    /// Own the heartbeat and deregistration in the same task. A heartbeat
+    /// racing a delete could otherwise advertise a stopped pod for LIVE_FOR.
+    /// Axum starts draining requests when this future completes.
+    pub async fn until_shutdown(self: Arc<Self>, pool: Pool) {
+        let mut ticks = tokio::time::interval(HEARTBEAT);
+        ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        ticks.tick().await;
+        let stop = shutdown_signal();
+        tokio::pin!(stop);
+        loop {
+            tokio::select! {
+                biased;
+                _ = &mut stop => break,
+                _ = ticks.tick() => {}
             }
-        });
-    }
-
-    /// On SIGTERM or Ctrl-C, leaves the registry and exits. A container
-    /// stop then frees the row at once rather than after `LIVE_FOR`.
-    pub fn leave_on_shutdown(self: Arc<Self>, pool: Pool) {
-        tokio::spawn(async move {
-            #[cfg(unix)]
-            {
-                let Ok(mut term) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) else {
-                    return;
-                };
-                tokio::select! {
-                    _ = term.recv() => {}
-                    _ = tokio::signal::ctrl_c() => {}
-                }
+            let before = self.peers();
+            match tokio::time::timeout(HEARTBEAT, self.beat(&pool)).await {
+                Ok(Ok(peers)) => report(&self, &before, &peers),
+                Ok(Err(why)) => tracing::warn!(runner = %self.id, %why, "heartbeat failed"),
+                Err(_) => tracing::warn!(runner = %self.id, "heartbeat timed out"),
             }
-            #[cfg(not(unix))]
-            let _ = tokio::signal::ctrl_c().await;
-            self.leave(&pool).await;
-            std::process::exit(0);
-        });
+        }
+        let drain = matches!(Role::from_runner(&self), Role::Worker | Role::Http);
+        self.retire(&pool, drain).await;
     }
 }
 
-fn report(me: &str, before: &[String], now: &[String]) {
+async fn shutdown_signal() {
+    #[cfg(unix)]
+    if let Ok(mut term) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+        tokio::select! {
+            _ = term.recv() => return,
+            _ = tokio::signal::ctrl_c() => return,
+        }
+    }
+    let _ = tokio::signal::ctrl_c().await;
+}
+
+fn report(runner: &Runner, before: &[String], now: &[String]) {
+    let me = &runner.id;
+    if Role::from_runner(runner) != Role::All {
+        if before != now {
+            tracing::debug!(runner = %me, peers = now.len(), "runner membership changed");
+        }
+        return;
+    }
     if now.is_empty() {
         if !before.is_empty() {
             tracing::info!(runner = %me, "alone on the database again: app databases are served");
@@ -208,5 +231,20 @@ fn report(me: &str, before: &[String], now: &[String]) {
             "another toolsite runner is live on this database; app databases are SQLite files on one \
              volume, so this runner refuses them until it is alone"
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn worker_addresses_are_local_numeric_ips() {
+        for address in ["10.0.1.4", "172.16.0.15", "192.168.1.2", "fd12::5", "127.0.0.1", "::1"] {
+            assert_eq!(worker_ip(address).unwrap().to_string(), address);
+        }
+        for address in ["", "host", "0.0.0.0", "169.254.1.2", "192.0.2.1", "10.0.0.1:80", "::", "fe80::2", "2001:db8::1"] {
+            assert!(worker_ip(address).is_err(), "{address}");
+        }
     }
 }
