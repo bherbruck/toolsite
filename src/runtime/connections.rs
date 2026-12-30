@@ -23,10 +23,11 @@
 //! frames. `platform::connections` runs the socket and hands this module a
 //! queue per connection.
 
+use crate::state::bus::{Bus, Event, Operation};
 use std::{
     collections::{HashMap, HashSet},
     net::{IpAddr, SocketAddr},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock},
     time::{Duration, Instant},
 };
 use tokio::sync::mpsc;
@@ -98,7 +99,7 @@ impl Default for Limits {
 }
 
 /// One frame, either way.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Message {
     Text(String),
     Binary(Vec<u8>),
@@ -219,10 +220,11 @@ impl Inner {
     }
 }
 
-/// Every app's connections. One per process: a message reaches the sockets
-/// this toolsite instance holds, which is all of them while it runs as one.
+/// Each hub owns its process's connections. On Postgres a runner prefix
+/// lets the other hubs direct calls here without a separate lookup.
 pub struct Hub {
     pub limits: Limits,
+    pub(crate) bus: OnceLock<Bus>,
     inner: Mutex<Inner>,
 }
 
@@ -287,7 +289,15 @@ impl Hub {
         Self {
             limits,
             inner: Mutex::new(Inner::default()),
+            bus: OnceLock::new(),
         }
+    }
+
+    fn owner(&self, id: &str) -> Option<&Bus> {
+        let bus = self.bus.get()?;
+        let (runner, suffix) = id.split_once('.')?;
+        (runner != bus.id && runner.len() == 12 && suffix.len() == 24
+            && runner.bytes().chain(suffix.bytes()).all(|c| c.is_ascii_alphanumeric())).then_some(bus)
     }
 
     /// Adds a connection for `app`, or says which ceiling stops it. The
@@ -343,7 +353,10 @@ impl Hub {
             *inner.per_ip.entry(remote.ip()).or_default() += 1;
         }
         inner.total += 1;
-        let id = crate::content::slug::random_token(24);
+        let mut id = crate::content::slug::random_token(24);
+        if let Some(bus) = self.bus.get() {
+            id = format!("{}.{id}", bus.id);
+        }
         let (tx, rx) = mpsc::channel(QUEUE);
         inner.apps.entry(app.to_string()).or_insert_with(AppEntry::new).connections.insert(
             id.clone(),
@@ -446,6 +459,9 @@ impl Hub {
     /// connection whose `connect` event is calling, if any.
     pub fn send(&self, app: &str, id: &str, message: Message, from: Option<&str>) -> Result<(), String> {
         Self::check_message(&message)?;
+        if let Some(bus) = self.owner(id) {
+            return bus.call(app, id, Operation::Send(message)).map(|_| ());
+        }
         let mut inner = self.inner.lock().unwrap();
         let entry = inner
             .apps
@@ -462,6 +478,9 @@ impl Hub {
     /// Ends one of `app`'s connections. Its transport sends the close, and
     /// the handler still gets the connection's `close` event.
     pub fn close(&self, app: &str, id: &str, from: Option<&str>) -> Result<(), String> {
+        if let Some(bus) = self.owner(id) {
+            return bus.call(app, id, Operation::Close).map(|_| ());
+        }
         let mut inner = self.inner.lock().unwrap();
         let open = inner.apps.get(app).is_some_and(|entry| entry.connections.contains_key(id));
         if !open {
@@ -472,6 +491,10 @@ impl Hub {
     }
 
     pub fn subscribe(&self, app: &str, id: &str, topic: &str) -> Result<(), String> {
+        if let Some(bus) = self.owner(id) {
+            valid_topic(topic)?;
+            return bus.call(app, id, Operation::Subscribe(topic.into())).map(|_| ());
+        }
         let mut inner = self.inner.lock().unwrap();
         let connection = inner
             .apps
@@ -487,6 +510,10 @@ impl Hub {
     }
 
     pub fn unsubscribe(&self, app: &str, id: &str, topic: &str) -> Result<(), String> {
+        if let Some(bus) = self.owner(id) {
+            valid_topic(topic)?;
+            return bus.call(app, id, Operation::Unsubscribe(topic.into())).map(|_| ());
+        }
         let mut inner = self.inner.lock().unwrap();
         let connection = inner
             .apps
@@ -498,9 +525,19 @@ impl Hub {
     }
 
     /// Sends `message` to `app`'s connections on `topic`, and returns how
-    /// many it reached. Called from a handler, so it never waits. `from` is
+    /// many it reached locally. Remote listeners receive it asynchronously. `from` is
     /// as for `send`.
     pub fn publish(&self, app: &str, topic: &str, message: Message, from: Option<&str>) -> Result<u32, String> {
+        let Some(bus) = self.bus.get() else {
+            return self.publish_local(app, topic, message, from);
+        };
+        Self::check_message(&message)?;
+        let local = self.publish_local(app, topic, message.clone(), from)?;
+        bus.publish(Event::TopicPublish { app: app.into(), topic: topic.into(), message })?;
+        Ok(local)
+    }
+
+    pub(crate) fn publish_local(&self, app: &str, topic: &str, message: Message, from: Option<&str>) -> Result<u32, String> {
         valid_topic(topic)?;
         Self::check_message(&message)?;
         let mut inner = self.inner.lock().unwrap();
@@ -520,16 +557,29 @@ impl Hub {
     /// Where one of `app`'s connections comes from, as "ip:port", when it is
     /// a TCP connection or a UDP remote.
     pub fn remote(&self, app: &str, id: &str) -> Option<String> {
+        if let Some(bus) = self.owner(id) {
+            return bus.call(app, id, Operation::Remote).ok().flatten();
+        }
         let inner = self.inner.lock().unwrap();
         inner.apps.get(app)?.connections.get(id)?.remote.map(|addr| addr.to_string())
     }
 
     pub fn state_get(&self, app: &str, id: &str, key: &str) -> Option<String> {
+        if key.len() > MAX_STATE_BYTES { return None; }
+        if let Some(bus) = self.owner(id) {
+            return bus.call(app, id, Operation::Get(key.into())).ok().flatten();
+        }
         let inner = self.inner.lock().unwrap();
         inner.apps.get(app)?.connections.get(id)?.state.get(key).cloned()
     }
 
     pub fn state_set(&self, app: &str, id: &str, key: &str, value: Option<String>) -> Result<(), String> {
+        if let Some(bus) = self.owner(id) {
+            if key.len().saturating_add(value.as_ref().map_or(0, String::len)) > MAX_STATE_BYTES {
+                return Err("connection state exceeds its byte limit".into());
+            }
+            return bus.call(app, id, Operation::Set(key.into(), value)).map(|_| ());
+        }
         let mut inner = self.inner.lock().unwrap();
         let connection = inner
             .apps
@@ -558,6 +608,17 @@ impl Hub {
     /// replaced by a new app at its name. Each still gets its `close` event
     /// from whatever handler is there; a gone app's handler is not run.
     pub fn close_app(&self, app: &str) {
+        self.close_app_local(app);
+    }
+
+    pub(crate) fn disconnect_all(&self) {
+        let apps: Vec<_> = self.inner.lock().unwrap().apps.keys().cloned().collect();
+        for app in apps {
+            self.close_app_local(&app);
+        }
+    }
+
+    pub fn close_app_local(&self, app: &str) {
         let mut inner = self.inner.lock().unwrap();
         let ids: Vec<String> = inner.apps.get(app).map(|entry| entry.connections.keys().cloned().collect()).unwrap_or_default();
         if !ids.is_empty() {

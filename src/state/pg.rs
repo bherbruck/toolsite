@@ -101,6 +101,8 @@ pub const LADDERS: &[Ladder] = &[
 ];
 
 pub struct Postgres {
+    /// LISTEN needs a dedicated session with the same TLS policy as the pool.
+    pub(super) listener: (tokio_postgres::Config, tokio_postgres_rustls::MakeRustlsConnect),
     pub pool: Pool,
     /// Host, port and database, for logs. Never the credentials.
     pub target: String,
@@ -260,6 +262,7 @@ pub async fn connect(url: &str, pool_size: usize) -> Result<Postgres, String> {
         (Tls::EncryptOnly, _) => "required, certificate not verified",
     };
     let connector = tokio_postgres_rustls::MakeRustlsConnect::new(client_config(&tls)?);
+    let listener = (config.clone(), connector.clone());
     let manager = Manager::from_config(config, connector, ManagerConfig { recycling_method: RecyclingMethod::Fast });
     let pool = Pool::builder(manager)
         .max_size(pool_size)
@@ -273,7 +276,7 @@ pub async fn connect(url: &str, pool_size: usize) -> Result<Postgres, String> {
             .await
             .map_err(|e| scrub(&format!("could not connect to Postgres at {target}: {}", chain(&e)), &secrets))?,
     );
-    Ok(Postgres { pool, target, tls: label })
+    Ok(Postgres { pool, target, tls: label, listener })
 }
 
 fn client_config(tls: &Tls) -> Result<rustls::ClientConfig, String> {

@@ -1,0 +1,472 @@
+//! Best-effort runner events. A socket belongs to one runner. Directed
+//! operations wait for that holder's result, while topic delivery returns
+//! the local count immediately. A timeout never causes an operation to be
+//! sent a second time. The file backend keeps using the in-process Hub.
+use super::{Backend, pg::Postgres};
+use crate::{
+    Config,
+    content::slug::random_token,
+    runtime::connections::{Hub, Message},
+    seal,
+};
+use data_encoding::HEXLOWER;
+use hmac::{Hmac, KeyInit, Mac};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, Weak, mpsc as sync},
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+use tokio::{
+    sync::{broadcast, mpsc},
+    time::{sleep, timeout},
+};
+use tokio_postgres::{AsyncMessage, Client};
+
+const CHANNEL: &str = "toolsite_bus_v1";
+const WAIT: Duration = Duration::from_secs(5);
+const QUEUE: usize = 128;
+const MAX_AGE: u64 = 30;
+type ResultValue = Result<Option<String>, String>;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum Operation {
+    Send(Message),
+    Close,
+    Subscribe(String),
+    Unsubscribe(String),
+    Remote,
+    Get(String),
+    Set(String, Option<String>),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum Event {
+    AppChanged {
+        app: String,
+        generation: Option<u64>,
+        hidden: bool,
+        removed: bool,
+        stop: bool,
+    },
+    JobsChanged {
+        app: String,
+    },
+    TopicPublish {
+        app: String,
+        topic: String,
+        message: Message,
+    },
+    ConnectionOp {
+        app: String,
+        conn: String,
+        request: String,
+        op: Operation,
+    },
+    Reply {
+        target: String,
+        request: String,
+        result: ResultValue,
+    },
+}
+
+pub struct Bus {
+    pub(crate) id: String,
+    events: broadcast::Sender<Event>,
+    outgoing: Option<mpsc::Sender<Event>>,
+    pending: Mutex<HashMap<String, sync::SyncSender<ResultValue>>>,
+}
+
+impl Bus {
+    pub fn memory() -> Self {
+        Self {
+            id: random_token(12),
+            events: broadcast::channel(QUEUE).0,
+            outgoing: None,
+            pending: Mutex::new(HashMap::new()),
+        }
+    }
+
+    pub fn subscribe(&self) -> broadcast::Receiver<Event> {
+        self.events.subscribe()
+    }
+
+    /// The initiating hub already applied the event locally. Each runner
+    /// ignores its own notifications, avoiding duplicate delivery.
+    pub fn publish(&self, event: Event) -> Result<(), String> {
+        if self.events.receiver_count() > 0 {
+            let _ = self.events.send(event.clone());
+        }
+        if let Some(tx) = &self.outgoing {
+            tx.try_send(event)
+                .map_err(|_| "runner event queue unavailable")?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn invalidate(&self, event: Event) {
+        if let Err(why) = self.publish(event) {
+            tracing::warn!(%why, "runner invalidation not sent");
+        }
+    }
+
+    /// Connection calls originate on blocking Wasm host threads. Never wait
+    /// with the hub or pending-map mutex held, including on a timeout.
+    pub(crate) fn call(&self, app: &str, conn: &str, op: Operation) -> ResultValue {
+        let request = random_token(32);
+        let (tx, rx) = sync::sync_channel(1);
+        {
+            let mut pending = self.pending.lock().unwrap();
+            if pending.len() >= QUEUE {
+                return Err("too many outstanding connection requests".into());
+            }
+            pending.insert(request.clone(), tx);
+        }
+        let result = self
+            .publish(Event::ConnectionOp {
+                app: app.into(),
+                conn: conn.into(),
+                request: request.clone(),
+                op,
+            })
+            .and_then(|()| {
+                rx.recv_timeout(WAIT)
+                    .map_err(|_| "connection runner unavailable".to_string())?
+            });
+        self.pending.lock().unwrap().remove(&request);
+        result
+    }
+
+    fn receive(&self, site: &Config, source: &str, event: Event) {
+        if self.events.receiver_count() > 0 {
+            let _ = self.events.send(event.clone());
+        }
+        let hub = &site.connections;
+        match event {
+            Event::AppChanged {
+                app,
+                hidden,
+                removed,
+                stop,
+                ..
+            } => {
+                if hidden || removed {
+                    hub.close_app_local(&app);
+                }
+                if hidden || removed || stop {
+                    site.residents.stop(&app);
+                }
+            }
+            Event::JobsChanged { .. } => site.jobs.changed(),
+            Event::TopicPublish {
+                app,
+                topic,
+                message,
+            } => {
+                let _ = hub.publish_local(&app, &topic, message, None);
+            }
+            Event::ConnectionOp {
+                app,
+                conn,
+                request,
+                op,
+            } => {
+                if !conn
+                    .split_once('.')
+                    .is_some_and(|(runner, _)| runner == self.id)
+                {
+                    return;
+                }
+                let result = apply(hub, &app, &conn, op);
+                let _ = self.publish(Event::Reply {
+                    target: source.into(),
+                    request,
+                    result,
+                });
+            }
+            Event::Reply {
+                target,
+                request,
+                result,
+            } => {
+                if target == self.id
+                    && let Some(reply) = self.pending.lock().unwrap().remove(&request)
+                {
+                    let _ = reply.try_send(result);
+                }
+            }
+        }
+    }
+}
+
+fn apply(hub: &Hub, app: &str, id: &str, op: Operation) -> ResultValue {
+    match op {
+        Operation::Send(message) => hub.send(app, id, message, None)?,
+        Operation::Close => hub.close(app, id, None)?,
+        Operation::Subscribe(topic) => hub.subscribe(app, id, &topic)?,
+        Operation::Unsubscribe(topic) => hub.unsubscribe(app, id, &topic)?,
+        Operation::Remote => return Ok(hub.remote(app, id)),
+        Operation::Get(key) => return Ok(hub.state_get(app, id, &key)),
+        Operation::Set(key, value) => hub.state_set(app, id, &key, value)?,
+    }
+    Ok(None)
+}
+
+pub fn jobs_changed(config: &Config, app: &str) {
+    if let Some(bus) = config.connections.bus.get() {
+        bus.invalidate(Event::JobsChanged { app: app.into() });
+    }
+}
+
+pub fn app_changed(config: &Config, app: &str, generation: Option<u64>, stop: bool) {
+    if let Some(bus) = config.connections.bus.get() {
+        bus.invalidate(Event::AppChanged {
+            app: app.into(),
+            generation,
+            hidden: false,
+            removed: false,
+            stop,
+        });
+    }
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+// Database roles can listen to or notify any channel. Encrypt both inline
+// and spilled events, then authenticate the entire envelope before issuing
+// a spill lookup. The signed digest binds the exact spilled ciphertext.
+struct Keys {
+    auth: [u8; 32],
+    encryption: [u8; 32],
+}
+
+impl Keys {
+    fn new(key: &[u8; 32]) -> Self {
+        Self {
+            auth: seal::derive(key, "notification authentication"),
+            encryption: seal::derive(key, "notification encryption"),
+        }
+    }
+
+    fn mac(&self, body: &str) -> Hmac<Sha256> {
+        let mut mac = Hmac::<Sha256>::new_from_slice(&self.auth).unwrap();
+        mac.update(body.as_bytes());
+        mac
+    }
+
+    fn sign(&self, id: &str, sequence: u64, payload: &str) -> String {
+        let body = format!("{id}:{sequence}:{}:{payload}", now());
+        let signature = HEXLOWER.encode(&self.mac(&body).finalize().into_bytes());
+        format!("{signature}:{body}")
+    }
+
+    fn verify<'a>(&self, text: &'a str) -> Option<(&'a str, u64, &'a str)> {
+        let (signature, body) = text.split_once(':')?;
+        let tag = HEXLOWER.decode(signature.as_bytes()).ok()?;
+        self.mac(body).verify_slice(&tag).ok()?;
+        let mut fields = body.splitn(4, ':');
+        let id = fields.next()?;
+        let sequence = fields.next()?.parse().ok()?;
+        if now().abs_diff(fields.next()?.parse().ok()?) > MAX_AGE {
+            return None;
+        }
+        Some((id, sequence, fields.next()?))
+    }
+
+    async fn send(
+        &self,
+        pg: &Postgres,
+        id: &str,
+        sequence: u64,
+        event: Event,
+    ) -> Result<(), String> {
+        let json = serde_json::to_string(&event).map_err(|_| "serialization failed")?;
+        let sealed = seal::seal_with(&self.encryption, &json)?;
+        let client = pg.pool.get().await.map_err(|_| "no database connection")?;
+        let packet = if sealed.len() > 6000 {
+            let digest = HEXLOWER.encode(&Sha256::digest(sealed.as_bytes()));
+            client
+                .execute(
+                    "INSERT INTO state.bus_spill(id,payload) VALUES($1,$2)",
+                    &[&digest, &sealed.as_bytes()],
+                )
+                .await
+                .map_err(|_| "spill write failed")?;
+            self.sign(id, sequence, &format!("!{digest}"))
+        } else {
+            self.sign(id, sequence, &sealed)
+        };
+        client
+            .execute("SELECT pg_notify($1,$2)", &[&CHANNEL, &packet])
+            .await
+            .map_err(|_| "notification failed")?;
+        Ok(())
+    }
+
+    async fn decode(&self, pg: &Postgres, payload: &str) -> Option<Event> {
+        let spilled;
+        let encrypted = if let Some(digest) = payload.strip_prefix('!') {
+            let client = pg.pool.get().await.ok()?;
+            let row = client
+                .query_opt(
+                    "SELECT payload FROM state.bus_spill WHERE id=$1 AND expires_at > now()",
+                    &[&digest],
+                )
+                .await
+                .ok()??;
+            spilled = row.get::<_, Vec<u8>>(0);
+            if HEXLOWER.encode(&Sha256::digest(&spilled)) != digest {
+                return None;
+            }
+            std::str::from_utf8(&spilled).ok()?
+        } else {
+            payload
+        };
+        serde_json::from_str(&seal::open_with(&self.encryption, encrypted)?).ok()
+    }
+}
+
+struct Listener {
+    client: Client,
+    notifications: mpsc::Receiver<String>,
+}
+
+async fn listen(pg: &Postgres) -> Result<Listener, String> {
+    let (config, tls) = &pg.listener;
+    let (client, mut connection) = config
+        .connect(tls.clone())
+        .await
+        .map_err(|_| "could not connect runner bus")?;
+    let (tx, notifications) = mpsc::channel(QUEUE);
+    tokio::spawn(async move {
+        while let Some(Ok(message)) = std::future::poll_fn(|cx| connection.poll_message(cx)).await {
+            if let AsyncMessage::Notification(note) = message
+                && note.channel() == CHANNEL
+                && tx.send(note.payload().to_owned()).await.is_err()
+            {
+                break;
+            }
+        }
+    });
+    client
+        .batch_execute(&format!("LISTEN {CHANNEL}"))
+        .await
+        .map_err(|_| "could not listen on runner bus")?;
+    Ok(Listener {
+        client,
+        notifications,
+    })
+}
+
+async fn follow(site: Weak<Config>, pg: Arc<Postgres>, keys: Arc<Keys>, mut listener: Listener) {
+    let mut seen = HashMap::<String, (u64, u64)>::new();
+    let mut maintenance = tokio::time::interval(Duration::from_secs(15));
+    loop {
+        let packet = tokio::select! {
+            packet = listener.notifications.recv() => packet,
+            _ = maintenance.tick() => {
+                if site.strong_count() == 0 { return; }
+                seen.retain(|_, (_, at)| now().saturating_sub(*at) <= MAX_AGE * 2);
+                let clean = listener.client.execute("DELETE FROM state.bus_spill WHERE expires_at <= now()", &[]);
+                if matches!(timeout(WAIT, clean).await, Ok(Ok(_))) { continue; }
+                None
+            }
+        };
+        let Some(packet) = packet else {
+            tracing::warn!("runner listener disconnected; reconnecting");
+            drop(listener);
+            loop {
+                if site.strong_count() == 0 {
+                    return;
+                }
+                sleep(Duration::from_secs(1)).await;
+                if let Ok(Ok(new)) = timeout(WAIT, listen(&pg)).await {
+                    listener = new;
+                    break;
+                }
+            }
+            // A gap may have hidden an app. Do not keep sockets whose
+            // retraction we could have missed. Refresh scheduler plans too.
+            if let Some(config) = site.upgrade() {
+                config.connections.disconnect_all();
+                config.jobs.changed();
+            }
+            continue;
+        };
+        let Some(config) = site.upgrade() else { return };
+        let Some(bus) = config.connections.bus.get() else {
+            return;
+        };
+        let Some((source, sequence, payload)) = keys.verify(&packet) else {
+            tracing::warn!("invalid runner notification ignored");
+            continue;
+        };
+        // One ordered writer per runner; repeated or stale notifications
+        // must not repeat a send or overwrite newer connection state.
+        if source == bus.id || seen.get(source).is_some_and(|(last, _)| sequence <= *last) {
+            continue;
+        }
+        seen.insert(source.to_string(), (sequence, now()));
+        match timeout(WAIT, keys.decode(&pg, payload)).await {
+            Ok(Some(event)) => bus.receive(&config, source, event),
+            _ => tracing::warn!("undecodable runner notification ignored"),
+        }
+    }
+}
+
+/// Establish LISTEN before advertising this runner. The connection driver
+/// runs independently of the ordered sender and never takes a pool slot.
+pub async fn start(site: &Arc<Config>) -> Result<(), String> {
+    let Backend::Postgres(pg) = &site.stores.backend else {
+        return Ok(());
+    };
+    let Some(runner) = &site.stores.runner else {
+        return Ok(());
+    };
+    let keys = Arc::new(Keys::new(
+        site.stores
+            .bus_key
+            .as_ref()
+            .ok_or("missing runner event key")?,
+    ));
+    let listener = timeout(Duration::from_secs(15), listen(pg))
+        .await
+        .map_err(|_| "runner bus startup timed out")??;
+    let (tx, mut rx) = mpsc::channel(QUEUE);
+    let id = runner.id.clone();
+    let bus = Bus {
+        id: id.clone(),
+        outgoing: Some(tx),
+        ..Bus::memory()
+    };
+    site.connections
+        .bus
+        .set(bus)
+        .map_err(|_| "runner bus already started")?;
+    tokio::spawn(follow(
+        Arc::downgrade(site),
+        pg.clone(),
+        keys.clone(),
+        listener,
+    ));
+    let pg = pg.clone();
+    tokio::spawn(async move {
+        let mut sequence = 0;
+        while let Some(event) = rx.recv().await {
+            sequence += 1;
+            if !matches!(
+                timeout(WAIT, keys.send(&pg, &id, sequence, event)).await,
+                Ok(Ok(()))
+            ) {
+                tracing::warn!("runner notification failed");
+            }
+        }
+    });
+    Ok(())
+}

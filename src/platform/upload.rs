@@ -323,8 +323,8 @@ async fn hold_the_name(config: &Config, app: &str) {
 pub(crate) async fn forget_stale_access(config: &Config, app: &str, project: Option<&str>) {
     // Nor does it inherit a socket or a resident instance a former app at
     // this name left running.
-    config.connections.close_app(app);
-    config.residents.stop(app);
+    use crate::state::events::{AppEvents, AppChange};
+    config.app_events().app_changed(AppChange { app, hidden: false, removed: true });
     let folder = project.filter(|p| !p.is_empty()).unwrap_or("");
     let path = if folder.is_empty() { app.to_string() } else { format!("{folder}/{app}") };
     let (cfg, app_owned, path_owned) = (config.clone_for_task(), app.to_string(), path.clone());
@@ -552,6 +552,7 @@ pub(crate) async fn store_for_slug(
         runtime.forget(&app);
         // A resident instance runs the code that was replaced.
         config.residents.stop(&app);
+        crate::state::bus::app_changed(config, &app, None, true);
         tracing::info!(app = %app, bytes = size, "handler published");
         return (
             StatusCode::OK,

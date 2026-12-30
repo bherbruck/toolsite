@@ -255,7 +255,9 @@ pub fn read_blocking(config: &Config, key: &str) -> Option<Vec<u8>> {
 
 /// Counts a publish of `app`, under its turn.
 async fn count(config: &Config, app: &str) -> Result<u64, String> {
-    crate::content::catalog::of(config).bump_generation(app).await
+    let generation = crate::content::catalog::of(config).bump_generation(app).await?;
+    crate::state::bus::app_changed(config, app, Some(generation), false);
+    Ok(generation)
 }
 
 /// Stores `bytes` at `key` as a publish of its app: in the app's turn,

@@ -106,7 +106,12 @@ pub fn form_key(config: &Config) -> Result<[u8; 32], String> {
 /// Encrypts a value. The same value sealed twice looks different, since
 /// each gets a fresh nonce.
 pub fn seal(config: &Config, value: &str) -> Result<String, String> {
-    let cipher = XChaCha20Poly1305::new(&key(config)?.into());
+    seal_with(&key(config)?, value)
+}
+
+/// As in `open_with`, the caller supplies a purpose-specific key.
+pub(crate) fn seal_with(key: &[u8; 32], value: &str) -> Result<String, String> {
+    let cipher = XChaCha20Poly1305::new(&(*key).into());
     let mut nonce = [0u8; 24];
     rand::rng().fill_bytes(&mut nonce);
     let sealed = cipher

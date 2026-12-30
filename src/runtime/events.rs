@@ -1,5 +1,4 @@
-//! The in-process `AppEvents` sink: this process's sockets and resident
-//! instances, closed when their app is hidden or removed.
+//! Apply changes here first, then tell the other runners.
 
 use crate::{
     runtime::{connections::Hub, resident::Residents},
@@ -17,6 +16,15 @@ impl AppEvents for Local {
         if change.hidden || change.removed {
             self.connections.close_app(change.app);
             self.residents.stop(change.app);
+        }
+        if let Some(bus) = self.connections.bus.get() {
+            bus.invalidate(crate::state::bus::Event::AppChanged {
+                app: change.app.into(),
+                generation: None,
+                hidden: change.hidden,
+                removed: change.removed,
+                stop: false,
+            });
         }
     }
 }
