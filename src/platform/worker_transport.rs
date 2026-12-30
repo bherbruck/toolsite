@@ -200,3 +200,137 @@ pub async fn forward(mut request: Request, target: SocketAddr, token: &str) -> R
     response.extensions_mut().clear();
     response.map(Body::new)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{Router, body::to_bytes, extract::WebSocketUpgrade, routing::get};
+    use futures_util::{SinkExt, StreamExt};
+    use tokio::net::TcpListener;
+
+    async fn serve(routes: Router) -> SocketAddr {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, routes).await.unwrap() });
+        address
+    }
+
+    #[test]
+    fn forwarded_requests_keep_the_public_authority_and_drop_connection_state() {
+        let target = "[::1]:8081".parse().unwrap();
+        let mut request = Request::post("https://notes.example.org:9443/p/notes/save?x=a%2Bb")
+            .version(Version::HTTP_2)
+            .header("cookie", "app=test")
+            .header("authorization", "Bearer example")
+            .header("x-forwarded-for", "example")
+            .header("x-toolsite-probe", "example")
+            .header(TOKEN_HEADER, "old")
+            .header("connection", "custom, keep-alive")
+            .header("connection", "second")
+            .header("custom", "remove")
+            .header("second", "remove")
+            .body(Body::empty())
+            .unwrap();
+        assert!(prepare(&mut request, target, "internal").unwrap().is_none());
+        assert_eq!(request.version(), Version::HTTP_11);
+        assert_eq!(request.uri(), "http://[::1]:8081/p/notes/save?x=a%2Bb");
+        let headers = request.headers();
+        assert_eq!(headers.len(), 4);
+        assert_eq!(headers[header::HOST], "notes.example.org:9443");
+        assert_eq!(headers[header::COOKIE], "app=test");
+        assert_eq!(headers[header::AUTHORIZATION], "Bearer example");
+        assert_eq!(headers[TOKEN_HEADER], "internal");
+        assert!(headers[TOKEN_HEADER].is_sensitive());
+    }
+
+    #[test]
+    fn ambiguous_routing_and_origin_are_rejected() {
+        let target = "127.0.0.1:8081".parse().unwrap();
+        for mut request in [
+            Request::get("http://one.example/p/test").header("host", "two.example"),
+            Request::get("/p/test")
+                .header("host", "one.example")
+                .header("connection", "origin"),
+        ]
+        .map(|builder| builder.body(Body::empty()).unwrap())
+        {
+            assert_eq!(
+                prepare(&mut request, target, "internal").unwrap_err(),
+                StatusCode::BAD_REQUEST
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn probe_requires_success_and_proof_and_never_sends_credentials() {
+        let worker = serve(Router::new().route(
+            "/healthz",
+            get(|headers: HeaderMap| async move {
+                assert!(!headers.contains_key(TOKEN_HEADER));
+                match headers["x-toolsite-probe"].to_str().unwrap() {
+                    "ok" => ([("x-toolsite-proof", "proof")], "ok").into_response(),
+                    "wrong" => (StatusCode::FORBIDDEN, [("x-toolsite-proof", "proof")]).into_response(),
+                    _ => "ok".into_response(),
+                }
+            }),
+        ))
+        .await;
+        assert_eq!(probe(worker, "ok").await.as_deref(), Some("proof"));
+        assert_eq!(probe(worker, "wrong").await, None);
+        assert_eq!(probe(worker, "missing").await, None);
+    }
+
+    #[tokio::test]
+    async fn ordinary_responses_keep_status_cookies_and_body() {
+        let worker = serve(Router::new().fallback(|request: Request| async move {
+            assert_eq!(request.headers()[TOKEN_HEADER], "internal");
+            assert_eq!(request.headers()[header::HOST], "notes.example");
+            assert_eq!(request.uri(), "/p/notes?draft=1");
+            Response::builder()
+                .status(StatusCode::CREATED)
+                .header("connection", "custom")
+                .header("custom", "remove")
+                .header(TOKEN_HEADER, "remove")
+                .header("set-cookie", "a=1")
+                .header("set-cookie", "b=2")
+                .body(request.into_body())
+                .unwrap()
+        }))
+        .await;
+        let request = Request::post("/p/notes?draft=1")
+            .header("host", "notes.example")
+            .body(Body::from("hello"))
+            .unwrap();
+        let response = forward(request, worker, "internal").await;
+        assert_eq!(response.status(), StatusCode::CREATED);
+        assert_eq!(response.headers().get_all(header::SET_COOKIE).iter().count(), 2);
+        assert!(!response.headers().contains_key("custom"));
+        assert!(!response.headers().contains_key(TOKEN_HEADER));
+        assert_eq!(to_bytes(response.into_body(), 10).await.unwrap(), "hello");
+    }
+
+    #[tokio::test]
+    async fn websocket_is_bridged_after_the_worker_accepts() {
+        let worker = serve(Router::new().route(
+            "/p/notes",
+            get(|headers: HeaderMap, ws: WebSocketUpgrade| async move {
+                assert_eq!(headers[TOKEN_HEADER], "internal");
+                ws.on_upgrade(|mut socket| async move {
+                    let message = socket.recv().await.unwrap().unwrap();
+                    socket.send(message).await.unwrap();
+                })
+            }),
+        ))
+        .await;
+        let edge = serve(Router::new().fallback(move |request: Request| forward(request, worker, "internal"))).await;
+        timeout(Duration::from_secs(5), async {
+            let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{edge}/p/notes"))
+                .await
+                .unwrap();
+            ws.send("echo".into()).await.unwrap();
+            assert_eq!(ws.next().await.unwrap().unwrap().into_text().unwrap(), "echo");
+        })
+        .await
+        .unwrap();
+    }
+}
