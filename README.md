@@ -8,13 +8,13 @@
 [![Deploy to Render](assets/brand/deploy/render.svg)](https://render.com/deploy?repo=https://github.com/bherbruck/toolsite)
 [![Deploy to Vercel](assets/brand/deploy/vercel.svg)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fbherbruck%2Ftoolsite%2Ftree%2Fmain%2Fdeploy%2Fvercel&env=PORT,TOOLSITE_BASE_URL,TOOLSITE_SECRET_KEY,DATABASE_URL,TOOLSITE_APPS_DATABASE_URL,TOOLSITE_BLOB_S3_ENDPOINT,TOOLSITE_BLOB_S3_BUCKET,TOOLSITE_BLOB_S3_REGION,TOOLSITE_BLOB_S3_ACCESS_KEY_ID,TOOLSITE_BLOB_S3_SECRET_ACCESS_KEY&envDefaults=%7B%22PORT%22%3A%228080%22,%22TOOLSITE_BLOB_S3_REGION%22%3A%22auto%22%7D&envDescription=Use%20a%20stable%20HTTPS%20origin,%20two%20PostgreSQL%20servers%20and%20a%20private%20S3-compatible%20bucket.&envLink=https%3A%2F%2Fgithub.com%2Fbherbruck%2Ftoolsite%2Ftree%2Fmain%2Fdeploy%2Fvercel%23settings)
 
-[![Deploy to Fly.io](assets/brand/deploy/fly.svg)](deploy/README.md#flyio)
-[![Deploy to Coolify](assets/brand/deploy/coolify.svg)](deploy/README.md#coolify)
-[![Deploy to Dokploy](assets/brand/deploy/dokploy.svg)](deploy/README.md#dokploy)
+[![Fly.io guide](assets/brand/deploy/fly.svg)](deploy/README.md#flyio)
+[![Coolify guide](assets/brand/deploy/coolify.svg)](deploy/README.md#coolify)
+[![Dokploy guide](assets/brand/deploy/dokploy.svg)](deploy/README.md#dokploy)
 
-[![Deploy to Kubernetes](assets/brand/deploy/helm.svg)](deploy/README.md#kubernetes)
-[![Deploy to Docker/VPS](assets/brand/deploy/compose.svg)](deploy/README.md#docker-compose)
-[![Download binaries](assets/brand/deploy/downloads.svg)](deploy/README.md#native-downloads)
+[![Kubernetes guide](assets/brand/deploy/helm.svg)](deploy/README.md#kubernetes)
+[![Docker / VPS guide](assets/brand/deploy/compose.svg)](deploy/README.md#docker-compose)
+[![Downloads](assets/brand/deploy/downloads.svg)](deploy/README.md#native-downloads)
 
 [Railway](deploy/railway/README.md) sets up PostgreSQL and file storage. [Render](deploy/README.md#render) starts with one persistent disk. [Vercel](deploy/vercel/README.md#deploy) runs HTTP apps and MCP with your own PostgreSQL services and bucket. Check costs before creating services.
 

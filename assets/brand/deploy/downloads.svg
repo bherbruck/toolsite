@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="226" height="36" viewBox="0 0 226 36">
-  <title>Download binaries</title>
-  <rect x=".5" y=".5" width="225" height="35" rx="8" fill="#191816" stroke="#4d4943"/>
-  <path transform="translate(13 9) scale(.75)" d="M12 3v12m-5-5 5 5 5-5M3 16v5h18v-5" fill="none" stroke="#ff713c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-  <text x="39" y="23" font-family="Arial, sans-serif" font-size="14" font-weight="600" fill="#fffaf2">Download binaries</text>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="178" height="36" viewBox="0 0 178 36">
+  <title>Downloads</title>
+  <rect x=".5" y=".5" width="177" height="35" rx="7" fill="#191816" stroke="#4d4943"/>
+  <path d="M24 9v12m-5-5 5 5 5-5M15 22v4h18v-4" stroke="white" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="2"/>
+  <text x="46" y="23" font-family="Arial, sans-serif" font-size="13" font-weight="600" fill="#fffaf2">Downloads</text>
 </svg>
