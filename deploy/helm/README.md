@@ -11,7 +11,7 @@ Use this mode for a **fresh site** or a site whose platform and app data are alr
 ### Before installing
 
 - Use Kubernetes 1.23 or later, a default StorageClass, a network plugin that enforces NetworkPolicy and a working resource metrics API. Check `kubectl top pods` in a namespace with running pods. Metrics Server is one way to supply that API.
-- The v0.1.0 server predates workers. The example uses the worker-enabled build of `ghcr.io/bherbruck/toolsite:railway` from `main` on Linux amd64 nodes. For repeatable rollouts pin a tested image tag such as `railway-<full-commit-sha>`. For other architectures build the same revision and set both `image.repository` and `image.tag`.
+- The v0.1.0 server predates workers. The example pins a [worker-enabled build](https://github.com/bherbruck/toolsite/commit/0d0b35547b7907c02c33c86e24d6a4e37b589be7) for Linux amd64 nodes. For other architectures build the same revision and set both `image.repository` and `image.tag`.
 - Use two PostgreSQL services and an S3-compatible bucket. The app service needs a dedicated, initially empty PostgreSQL 15+ database that permits role creation. Size connection limits for the control pod, all pools at maximum size and rolling update surge pods. Each pod has its own connection pools.
 - Keep the pod network private. The chart allows ingress to worker port 8081 from this release's control pod only. Other policies in the namespace can add permissions. HTTP inside the cluster carries credentials. Use an encrypted pod network or transparent mTLS when the underlying network is untrusted.
 
@@ -54,7 +54,7 @@ Point your HTTPS ingress at `my-tools-toolsite:8080`. Open the setup link privat
 
 ### Assign an app
 
-Leave the manifest unchanged for the default pool. To send an ordinary app to the reporting workers, put this section in its `toolsite.toml` and redeploy the app.
+New apps use the default pool. To return an app to it, set `pool = "default"` explicitly. To send an ordinary app to the reporting workers, put this section in its `toolsite.toml` and redeploy the app.
 
 ```toml
 [runtime]

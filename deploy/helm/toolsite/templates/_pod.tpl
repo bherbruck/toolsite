@@ -11,7 +11,7 @@
   {{- fail "workers.enabled requires existingSecret with shared database, site key and bucket settings" -}}
 {{- end -}}
 automountServiceAccountToken: false
-{{- if and (eq $tag "railway") (eq $values.image.repository "ghcr.io/bherbruck/toolsite") }}
+{{- if and (or (eq $tag "railway") (hasPrefix "railway-" $tag)) (eq $values.image.repository "ghcr.io/bherbruck/toolsite") }}
 nodeSelector:
   kubernetes.io/arch: amd64
 {{- end }}
