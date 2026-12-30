@@ -5704,6 +5704,8 @@ async fn a_browser_renders_the_page_as_the_named_account() {
         .map(|base| base.replace("{port}", &port.to_string()))
         .unwrap_or_else(|_| format!("http://127.0.0.1:{port}"));
     let config = Arc::new(Config {
+        // This fixture renders three public pages and one explicitly gated page.
+        default_gate: "public".into(),
         renderer: Some(renderer),
         preview_base,
         local_base: format!("http://127.0.0.1:{port}"),

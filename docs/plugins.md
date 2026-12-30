@@ -50,6 +50,8 @@ On a Toolsite server built from the current source with [screenshots enabled](re
 
 > Show me a screenshot of the coffee calculator so I can point out a change.
 
+Screenshots open the page as a signed-out visitor by default. A restricted app may show the sign-in screen. Only a site admin can request a screenshot as a specific account. Use a test account with sample data for private apps.
+
 In clients that render MCP Apps, select a spot on the screenshot and type a request such as “Put the unit selector here.” **Ask for change** sends the app name, page path, pixel coordinates and your text to the conversation. If the client doesn’t support follow-up messages, choose **Copy request** and paste it into chat.
 
 The preview is a snapshot. **Open app** opens the actual site when the client permits links. Other clients get the regular screenshot. Images can contain private data, so check what your assistant is allowed to see before requesting one. The review panel itself has no publishing controls. Your assistant’s normal tool permissions still apply.

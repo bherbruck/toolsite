@@ -1040,6 +1040,8 @@ started, and an app declares at most 100.
 
 ### Manage app secrets
 
+The Secrets tab is available in builds from `main` after the v0.2.0 release candidate. Older versions have a **Settings** tab with entry links.
+
 Open **App settings**, choose the app, then select **Secrets**. You need
 **Manage** access. The list shows names and masks every value.
 
