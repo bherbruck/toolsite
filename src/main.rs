@@ -102,6 +102,18 @@ struct Server {
     runner: Option<Arc<Runner>>,
 }
 
+/// UDP connect asks the OS for a route without sending any packets.
+fn private_route(host: &str) -> Result<std::net::IpAddr,String> {
+    use std::net::{UdpSocket,ToSocketAddrs};
+    for target in (host, 5432).to_socket_addrs().map_err(|_|"could not resolve TOOLSITE_DISCOVERY_HOST")? {
+        if worker_ip(&target.ip().to_string()).is_err() {continue}
+        let Ok(socket)=UdpSocket::bind(if target.is_ipv4() {"0.0.0.0:0"} else {"[::]:0"}) else {continue};
+        if socket.connect(target).is_ok() && let Ok(addr)=socket.local_addr()
+            && let Ok(ip)=worker_ip(&addr.ip().to_string()) {return Ok(ip)}
+    }
+    Err("no private route to TOOLSITE_DISCOVERY_HOST. Set TOOLSITE_RUNNER_ADDRESS to this replica's private IP".into())
+}
+
 impl Server {
     fn read(
         read: &dyn Fn(&[&str]) -> Option<String>,
@@ -110,17 +122,17 @@ impl Server {
         data_dir: &std::path::Path,
     ) -> Result<Self, String> {
         let role = Role::parse(read(&["TOOLSITE_ROLE"]).as_deref().unwrap_or("all"))?;
-        if matches!(role, Role::Worker | Role::Http) {
+        if matches!(role, Role::Worker | Role::Http | Role::Edge | Role::Control | Role::ControlEdge) {
             if stdio {
-                return Err("the worker and http roles do not serve MCP on stdio".into());
+                return Err("this role does not serve MCP on stdio".into());
             }
-            if read(&["TOOLSITE_PORTS"]).is_some() {
-                return Err("set TOOLSITE_PORTS only on the control or all role".into());
+            if role == Role::Http && read(&["TOOLSITE_PORTS"]).is_some() {
+                return Err("HTTP mode cannot expose raw ports".into());
             }
         }
         if role != Role::All {
             if settings.database_url.is_none() || read(&["TOOLSITE_APPS_DATABASE_URL"]).is_none() {
-                return Err("the control, worker and http roles require DATABASE_URL and TOOLSITE_APPS_DATABASE_URL".into());
+                return Err("split and HTTP roles require DATABASE_URL and TOOLSITE_APPS_DATABASE_URL".into());
             }
             // Includes the shared key and bucket requirements. Also check the
             // bucket credentials here, so check-security catches omissions.
@@ -139,12 +151,17 @@ impl Server {
         let pool = read(&["TOOLSITE_POOL"]).unwrap_or_else(|| DEFAULT_POOL.into());
         validate_pool(pool.trim())?;
         let mut address = read(&["TOOLSITE_RUNNER_ADDRESS"]);
-        let (addr, internal_port) = if role == Role::Worker {
-            let ip = worker_ip(address.as_deref().ok_or("the worker role requires TOOLSITE_RUNNER_ADDRESS")?)?;
+        let (addr, internal_port) = if matches!(role,Role::Worker|Role::Control) {
+            let ip = match address.as_deref() {
+                Some("fly") => worker_ip(&read(&["FLY_PRIVATE_IP"]).ok_or("fly requires FLY_PRIVATE_IP")?)?,
+                Some("auto") => private_route(&read(&["TOOLSITE_DISCOVERY_HOST"]).ok_or("auto requires TOOLSITE_DISCOVERY_HOST")?)?,
+                Some(value) => worker_ip(value)?,
+                None => return Err("private roles require TOOLSITE_RUNNER_ADDRESS".into()),
+            };
             address = Some(ip.to_string());
             let listen = port.or(internal).unwrap_or(DEFAULT_INTERNAL_PORT);
             if internal.is_some_and(|p| p != listen) {
-                return Err("on a worker TOOLSITE_INTERNAL_PORT must equal PORT".into());
+                return Err("TOOLSITE_INTERNAL_PORT must equal PORT on private roles".into());
             }
             (SocketAddr::new(ip, listen), listen)
         } else {
@@ -161,6 +178,9 @@ impl Server {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    if std::env::var("TOOLSITE_ROLE").as_deref()==Ok("builder") {
+        return toolsite::platform::builder::serve().await;
+    }
     // Local dev convenience; in a container the env is set directly.
     dotenvy::dotenv().ok();
 
@@ -248,7 +268,13 @@ async fn main() -> anyhow::Result<()> {
 
     let (security, Server { role, addr, runner }) = serving.expect("server startup checked its settings");
     let security::Security { base_url, valid_tokens, default_gate, apps, mfa, providers, passwords } = security;
-    let control = matches!(role, Role::All | Role::Control);
+    let control = matches!(role, Role::All | Role::Control | Role::ControlEdge);
+    let _builder = if read(&["TOOLSITE_ROLE"]).as_deref().is_some_and(|s| s.trim()=="all,builder") {
+        Some(toolsite::platform::builder::start_local(&data_dir).await?)
+    } else {
+        if control { toolsite::platform::builder::configure()?; }
+        None
+    };
 
     // Ceilings, in megabytes. Zero lifts one entirely.
     let megabytes = |names: &[&str], default: u64| -> u64 {
@@ -527,9 +553,17 @@ async fn main() -> anyhow::Result<()> {
             .unwrap_or_else(|why| refuse(&why)),
     });
 
+    toolsite::state::bus::start(&config).await.map_err(anyhow::Error::msg)?;
     let runtime = Runtime::new()?;
+    let streams = toolsite::platform::streams::listen_worker(toolsite::AppState {
+        config:config.clone(),runtime:runtime.clone(),
+    },addr).await?;
+    if role == Role::Edge {
+        toolsite::platform::ports::listen(config.clone(),runtime.clone()).await.map_err(anyhow::Error::msg)?;
+    }
     // Bind first, so a port conflict never publishes an unusable worker.
     let listener = tokio::net::TcpListener::bind(addr).await?;
+    let control_stop = tokio_util::sync::CancellationToken::new();
     if let (toolsite::state::Backend::Postgres(postgres), Some(runner)) = (&config.stores.backend, &config.stores.runner) {
         runner.register(&postgres.pool).await.unwrap_or_else(|why| refuse(&why));
         tracing::info!(
@@ -546,16 +580,32 @@ async fn main() -> anyhow::Result<()> {
             tracing::info!("listening on {addr}");
             // Stop advertising, then give requests admitted by Axum time
             // to finish. Keep the row during the drain for transfer guards.
-            let result = axum::serve(listener, app).with_graceful_shutdown(shutdown).await;
+            let stop=streams.stop_token();
+            let cluster=config.stores.cluster.clone();
+            let shutdown=async move {
+                shutdown.await;
+                if let Some(cluster)=cluster {cluster.drain();}
+                stop.cancel();
+            };
+            let result = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(shutdown).await;
+            streams.drain().await;
+            toolsite::platform::workers::finish_drain(&config).await;
             runner.leave(&postgres.pool).await;
             result?;
             return Ok(());
         }
         // The combined process can have SQLite open. Keep its old shutdown
         // behavior: leave and exit together, including in stdio mode.
+        let signal = control_stop.clone();
+        let cluster = config.stores.cluster.clone();
         tokio::spawn(async move {
             shutdown.await;
-            std::process::exit(0);
+            if let Some(cluster) = cluster {
+                cluster.drain();
+                signal.cancel();
+            } else {
+                std::process::exit(0);
+            }
         });
     }
 
@@ -594,13 +644,20 @@ async fn main() -> anyhow::Result<()> {
             tracing::info!(made = made.len(), left = left.len(), "every app with source is mirrored");
         });
     }
-    toolsite::platform::ports::listen(config.clone(), runtime.clone())
-        .await
-        .unwrap_or_else(|why| panic!("a port in TOOLSITE_PORTS could not be opened: {why}"));
+    if role != Role::Control {
+        toolsite::platform::ports::listen(config.clone(), runtime.clone())
+            .await
+            .unwrap_or_else(|why| panic!("a port in TOOLSITE_PORTS could not be opened: {why}"));
+    }
     tracing::info!("listening on {addr}");
 
     if !stdio {
-        axum::serve(listener, app).await?;
+        axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
+            .with_graceful_shutdown(control_stop.cancelled_owned()).await?;
+        streams.drain().await;
+        if let (toolsite::state::Backend::Postgres(pg), Some(runner)) = (&config.stores.backend, &config.stores.runner) {
+            runner.leave(&pg.pool).await;
+        }
         return Ok(());
     }
 
@@ -956,6 +1013,8 @@ mod server_tests {
             assert_eq!(runner.pool, "reports");
         }
         assert!(read("worker", &[], false).is_err());
+        assert_eq!(read("control",&[("TOOLSITE_RUNNER_ADDRESS","auto"),("TOOLSITE_DISCOVERY_HOST","127.0.0.1")],false).unwrap().addr.ip().to_string(),"127.0.0.1");
+        assert!(private_route("192.0.2.1").is_err());
         assert!(read("worker", &[
             ("TOOLSITE_RUNNER_ADDRESS", "10.0.0.2"), ("PORT", "9000"), ("TOOLSITE_INTERNAL_PORT", "9001")
         ], false).is_err());
@@ -963,7 +1022,7 @@ mod server_tests {
 
     #[test]
     fn split_roles_require_shared_storage_and_reject_invalid_settings() {
-        for role in ["worker", "control", "http"] {
+        for role in ["worker", "control", "edge", "control,edge", "http"] {
             for key in ["DATABASE_URL", "TOOLSITE_APPS_DATABASE_URL", "TOOLSITE_SECRET_KEY",
                         "TOOLSITE_BLOB_S3_BUCKET", "TOOLSITE_BLOB_S3_SECRET_ACCESS_KEY"] {
                 assert!(read(role, &[("TOOLSITE_RUNNER_ADDRESS", "127.0.0.1"), (key, "")], false).is_err(), "{role} {key}");
@@ -971,7 +1030,7 @@ mod server_tests {
         }
         for role in ["worker", "http"] {
             assert!(read(role, &[("TOOLSITE_RUNNER_ADDRESS", "127.0.0.1")], true).is_err());
-            assert!(read(role, &[("TOOLSITE_RUNNER_ADDRESS", "127.0.0.1"), ("TOOLSITE_PORTS", "8089=test")], false).is_err());
+            assert_eq!(read(role, &[("TOOLSITE_RUNNER_ADDRESS", "127.0.0.1"), ("TOOLSITE_PORTS", "8089=test")], false).is_err(), role=="http");
         }
         assert!(read("worker", &[("TOOLSITE_RUNNER_ADDRESS", "10.0.0.2"), ("TOOLSITE_POOL", "bad pool")], false).is_err());
         assert!(read("unknown", &[], false).is_err());
@@ -979,7 +1038,7 @@ mod server_tests {
 
     #[test]
     fn default_combined_and_web_roles_keep_the_public_port() {
-        for role in ["", "control", "http"] {
+        for role in ["", "edge", "http"] {
             let server = read(role, &[("TOOLSITE_BIND_ADDRESS", "127.0.0.1")], false).unwrap();
             assert_eq!(server.addr, SocketAddr::from(([127, 0, 0, 1], 8080)));
             let runner = server.runner.unwrap();

@@ -30,6 +30,8 @@ fn explicit_roles_and_pool_labels() {
     for (text, role) in [
         ("all", Role::All),
         ("control", Role::Control),
+        ("edge", Role::Edge),
+        ("control,edge", Role::ControlEdge),
         ("worker", Role::Worker),
         ("http", Role::Http),
     ] {
@@ -53,7 +55,7 @@ async fn a_named_pool_survives_an_unrelated_edit_and_can_be_reset() {
     apply("[runtime]\npool='reports'").await.unwrap();
     apply("spa=true").await.unwrap();
     assert!(apply("[runtime]\npool='not valid'").await.is_err());
-    assert!(apply("[[socket]]\npath='/events'").await.is_err());
+    apply("[[socket]]\npath='/events'").await.unwrap();
     assert_eq!(
         catalog::meta(&config, "orders").await.worker_pool.as_deref(),
         Some("reports")

@@ -377,7 +377,7 @@ impl LeaseStore for Postgres {
             .await?
             .execute(
                 "update state.leases set expires_at = (extract(epoch from clock_timestamp()) * 1000)::bigint + $3
-                  where name = $1 and epoch = $2",
+                  where name = $1 and epoch = $2 and expires_at > (extract(epoch from clock_timestamp()) * 1000)::bigint",
                 &[&lease.name, &lease.epoch, &ttl],
             )
             .await

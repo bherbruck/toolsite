@@ -12,6 +12,7 @@ pub mod pg;
 pub mod rate;
 pub mod rows;
 pub mod runners;
+pub mod bus;
 pub mod placement;
 pub mod tickets;
 
@@ -61,6 +62,7 @@ pub enum Backend {
 pub struct Stores {
     pub backend: Backend,
     pub role: placement::Role,
+    pub bus_key: Option<[u8; 32]>,
     pub cluster: Option<Arc<placement::Cluster>>,
     /// This process in the runner registry, when it serves on Postgres.
     pub runner: Option<Arc<runners::Runner>>,
@@ -95,12 +97,14 @@ impl Stores {
         };
         use placement::{Cluster, Role};
         let role = runner.as_deref().map(Role::from_runner).unwrap_or_default();
-        let cluster = if matches!(role, Role::Control | Role::Worker) {
+        let cluster = if matches!(role, Role::Control | Role::ControlEdge | Role::Edge | Role::Worker) {
             Some(Arc::new(Cluster::new(&strong_key(secret_key.ok_or("worker pools require TOOLSITE_SECRET_KEY")?)?)))
         } else {
             None
         };
-        Ok(Stores { backend, role, cluster, runner, tickets, leases, rates })
+        let bus_key = secret_key.filter(|_| matches!(backend, Backend::Postgres(_)))
+            .map(crate::seal::parse_key).transpose()?.map(|key| crate::seal::derive(&key, "toolsite runner bus v1"));
+        Ok(Stores { backend, role, cluster, bus_key, runner, tickets, leases, rates })
     }
 
     pub fn is_postgres(&self) -> bool {

@@ -151,7 +151,7 @@ fn prepare(request: &mut Request, target: SocketAddr, token: &str) -> Result<Opt
         .keys()
         .filter(|name| {
             let key = name.as_str();
-            key.starts_with("x-toolsite-")
+            (key.starts_with("x-toolsite-") && !matches!(key,"x-toolsite-fetch"|"x-toolsite-form"|"x-toolsite-commit"|"x-toolsite-message"))
                 || key.starts_with("x-forwarded-")
                 || matches!(key, "forwarded" | "x-real-ip")
         })

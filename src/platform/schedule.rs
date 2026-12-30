@@ -396,6 +396,7 @@ pub async fn set_job(
         return Err(format!("{app} already has {count} jobs, the most one app may declare"));
     }
     config.jobs.changed();
+    crate::state::bus::jobs_changed(config, app);
     Ok(format!("next run {}", next.to_rfc3339()))
 }
 
@@ -404,6 +405,7 @@ pub async fn remove_job(config: &Config, app: &str, name: &str) -> Result<(), St
         return Err(format!("{app} has no job called {name}"));
     }
     config.jobs.changed();
+    crate::state::bus::jobs_changed(config, app);
     Ok(())
 }
 
@@ -708,8 +710,26 @@ impl Scheduler {
     /// jobs wakes it to plan again.
     pub fn spawn(self) {
         tokio::spawn(async move {
+            let elected = self.state.config.stores.is_postgres();
+            let leases = &self.state.config.stores.leases;
+            let ttl = Duration::from_secs(15);
+            let mut lead: Option<Lease> = None;
             loop {
-                let wait = self.until_next(now_ms()).await;
+                if elected {
+                    if let Some(lease) = &lead && !leases.renew(lease,ttl).await.unwrap_or(false) {
+                        lead = None;
+                    }
+                    if lead.is_none() {
+                        if let Ok(Taken::Lease(lease)) = leases.acquire("scheduler",None,ttl).await {
+                            lead = Some(lease);
+                        } else {
+                            tokio::time::sleep(ttl/5).await;
+                            continue;
+                        }
+                    }
+                }
+                let mut wait = self.until_next(now_ms()).await;
+                if elected {wait=wait.min(ttl/3)}
                 tokio::select! {
                     _ = tokio::time::sleep(wait) => {
                         self.tick(now()).await;

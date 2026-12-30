@@ -459,7 +459,7 @@ impl Thread {
                     Err(_) => break,
                 }
             };
-            if self.stopped.load(Ordering::SeqCst) {
+            if self.stopped.load(Ordering::SeqCst) || self.site.stores.cluster.as_ref().is_some_and(|c| !c.holds(&self.app)) {
                 if let Some(Message::Job(job)) = job {
                     let _ = job.reply.send(Err("the app's resident instance stopped; connect again".to_string()));
                 }

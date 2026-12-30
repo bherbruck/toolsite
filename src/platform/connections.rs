@@ -121,6 +121,9 @@ async fn deliver(
     // Each event is a call like a request, with the request's limits.
     let guards = state.config.limits.effective(meta.limits.as_ref()).request;
     if let Some(resident) = meta.resident {
+        if state.config.stores.cluster.as_ref().is_some_and(|cluster| !cluster.holds(app)) {
+            return Err("resident placement changed, reconnect".into());
+        }
         // Read only when the instance starts: a queued event holds no copy.
         if !crate::content::serve::has_handler(&state.config, app).await {
             return Ok(None);

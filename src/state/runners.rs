@@ -194,7 +194,7 @@ impl Runner {
                 Err(_) => tracing::warn!(runner = %self.id, "heartbeat timed out"),
             }
         }
-        let drain = matches!(Role::from_runner(&self), Role::Worker | Role::Http);
+        let drain = matches!(Role::from_runner(&self), Role::Worker | Role::Control | Role::ControlEdge | Role::Edge | Role::Http);
         self.retire(&pool, drain).await;
     }
 }

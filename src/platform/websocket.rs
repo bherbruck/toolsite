@@ -227,10 +227,11 @@ pub(crate) async fn upgrade(State(state): State<AppState>, request: Request) -> 
     };
 
     let visitor = visitor.zip(session).map(|(user, session)| connections::Visitor { user, session });
+    let drain = config.stores.cluster.as_ref().map(|c| c.draining.clone()).unwrap_or_default();
     match connections::open(state, app.clone(), Door::Path(within.clone()), visitor, None, info).await {
         Ok(session) => upgrade
             .max_message_size(MAX_MESSAGE_BYTES)
-            .on_upgrade(move |socket| connections::run(WsTransport(socket), session)),
+            .on_upgrade(move |socket| connections::run(WsTransport(socket,drain), session)),
         Err(Refusal::NotOffered) => {
             tracing::warn!(app = %app, path = %within, "websocket refused: the app's handler does not export on-connection");
             (StatusCode::NOT_IMPLEMENTED, "this app's handler takes no connections: build it for the app-with-connections world").into_response()
@@ -250,12 +251,19 @@ pub(crate) async fn upgrade(State(state): State<AppState>, request: Request) -> 
     }
 }
 
-struct WsTransport(WebSocket);
+struct WsTransport(WebSocket,tokio_util::sync::CancellationToken);
 
 impl Transport for WsTransport {
     async fn recv(&mut self) -> Incoming {
         loop {
-            return match self.0.recv().await {
+            let frame=tokio::select! {
+                _=self.1.cancelled()=>{
+                    self.close().await;
+                    return Incoming::Ended;
+                }
+                frame=self.0.recv()=>frame
+            };
+            return match frame {
                 Some(Ok(ws::Message::Text(text))) => Incoming::Message(Message::Text(text.as_str().to_string())),
                 Some(Ok(ws::Message::Binary(bytes))) => Incoming::Message(Message::Binary(bytes.to_vec())),
                 Some(Ok(ws::Message::Pong(_))) => Incoming::Pong,
@@ -279,7 +287,8 @@ impl Transport for WsTransport {
     }
 
     async fn close(&mut self) {
-        let _ = self.0.send(ws::Message::Close(None)).await;
+        let restart=self.1.is_cancelled().then(||ws::CloseFrame{code:1012,reason:"service restart".into()});
+        let _ = self.0.send(ws::Message::Close(restart)).await;
     }
 }
 

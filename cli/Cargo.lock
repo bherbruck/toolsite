@@ -1227,6 +1227,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "toolsite-build"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde_json",
+]
+
+[[package]]
 name = "toolsite-cli"
 version = "0.1.0"
 dependencies = [
@@ -1238,6 +1246,7 @@ dependencies = [
  "serde_json",
  "tar",
  "tempfile",
+ "toolsite-build",
 ]
 
 [[package]]

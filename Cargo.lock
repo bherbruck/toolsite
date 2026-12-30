@@ -4292,6 +4292,7 @@ dependencies = [
  "hyper-util",
  "image",
  "jsonwebtoken",
+ "libc",
  "maud",
  "parquet",
  "postgres-protocol",
@@ -4318,6 +4319,7 @@ dependencies = [
  "tokio-tungstenite 0.30.0",
  "tokio-util",
  "toml 1.1.4+spec-1.1.0",
+ "toolsite-build",
  "tower",
  "tracing",
  "tracing-subscriber",
@@ -4329,6 +4331,14 @@ dependencies = [
  "wasmtime-wasi-http",
  "wat",
  "webpki-roots",
+]
+
+[[package]]
+name = "toolsite-build"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde_json",
 ]
 
 [[package]]

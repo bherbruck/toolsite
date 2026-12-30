@@ -1,4 +1,4 @@
-//! Control owns scheduling and stateful apps. Workers run the normal public
+//! Edges route public traffic. Workers run the normal public
 //! router, including its auth checks. Use a private network or an mTLS mesh.
 use super::{app_hosts, schedule, worker_transport as transport};
 pub use crate::state::placement::Role;
@@ -39,9 +39,6 @@ pub fn validate_pool(value: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub(super) fn local_only(meta: &PageMeta) -> bool {
-    meta.resident.is_some() || !meta.sockets.is_empty() || !meta.ports.is_empty()
-}
 pub(super) fn pool_for(meta: &PageMeta) -> &str {
     meta.worker_pool.as_deref().unwrap_or(DEFAULT_POOL)
 }
@@ -94,9 +91,16 @@ fn unavailable() -> Response {
         .into_response()
 }
 
-async fn select(state: &AppState, pool: &str, cluster: &Cluster) -> Option<(String, SocketAddr)> {
+async fn select(
+    state: &AppState,
+    pool: &str,
+    cluster: &Cluster,
+    app: &str,
+    resident: bool,
+    control: bool,
+) -> Option<(String, SocketAddr)> {
     let candidates = cluster
-        .candidates(&state.config.stores, pool)
+        .candidates(&state.config.stores, pool, app, resident, control)
         .await
         .map_err(|e| {
             tracing::warn!(pool, error=%e, "worker discovery failed");
@@ -106,7 +110,7 @@ async fn select(state: &AppState, pool: &str, cluster: &Cluster) -> Option<(Stri
     for (id, addr) in candidates.into_iter().take(3) {
         let challenge = slug::random_token(32);
         if let Some(proof) = transport::probe(addr, &challenge).await
-            && verified(mac(cluster, &["probe", &id, &challenge]), &proof)
+            && verified(mac(cluster, &["probe", &id, &addr.to_string(), &challenge]), &proof)
         {
             return Some((id, addr));
         }
@@ -114,11 +118,44 @@ async fn select(state: &AppState, pool: &str, cluster: &Cluster) -> Option<(Stri
     None
 }
 
-async fn route(state: &AppState, pool: &str, request: Request, timeout: Duration) -> Response {
+pub(crate) async fn stream_target(state: &AppState, app: &str) -> Result<(String, SocketAddr), String> {
+    let meta = catalog::of(&state.config).meta(app).await?;
+    let cluster = state
+        .config
+        .stores
+        .cluster
+        .as_ref()
+        .ok_or("worker discovery unavailable")?;
+    select(state, pool_for(&meta), cluster, app, meta.resident.is_some(), false)
+        .await
+        .ok_or_else(|| "worker unavailable".into())
+}
+
+async fn accepts(state: &AppState, app: &str) -> bool {
+    let stores = &state.config.stores;
+    let Some(runner) = &stores.runner else { return false };
+    let Ok(meta) = catalog::of(&state.config).meta(app).await else {
+        return false;
+    };
+    pool_for(&meta) == runner.pool && (meta.resident.is_none() || super::homes::admit(&state.config, app).await)
+}
+
+pub(crate) async fn accepts_stream(state: &AppState, app: &str) -> bool {
+    state.config.stores.role == Role::Worker && super::export::valid_app(app) && accepts(state, app).await
+}
+
+async fn route(state: &AppState, target: Option<(&str, &PageMeta)>, request: Request, timeout: Duration) -> Response {
     let Some(cluster) = &state.config.stores.cluster else {
         return unavailable();
     };
-    let Some((id, addr)) = select(state, pool, cluster).await else {
+    let (pool, app, resident, control) = match target {
+        Some((app, meta)) => (pool_for(meta), app, meta.resident.is_some(), false),
+        None => (DEFAULT_POOL, "control", false, true),
+    };
+    let Ok(_permit) = cluster.admission.try_acquire() else {
+        return unavailable();
+    };
+    let Some((id, addr)) = select(state, pool, cluster, app, resident, control).await else {
         return unavailable();
     };
     let time = now().to_string();
@@ -134,15 +171,38 @@ async fn worker(state: &AppState, req: Request, next: Next, token: &str, challen
     let (Some(cluster), Some(runner)) = (&stores.cluster, &stores.runner) else {
         return unavailable();
     };
+    let Ok(_permit) = cluster.admission.try_acquire() else {
+        return unavailable();
+    };
+    if cluster.draining.is_cancelled() {
+        return unavailable();
+    }
     let path = req.uri().path();
     if path == "/healthz" && req.method() == Method::GET {
         if challenge.len() == 32 && slug::valid_segment(challenge) {
-            return ([(PROOF, sign(mac(cluster, &["probe", &runner.id, challenge])))], "ok").into_response();
+            let Some(ip) = runner.address.as_deref().and_then(|s| s.parse().ok()) else {
+                return unavailable();
+            };
+            let addr = SocketAddr::new(ip, runner.internal_port);
+            return (
+                [(
+                    PROOF,
+                    sign(mac(cluster, &["probe", &runner.id, &addr.to_string(), challenge])),
+                )],
+                "ok",
+            )
+                .into_response();
         }
         return "ok".into_response();
     }
     if !authorized(cluster, &runner.id, &req, token) {
         return StatusCode::NOT_FOUND.into_response();
+    }
+    if stores.role == Role::Control {
+        if path.starts_with("/p/") || path.starts_with(JOB_PREFIX) {
+            return StatusCode::MISDIRECTED_REQUEST.into_response();
+        }
+        return next.run(req).await;
     }
     let job = path
         .strip_prefix(JOB_PREFIX)
@@ -153,11 +213,8 @@ async fn worker(state: &AppState, req: Request, next: Next, token: &str, challen
     let Some(app) = job.map(|(app, _)| app).or_else(|| app_hosts::app_in_path(path)) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let Ok(meta) = catalog::of(&state.config).meta(app).await else {
-        return unavailable();
-    };
-    if local_only(&meta) || pool_for(&meta) != runner.pool {
-        return unavailable();
+    if !accepts(state, app).await {
+        return StatusCode::MISDIRECTED_REQUEST.into_response();
     }
     if let Some((_, name)) = job {
         return match schedule::execute_job(state, app, name).await {
@@ -175,7 +232,7 @@ pub(crate) async fn dispatch(State(state): State<AppState>, mut req: Request, ne
     let role = state.config.stores.role;
     match role {
         Role::All => return next.run(req).await,
-        Role::Worker => {
+        Role::Worker | Role::Control => {
             return worker(
                 &state,
                 req,
@@ -185,10 +242,16 @@ pub(crate) async fn dispatch(State(state): State<AppState>, mut req: Request, ne
             )
             .await;
         }
-        Role::Control | Role::Http => {}
+        Role::Edge | Role::ControlEdge | Role::Http => {}
     }
     let path = req.uri().path();
+    if path.starts_with(JOB_PREFIX) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
     if !path.starts_with("/p/") {
+        if role == Role::Edge && path != "/healthz" {
+            return route(&state, None, req, Duration::from_secs(300)).await;
+        }
         return next.run(req).await;
     }
     let Some(app) = app_hosts::app_in_path(path) else {
@@ -203,23 +266,18 @@ pub(crate) async fn dispatch(State(state): State<AppState>, mut req: Request, ne
         }
         return next.run(req).await;
     }
-    if local_only(&meta) {
-        return next.run(req).await;
-    }
+    let app = app.to_owned();
     let limit = state.config.limits.effective(meta.limits.as_ref()).request.wall_clock;
-    route(&state, pool_for(&meta), req, limit).await
+    route(&state, Some((&app, &meta)), req, limit).await
 }
 
 pub(super) async fn run_job(state: &AppState, app: &str, name: &str) -> Result<String, String> {
     match state.config.stores.role {
-        Role::Control => {}
+        Role::Control | Role::ControlEdge => {}
         Role::Http => return Err("jobs require a persistent Toolsite server".into()),
         _ => return schedule::execute_job(state, app, name).await,
     }
     let meta = catalog::of(&state.config).meta(app).await?;
-    if local_only(&meta) {
-        return schedule::execute_job(state, app, name).await;
-    }
     if !super::export::valid_app(app) || !slug::valid_segment(name) {
         return Err("invalid job name or app".into());
     }
@@ -228,7 +286,7 @@ pub(super) async fn run_job(state: &AppState, app: &str, name: &str) -> Result<S
         .body(Body::empty())
         .map_err(|e| e.to_string())?;
     let limit = state.config.limits.effective(meta.limits.as_ref()).job.wall_clock;
-    let response = route(state, pool_for(&meta), req, limit).await;
+    let response = route(state, Some((app, &meta)), req, limit).await;
     if response.status() != StatusCode::OK {
         return Ok(format!("failed: worker unavailable ({})", response.status()));
     }
@@ -237,6 +295,16 @@ pub(super) async fn run_job(state: &AppState, app: &str, name: &str) -> Result<S
         .ok()
         .and_then(|b| String::from_utf8(b.to_vec()).ok());
     Ok(result.unwrap_or_else(|| "failed: invalid worker response".into()))
+}
+
+pub async fn finish_drain(config: &crate::Config) {
+    let Some(cluster) = &config.stores.cluster else { return };
+    let homes = std::mem::take(&mut *cluster.homes.lock().unwrap());
+    for (app, (lease, _)) in homes {
+        config.residents.stop(&app);
+        config.connections.close_app(&app);
+        let _ = config.stores.leases.release(&lease).await;
+    }
 }
 
 #[cfg(test)]

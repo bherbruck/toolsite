@@ -5,6 +5,9 @@ edition = "2024"
 license = "AGPL-3.0-only"
 
 [dependencies]
+tempfile = "3.27.0"
+libc = "0.2"
+toolsite-build = { path = "crates/build" }
 # Hands an app connector's path to its own router (`oneshot`).
 tower = { version = "0.5.3", features = ["util"] }
 hyper = { version = "1.11.0", features = ["client", "http1"] }
@@ -70,7 +73,6 @@ flate2 = "1.1.9"
 tar = "0.4.46"
 
 [dev-dependencies]
-tempfile = "3.27.0"
 tokio-tungstenite = "0.30.0"
 # A real MQTT client for the mqtt-broker example; its codec frames MQTT over
 # the WebSocket tests open themselves. No TLS: the tests stay on 127.0.0.1.

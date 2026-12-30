@@ -62,9 +62,9 @@ curl -q --noproxy '*' -fsS --max-time 2 "$endpoint/minio/health/ready" >/dev/nul
 docker run --rm --network "container:$minio" -e MC_HOST_local="http://toolsite:$password@127.0.0.1:9000" \
   "${MINIO_CLIENT_IMAGE:-cgr.dev/chainguard/minio-client:latest}" mb local/cluster local/http
 
-read -r control worker reports replacement http < <(python3 - <<'PY'
+read -r control worker reports replacement http edge second < <(python3 - <<'PY'
 import socket
-sockets = [socket.socket() for _ in range(5)]
+sockets = [socket.socket() for _ in range(7)]
 for sock in sockets:
     sock.bind(("127.0.0.1", 0))
 print(*(sock.getsockname()[1] for sock in sockets))
@@ -83,7 +83,7 @@ site() {
 start() {
   local role=$1 port=$2 pool=${3:-default}
   "${common[@]}" PORT="$port" TOOLSITE_ROLE="$role" TOOLSITE_POOL="$pool" TOOLSITE_INTERNAL_PORT="$port" \
-    TOOLSITE_BIND_ADDRESS=127.0.0.1 TOOLSITE_RUNNER_ADDRESS=127.0.0.1 TOOLSITE_DATA_DIR="$(mktemp -d "$tmp/site.XXXXXX")" \
+    TOOLSITE_BIND_ADDRESS=127.0.0.1 TOOLSITE_RUNNER_ADDRESS=auto TOOLSITE_DISCOVERY_HOST=127.0.0.1 TOOLSITE_DATA_DIR="$(mktemp -d "$tmp/site.XXXXXX")" \
     "$server" >"$role-$port.log" 2>&1 &
   pid=$!
   for _ in {1..120}; do
@@ -134,9 +134,12 @@ check_job() {
   grep -F "heartbeat ran: $1" heartbeat.log >/dev/null
 }
 
-site cluster "$control"
+site cluster "$edge"
 start control "$control"
 control_pid=$pid
+check_page "http://127.0.0.1:$control" notes 404
+start edge "$edge"
+edge_pid=$pid
 # The CLI finishes each deployment by requesting the live page.
 start worker "$worker"
 worker_pid=$pid
@@ -164,6 +167,7 @@ start worker "$reports"
 check_count 2
 stop "$pid"
 stop "$replacement_pid"
+stop "$edge_pid"
 stop "$control_pid"
 echo 'Worker routing, job dispatch and PostgreSQL state across worker replacement passed.'
 
