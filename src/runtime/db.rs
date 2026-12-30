@@ -1,3 +1,4 @@
+use super::apppg;
 use crate::{config::Config, content::slug::valid_slug};
 use rusqlite::{
     functions::FunctionFlags,
@@ -62,6 +63,9 @@ pub fn db_path(config: &Config, app: &str) -> Option<PathBuf> {
 /// SQLite file at once and the refusal is the safe answer.
 pub(crate) fn app_db(config: &Config, app: &str) -> Result<PathBuf, String> {
     let path = db_path(config, app).ok_or_else(|| format!("invalid app name '{app}'"))?;
+    if apppg::route(config, app)?.is_some() {
+        return Err("PostgreSQL app data is unavailable as a SQLite file".into());
+    }
     if let Some(why) = config.stores.sqlite_refusal() {
         tracing::warn!(%app, %why, "app database refused");
         return Err(why);
@@ -221,6 +225,9 @@ pub fn run_until(
     deadline: Option<std::time::Instant>,
     max_rows: usize,
 ) -> Result<SqlOutcome, String> {
+    if let Some(id) = apppg::route(config, app)? {
+        return apppg::query(config, &id, identity, None, sql, params, deadline, max_rows);
+    }
     execute_on(&open_until(config, app, identity, deadline)?, sql, params, max_rows)
 }
 
@@ -430,6 +437,9 @@ pub fn run_scoped_until(
     deadline: Option<std::time::Instant>,
     max_rows: usize,
 ) -> Result<SqlOutcome, String> {
+    if let Some(id) = apppg::route(config, app)? {
+        return apppg::query(config, &id, identity, Some(scope), sql, params, deadline, max_rows);
+    }
     execute_scoped(&open_scoped(config, app, identity, scope)?, sql, params, deadline, max_rows)
 }
 
@@ -635,6 +645,9 @@ pub fn batch_until(
     deadline: Option<std::time::Instant>,
 ) -> Result<Vec<u64>, String> {
     check_batch(statements)?;
+    if let Some(id) = apppg::route(config, app)? {
+        return apppg::batch(config, &id, identity, None, statements, deadline);
+    }
     batch_on(&open_until(config, app, identity, deadline)?, statements)
 }
 
@@ -648,12 +661,18 @@ pub fn batch_scoped_until(
     deadline: Option<std::time::Instant>,
 ) -> Result<Vec<u64>, String> {
     check_batch(statements)?;
+    if let Some(id) = apppg::route(config, app)? {
+        return apppg::batch(config, &id, identity, Some(scope), statements, deadline);
+    }
     batch_scoped_on(&open_scoped(config, app, identity, scope)?, scope, statements, deadline)
 }
 
 /// The columns of each named view that exists, for a caller deciding what to
 /// ask. Host-run: a person never gets to pragma.
 pub fn describe_views(config: &Config, app: &str, views: &[String]) -> Vec<(String, Vec<String>)> {
+    if let Ok(Some(id)) = apppg::route(config, app) {
+        return apppg::describe(config, &id, views).unwrap_or_default();
+    }
     let Ok(path) = app_db(config, app) else {
         return Vec::new();
     };

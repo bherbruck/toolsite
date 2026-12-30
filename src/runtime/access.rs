@@ -556,6 +556,9 @@ pub struct Regenerated {
 /// Policies whose table does not exist yet are left for the next schema
 /// change, and named in the notes.
 pub fn regenerate(config: &Config, app: &str, meta: &PageMeta) -> Result<Regenerated, String> {
+    if let Some(id) = &meta.postgres_id {
+        return super::apppg::regenerate(config, id, meta);
+    }
     let salt = meta.access_salt.clone().unwrap_or_else(new_salt);
     let path = db::app_db(config, app)?;
     if !path.is_file() && meta.policies.is_empty() && meta.queryable.is_empty() && meta.generated.is_empty() {

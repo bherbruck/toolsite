@@ -55,6 +55,12 @@ pub fn apply(config: &Config, app: &str) -> Result<(usize, usize, Vec<String>), 
     if files.is_empty() {
         return Ok((0, 0, Vec::new()));
     }
+    let meta = crate::content::catalog::of(config).meta_blocking(app)?;
+    if let Some(id) = &meta.postgres_id {
+        let (before, regenerated) = super::apppg::migrate(config, id, &meta, &files)?;
+        let notes = record(config, app, &meta, regenerated)?;
+        return Ok((files.len(), files.len() - before, notes));
+    }
     let path = db::app_db(config, app)?;
 
     // Migrations read `pragma user_version`, which the authorizer refuses, so
@@ -85,20 +91,30 @@ pub fn apply(config: &Config, app: &str) -> Result<(usize, usize, Vec<String>), 
     let mut notes = Vec::new();
     if !meta.policies.is_empty() || !meta.queryable.is_empty() || !meta.generated.is_empty() {
         let regenerated = crate::runtime::access::regenerate(config, app, &meta)?;
-        notes = regenerated.notes;
-        let salt = Some(regenerated.salt);
-        if meta.generated != regenerated.generated || meta.access_salt != salt {
-            // Only what the views made is written back, so a change to the
-            // rest of the meta meanwhile is kept.
-            let generated = regenerated.generated;
-            crate::content::catalog::update_meta_blocking(config, app, move |meta| {
-                meta.generated = generated;
-                meta.access_salt = salt;
-                Ok(())
-            })?;
-        }
+        notes = record(config, app, &meta, regenerated)?;
     }
     Ok((after, after.saturating_sub(before), notes))
+}
+
+fn record(
+    config: &Config,
+    app: &str,
+    meta: &crate::content::store::PageMeta,
+    regenerated: super::access::Regenerated,
+) -> Result<Vec<String>, String> {
+    let notes = regenerated.notes;
+    let salt = Some(regenerated.salt);
+    if meta.generated != regenerated.generated || meta.access_salt != salt {
+        // Only what the views made is written back, so a change to the
+        // rest of the meta meanwhile is kept.
+        let generated = regenerated.generated;
+        crate::content::catalog::update_meta_blocking(config, app, move |meta| {
+            meta.generated = generated;
+            meta.access_salt = salt;
+            Ok(())
+        })?;
+    }
+    Ok(notes)
 }
 
 #[cfg(test)]

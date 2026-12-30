@@ -306,6 +306,11 @@ impl self::toolsite::app::db::Host for StoreState {
     ) -> Result<WitRows, WitDbError> {
         let params: Vec<serde_json::Value> = params.into_iter().map(json_of).collect();
         let max_rows = self.query_rows;
+        if self.db.is_none() && self.postgres()? {
+            return wit_rows(db::run_until(
+                &self.site, &self.app, self.identity().as_ref(), &sql, &params, Some(self.deadline), max_rows,
+            ));
+        }
         match self.kept() {
             Ok(conn) => wit_rows(db::execute_on(conn, &sql, &params, max_rows)),
             Err(error) => wit_rows(Err(error)),
@@ -319,6 +324,12 @@ impl self::toolsite::app::db::Host for StoreState {
     ) -> Result<WitRows, WitDbError> {
         let params: Vec<serde_json::Value> = params.into_iter().map(json_of).collect();
         let (max_rows, deadline) = (self.query_rows, self.deadline);
+        if self.scoped.is_none() && self.postgres()? {
+            let scope = db::Scope::of(&crate::content::catalog::meta_blocking(&self.site, &self.app));
+            return wit_rows(db::run_scoped_until(
+                &self.site, &self.app, self.identity().as_ref(), &scope, &sql, &params, Some(self.deadline), max_rows,
+            ));
+        }
         match self.kept_scoped() {
             Ok((conn, _)) => wit_rows(db::execute_scoped(conn, &sql, &params, Some(deadline), max_rows)),
             Err(error) => wit_rows(Err(error)),
@@ -327,6 +338,11 @@ impl self::toolsite::app::db::Host for StoreState {
 
     fn batch(&mut self, statements: Vec<WitStatement>) -> Result<Vec<u64>, WitDbError> {
         let statements = batch_of(statements);
+        if self.db.is_none() && self.postgres()? {
+            return wit_counts(db::batch_until(
+                &self.site, &self.app, self.identity().as_ref(), &statements, Some(self.deadline),
+            ));
+        }
         let conn = match self.kept() {
             Ok(conn) => conn,
             Err(error) => return wit_counts(Err(error)),
@@ -346,6 +362,12 @@ impl self::toolsite::app::db::Host for StoreState {
     fn batch_scoped(&mut self, statements: Vec<WitStatement>) -> Result<Vec<u64>, WitDbError> {
         let statements = batch_of(statements);
         let deadline = self.deadline;
+        if self.scoped.is_none() && self.postgres()? {
+            let scope = db::Scope::of(&crate::content::catalog::meta_blocking(&self.site, &self.app));
+            return wit_counts(db::batch_scoped_until(
+                &self.site, &self.app, self.identity().as_ref(), &scope, &statements, Some(self.deadline),
+            ));
+        }
         let outcome = match self.kept_scoped() {
             Ok((conn, scope)) => db::batch_scoped_on(conn, scope, &statements, Some(deadline)),
             Err(error) => return wit_counts(Err(error)),
@@ -360,6 +382,10 @@ impl self::toolsite::app::db::Host for StoreState {
 }
 
 impl StoreState {
+    fn postgres(&self) -> Result<bool, WitDbError> {
+        super::apppg::route(&self.site, &self.app).map(|id| id.is_some()).map_err(WitDbError::Failed)
+    }
+
     /// The call's connection for `query` and `batch`, opened at the first.
     fn kept(&mut self) -> Result<&rusqlite::Connection, String> {
         if self.db.is_none() {

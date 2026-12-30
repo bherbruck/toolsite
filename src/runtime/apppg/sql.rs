@@ -259,7 +259,7 @@ fn parse(sql: &str, bind: bool) -> Result<Vec<Query>, String> {
     while i < b.len() {
         let start = i;
         let mut words = Vec::new();
-        let mut changes = false;
+        let mut changes = None;
         let mut depth = 0i32;
         let mut native = false;
         let mut edits = Vec::new();
@@ -292,12 +292,17 @@ fn parse(sql: &str, bind: bool) -> Result<Vec<Query>, String> {
                 if words.len() < 2 {
                     words.push(word.clone());
                 }
-                if depth == 0 && matches!(word.as_str(), "INSERT" | "UPDATE" | "DELETE" | "MERGE") {
-                    changes = true;
+                if depth == 0 && changes.is_none() {
+                    changes = match word.as_str() {
+                        "INSERT" | "UPDATE" | "DELETE" | "MERGE" => Some(true),
+                        "SELECT" | "TABLE" | "VALUES" | "CREATE" | "ALTER" | "DROP"
+                        | "TRUNCATE" => Some(false),
+                        _ => None,
+                    };
                 }
                 if word == "E" && b.get(i) == Some(&b'\'') {
                     i = quoted_end(b, i, true)?;
-                } else if sql[i..].trim_start_ascii().starts_with('(') {
+                } else if sql[i..].trim_ascii_start().starts_with('(') {
                     let name = match word.as_str() {
                         "CURRENT_USER" => Some("toolsite.user_id"),
                         "CURRENT_EMAIL" => Some("toolsite.email"),
@@ -335,7 +340,7 @@ fn parse(sql: &str, bind: bool) -> Result<Vec<Query>, String> {
                             as usize
                     };
                     arg = arg.max(n);
-                    edits.push((from, i, format!("$+{n}")));
+                    edits.push((from, i, format!("${n}")));
                 }
                 b'(' => {
                     depth += 1;
@@ -361,7 +366,10 @@ fn parse(sql: &str, bind: bool) -> Result<Vec<Query>, String> {
                 pos = to;
             }
             text.push_str(&sql[pos..i]);
-            queries.push(Query { sql: text, changes });
+            queries.push(Query {
+                sql: text,
+                changes: changes.unwrap_or_default(),
+            });
         }
         i += 1;
     }
@@ -495,4 +503,88 @@ pub async fn execute(
         out.rows_affected = stream.rows_affected().unwrap_or_default() as usize;
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn placeholders_respect_postgres_literals_and_comments() {
+        let queries = parse(r#"select ?, '?'';', E'\';?', "?", $tag$;?$tag$, '?é', ?1, ? /* ? /* ; */ ? */; -- ? ;"#,true).unwrap();
+        assert_eq!(queries.len(), 1);
+        assert_eq!(
+            queries[0].sql,
+            r#"select $1, '?'';', E'\';?', "?", $tag$;?$tag$, '?é', $1, $2 /* ? /* ; */ ? */"#
+        );
+    }
+
+    #[test]
+    fn native_parameters_preserve_json_operators() {
+        for sql in [
+            "select data ? $1 from t",
+            "select $1::jsonb ?| array['key']",
+            "select data @? $1 from t",
+        ] {
+            assert_eq!(parse(sql, true).unwrap()[0].sql, sql);
+        }
+    }
+
+    #[test]
+    fn identity_aliases_keep_quoted_text_and_native_keywords() {
+        assert_eq!(expression("owner = CURRENT_USER() and current_email () = 'current_role()' and current_role() = current_role").unwrap(),
+            "owner = toolsite.user_id() and toolsite.email () = 'current_role()' and toolsite.role() = current_role");
+        assert!(expression("1; select 2").is_err());
+    }
+
+    #[test]
+    fn rejects_control_commands_and_unterminated_text() {
+        for sql in [
+            "begin",
+            "select 1; end",
+            "/* outer /* inner */ */ commit",
+            "-- ignored\rABORT",
+            "rollback",
+            "start transaction",
+            "prepare transaction 'x'",
+            "release savepoint s",
+            "set role test",
+            "alter role test",
+            "do $$begin end$$",
+            "select 'unfinished",
+            "select $$unfinished",
+            "select /* unfinished",
+            "select 1\0",
+        ] {
+            assert!(parse(sql, false).is_err(), "{sql}");
+        }
+    }
+
+    #[test]
+    fn scripts_classify_top_level_writes() {
+        let queries = parse("create table t (id integer); with src as (select 1) insert into t select * from src; select * from t for update",false).unwrap();
+        assert_eq!(queries.len(), 3);
+        assert!(!queries[0].changes);
+        assert!(queries[1].changes);
+        assert!(!queries[2].changes);
+    }
+
+    #[test]
+    fn numeric_values_preserve_sign_precision_and_scale() {
+        let number = |words: &[u16]| {
+            decimal(
+                &words
+                    .iter()
+                    .flat_map(|w| w.to_be_bytes())
+                    .collect::<Vec<_>>(),
+            )
+            .unwrap()
+        };
+        assert_eq!(number(&[3, 1, 0x4000, 2, 1, 5, 1200]), "-10005.12");
+        assert_eq!(number(&[1, (-2i16) as u16, 0, 8, 99]), "0.00000099");
+        assert_eq!(number(&[0, 0, 0, 2]), "0.00");
+        assert_eq!(number(&[1, 2, 0, 0, 50]), "5000000000");
+        assert_eq!(number(&[0, 0, 0xc000, 0]), "NaN");
+        assert!(decimal(&[0]).is_err());
+    }
 }
