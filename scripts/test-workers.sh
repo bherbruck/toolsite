@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Opt-in end-to-end test. Requires Docker, Python 3, curl, openssl and:
+# Opt-in end-to-end test. Requires Docker, Python 3, Node 22+, curl, openssl and:
 #   cargo build --bin toolsite
 #   cargo build --manifest-path cli/Cargo.toml
 #   scripts/test-workers.sh
@@ -112,11 +112,38 @@ check_count() {
   if [[ $actual != "$1" ]]; then echo "Expected $1 rows, got $actual" >&2; exit 1; fi
 }
 
-for app in notes summary timer; do
+for app in notes summary timer counter; do
   mkdir -p "$app/dist"
   echo "<title>fixture-$app</title>" >"$app/dist/index.html"
   printf 'slug = "%s"\ngate = "public"\n' "$app" >"$app/toolsite.toml"
 done
+cp "$handler" counter/handler.wasm
+cat >>counter/toolsite.toml <<'TOML'
+[runtime]
+pool = "reports"
+[resident]
+enabled = true
+[[socket]]
+path = "/ws"
+TOML
+# Independent clients on two edges must reach the same in-memory instance.
+socket_count() {
+  node - "$1" "$2" <<'JS'
+const [port, expected] = process.argv.slice(2);
+const socket = new WebSocket("ws://127.0.0.1:" + port + "/p/counter/ws");
+const timer = setTimeout(() => { throw new Error("Timed out waiting for resident count"); }, 45000);
+socket.onerror = event => { throw event.error || new Error(event.message); };
+socket.onmessage = ({data}) => {
+  if (data.startsWith("id:")) return socket.send("count");
+  if (data !== expected) throw new Error("Unexpected resident count " + data);
+  clearTimeout(timer);
+  socket.close(1000);
+};
+socket.onclose = ({code, wasClean}) => {
+  if (code !== 1000 || !wasClean) throw new Error("Unclean close " + code);
+};
+JS
+}
 cp "$handler" summary/handler.wasm
 cp "$handler" notes/handler.wasm
 mkdir notes/migrations
@@ -152,12 +179,21 @@ reports_pid=$pid
 publish deploy summary
 check_page "$url" summary 200
 check_job 200
+publish deploy counter
+socket_count "$edge" 1
+start edge "$second"
+other_edge=$pid
+socket_count "$second" 2
 stop "$reports_pid"
 check_page "$url" summary 503
 check_job "failed: worker unavailable"
 check_page "$url" notes 200
 start worker "$replacement" reports
 replacement_pid=$pid
+# The new worker starts a fresh resident, then owns it for both edges.
+socket_count "$second" 1
+socket_count "$edge" 2
+stop "$other_edge"
 check_page "$url" summary 200
 stop "$worker_pid"
 check_page "$url" notes 503
@@ -169,6 +205,12 @@ stop "$pid"
 stop "$replacement_pid"
 stop "$edge_pid"
 stop "$control_pid"
+start control,edge "$edge"
+combined=$pid
+start worker "$worker"
+check_count 3
+stop "$pid"
+stop "$combined"
 echo 'Worker routing, job dispatch and PostgreSQL state across worker replacement passed.'
 
 site http "$http"

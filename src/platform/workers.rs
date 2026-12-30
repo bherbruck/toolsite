@@ -22,6 +22,14 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+/// Verified transport information. Account identity is always loaded
+/// separately by the destination's own session middleware.
+#[derive(Clone, Debug)]
+pub struct EdgeFacts {
+    pub edge: String,
+    pub scheme: String,
+}
+
 const JOB_PREFIX: &str = "/_toolsite/job/";
 const PROBE: &str = "x-toolsite-probe";
 const PROOF: &str = "x-toolsite-proof";
@@ -76,10 +84,13 @@ fn request_mac(cluster: &Cluster, id: &str, time: &str, request: &Request) -> Op
     ))
 }
 fn authorized(cluster: &Cluster, id: &str, request: &Request, token: &str) -> bool {
-    let Some((time, signature)) = token.split_once('.') else {
+    let Some((time, signature)) = token.rsplit_once('.') else {
         return false;
     };
-    time.parse::<u64>().is_ok_and(|sent| sent.abs_diff(now()) <= 15)
+    time.split('|')
+        .next()
+        .and_then(|s| s.parse::<u64>().ok())
+        .is_some_and(|sent| sent.abs_diff(now()) <= 15)
         && request_mac(cluster, id, time, request).is_some_and(|m| verified(m, signature))
 }
 fn unavailable() -> Response {
@@ -158,7 +169,25 @@ async fn route(state: &AppState, target: Option<(&str, &PageMeta)>, request: Req
     let Some((id, addr)) = select(state, pool, cluster, app, resident, control).await else {
         return unavailable();
     };
-    let time = now().to_string();
+    // Only the actual socket peer is authoritative. Never treat a browser's
+    // Forwarded header as proof of its address behind an upstream proxy.
+    let peer = request
+        .extensions()
+        .get::<axum::extract::ConnectInfo<SocketAddr>>()
+        .map(|v| v.0.to_string())
+        .unwrap_or_default();
+    let scheme = if state
+        .config
+        .base_url
+        .as_deref()
+        .is_some_and(|s| s.starts_with("https://"))
+    {
+        "https"
+    } else {
+        "http"
+    };
+    let gateway = state.config.stores.runner.as_ref().map_or("", |r| r.id.as_str());
+    let time = format!("{}|{gateway}|{scheme}|{peer}", now());
     let Some(m) = request_mac(cluster, &id, &time, &request) else {
         return StatusCode::BAD_REQUEST.into_response();
     };
@@ -166,7 +195,7 @@ async fn route(state: &AppState, target: Option<(&str, &PageMeta)>, request: Req
     transport::forward_with_timeout(request, addr, &token, timeout + Duration::from_secs(5)).await
 }
 
-async fn worker(state: &AppState, req: Request, next: Next, token: &str, challenge: &str) -> Response {
+async fn worker(state: &AppState, mut req: Request, next: Next, token: &str, challenge: &str) -> Response {
     let stores = &state.config.stores;
     let (Some(cluster), Some(runner)) = (&stores.cluster, &stores.runner) else {
         return unavailable();
@@ -198,6 +227,19 @@ async fn worker(state: &AppState, req: Request, next: Next, token: &str, challen
     if !authorized(cluster, &runner.id, &req, token) {
         return StatusCode::NOT_FOUND.into_response();
     }
+    if let Some((facts, _)) = token.rsplit_once('.') {
+        let mut parts = facts.split('|').skip(1);
+        if let (Some(edge), Some(scheme), Some(peer)) = (parts.next(), parts.next(), parts.next()) {
+            if let Ok(remote) = peer.parse::<SocketAddr>() {
+                req.extensions_mut().insert(axum::extract::ConnectInfo(remote));
+            }
+            req.extensions_mut().insert(EdgeFacts {
+                edge: edge.into(),
+                scheme: scheme.into(),
+            });
+        }
+    }
+    let path = req.uri().path();
     if stores.role == Role::Control {
         if path.starts_with("/p/") || path.starts_with(JOB_PREFIX) {
             return StatusCode::MISDIRECTED_REQUEST.into_response();
@@ -340,6 +382,14 @@ mod tests {
         };
         let token = signed(now().to_string());
         assert!(authorized(&cluster, "w1", &original, &token));
+        let forwarded = signed(format!("{}|edge|https|10.0.0.7:1234", now()));
+        assert!(authorized(&cluster, "w1", &original, &forwarded));
+        assert!(!authorized(
+            &cluster,
+            "w1",
+            &original,
+            &forwarded.replace("10.0.0.7", "10.0.0.8")
+        ));
         assert!(!authorized(&cluster, "w2", &original, &token));
         assert!(!authorized(
             &cluster,

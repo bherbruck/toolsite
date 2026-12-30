@@ -269,7 +269,13 @@ impl Transport for WsTransport {
                 Some(Ok(ws::Message::Pong(_))) => Incoming::Pong,
                 // axum answers pings itself.
                 Some(Ok(ws::Message::Ping(_))) => continue,
-                Some(Ok(ws::Message::Close(_))) | Some(Err(_)) | None => Incoming::Ended,
+                Some(Ok(ws::Message::Close(_))) => {
+                    // Tungstenite queued the close reply. No more reads will
+                    // drive the socket once we return Ended.
+                    let _ = futures_util::SinkExt::flush(&mut self.0).await;
+                    Incoming::Ended
+                }
+                Some(Err(_)) | None => Incoming::Ended,
             };
         }
     }
