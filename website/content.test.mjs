@@ -22,6 +22,9 @@ test('documents link to rendered pages, GitHub files and local assets', async t 
   assert.match(connect, /Add custom MCP server/);
   assert.match(connect, /Add custom connector/);
   for (const path of ['/plugins/', '/getting-started/']) {
+    assert.match(byPath.get(path).markdown, /Add to Claude/);
+    assert.match(byPath.get(path).markdown, /Add to ChatGPT/);
+    assert.match(byPath.get(path).markdown, /Copy URL/);
     assert.doesNotMatch(byPath.get(path).markdown, /toolsite\.zip|\/integrations\/|download[^\n]*plugin/i);
   }
   const setup = byPath.get('/agent-setup/').markdown;

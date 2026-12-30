@@ -3,7 +3,7 @@
 //!
 //! One set of tokens and one set of element and component rules, so a page
 //! added later inherits the theme instead of growing its own. Colours are
-//! defined once and flipped by `prefers-color-scheme`; nothing below
+//! defined once and switched by the browser's active color scheme; nothing below
 //! hard-codes a colour.
 //!
 //! The vocabulary is deliberately the one a shadcn page uses — card, badge,
@@ -14,44 +14,70 @@
 
 use maud::{html, Markup, PreEscaped, DOCTYPE};
 
+/// Apply the browser preference before the first paint, including sign-in pages.
+/// An empty override lets the browser follow system changes automatically.
+const PREFERENCES: &str = r#"
+<script>
+(() => {
+  function preference(name, choices, apply) {
+    const key = 'toolsite.' + name;
+    const update = (value) => {
+      const selected = choices.includes(value) ? value : choices[0];
+      apply(selected);
+      document.querySelectorAll('button[data-' + name + ']').forEach((button) => {
+        button.setAttribute('aria-pressed', String(button.dataset[name] === selected));
+      });
+    };
+    const load = () => {
+      let saved;
+      try { saved = localStorage.getItem(key); } catch {}
+      update(saved);
+    };
+    if (name === 'theme') load();
+    document.addEventListener('DOMContentLoaded', () => {
+      load();
+      document.querySelectorAll('button[data-' + name + ']').forEach((button) => {
+        button.addEventListener('click', () => {
+          const value = button.dataset[name];
+          update(value);
+          try { localStorage.setItem(key, value); } catch {}
+        });
+      });
+    });
+    window.addEventListener('storage', (event) => {
+      if (event.key === key || event.key === null) load();
+    });
+  }
+  preference('theme', ['system', 'light', 'dark'], (value) => {
+    document.documentElement.style.colorScheme = value === 'system' ? '' : value;
+  });
+  preference('view', ['cards', 'list'], (value) => {
+    document.getElementById('list')?.classList.toggle('view-list', value === 'list');
+  });
+})();
+</script>
+"#;
+
 /// Design tokens plus the element and component rules every page shares.
 pub const STYLE: &str = r#"
 :root {
   color-scheme: light dark;
-  --bg: #fafafa;
-  --fg: #09090b;
-  --muted: #71717a;
-  --card: #ffffff;
-  --border: #e4e4e7;
-  --soft: #f4f4f5;
-  --primary: #18181b;
-  --primary-fg: #fafafa;
-  --accent: #4f46e5;
-  --danger: #dc2626;
-  --danger-soft: #fef2f2;
-  --ok: #15803d;
-  --ok-soft: #f0fdf4;
+  --bg: light-dark(#fafafa, #09090b);
+  --fg: light-dark(#09090b, #fafafa);
+  --muted: light-dark(#71717a, #a1a1aa);
+  --card: light-dark(#ffffff, #18181b);
+  --border: light-dark(#e4e4e7, #27272a);
+  --soft: light-dark(#f4f4f5, #1f1f23);
+  --primary: light-dark(#18181b, #fafafa);
+  --primary-fg: light-dark(#fafafa, #18181b);
+  --accent: light-dark(#4f46e5, #818cf8);
+  --danger: light-dark(#dc2626, #ef4444);
+  --danger-soft: light-dark(#fef2f2, #2a1515);
+  --ok: light-dark(#15803d, #4ade80);
+  --ok-soft: light-dark(#f0fdf4, #132a1c);
   --radius: .5rem;
   --gap: .75rem;
-  --shadow: 0 1px 2px #0000000d;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #09090b;
-    --fg: #fafafa;
-    --muted: #a1a1aa;
-    --card: #18181b;
-    --border: #27272a;
-    --soft: #1f1f23;
-    --primary: #fafafa;
-    --primary-fg: #18181b;
-    --accent: #818cf8;
-    --danger: #ef4444;
-    --danger-soft: #2a1515;
-    --ok: #4ade80;
-    --ok-soft: #132a1c;
-    --shadow: none;
-  }
+  --shadow: 0 1px 2px light-dark(#0000000d, transparent);
 }
 
 * { box-sizing: border-box; }
@@ -659,12 +685,16 @@ pub const SHELL_SCRIPT: &str = r#"
   document.querySelectorAll('[data-copy]').forEach((button) => {
     const label = button.textContent;
     let reset;
-    button.addEventListener('click', async () => {
+    button.addEventListener('click', async (event) => {
       const source = document.getElementById(button.dataset.copy);
       if (!source) return;
+      // Keep the user here on copy failure so they don't paste an old clipboard value.
+      const link = button instanceof HTMLAnchorElement;
+      if (link) event.preventDefault();
       try {
         await navigator.clipboard.writeText(source.textContent);
         button.textContent = 'Copied';
+        if (link) window.open(button.href, '_blank', 'noopener,noreferrer');
       } catch {
         const range = document.createRange();
         range.selectNodeContents(source);
@@ -1059,22 +1089,6 @@ pub const FILTER_SCRIPT: &str = r#"
       if (noMatch) noMatch.style.display = (items.length > 0 && visible === 0 && q !== '') ? 'block' : 'none';
     });
   }
-  // Cards or rows: remembered per browser, never sent anywhere.
-  const buttons = Array.from(document.querySelectorAll('[data-view]'));
-  if (list && buttons.length) {
-    const key = 'toolsite.view';
-    const apply = (view) => {
-      list.classList.toggle('view-list', view === 'list');
-      buttons.forEach((b) => b.setAttribute('aria-pressed', b.dataset.view === view ? 'true' : 'false'));
-    };
-    let saved = 'cards';
-    try { saved = localStorage.getItem(key) || 'cards'; } catch {}
-    apply(saved);
-    buttons.forEach((b) => b.addEventListener('click', () => {
-      apply(b.dataset.view);
-      try { localStorage.setItem(key, b.dataset.view); } catch {}
-    }));
-  }
 })();
 </script>
 "#;
@@ -1118,6 +1132,7 @@ pub fn page(title: &str, body: Markup, script: Option<&str>) -> Markup {
                 link rel="icon" href="/favicon.svg" type="image/svg+xml";
                 meta name="viewport" content="width=device-width, initial-scale=1";
                 title { (tab_title(title)) }
+                (PreEscaped(PREFERENCES))
                 style { (PreEscaped(STYLE)) }
             }
             body {
@@ -1147,6 +1162,7 @@ pub(crate) fn shell_with_style(title: &str, sidebar: Markup, body: Markup, scrip
                 link rel="icon" href="/favicon.svg" type="image/svg+xml";
                 meta name="viewport" content="width=device-width, initial-scale=1";
                 title { (tab_title(title)) }
+                (PreEscaped(PREFERENCES))
                 style { (PreEscaped(STYLE)) (PreEscaped(include_str!("shell.css"))) (PreEscaped(style)) }
             }
             body {
@@ -1207,6 +1223,7 @@ pub fn form_page_with_script(title: &str, body: Markup, script: Option<&str>) ->
                 link rel="icon" href="/favicon.svg" type="image/svg+xml";
                 meta name="viewport" content="width=device-width, initial-scale=1";
                 title { (tab_title(title)) }
+                (PreEscaped(PREFERENCES))
                 style { (PreEscaped(STYLE)) }
                 style {
                     (PreEscaped(

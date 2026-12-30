@@ -300,7 +300,6 @@ pub(crate) fn sidebar(active: &str, viewer: Option<&User>, manages: bool) -> Mar
                         (glyph("M4 21v-2q0-5 8-5t8 5v2M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8"))
                         span { "Your account" small { (user.email) } }
                     }
-                    a href="/auth/logout" { (glyph("M10 3H4v18h6m6-14 5 5-5 5m-7-5h12")) "Sign out" }
                 }
                 None => {
                     a href="/auth/login?next=/" { (glyph("M14 3h6v18h-6M8 7l5 5-5 5m-5-5h10")) "Sign in" }

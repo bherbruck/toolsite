@@ -49,6 +49,10 @@ button[popovertarget="new-project"]::before { content: "+"; font-size: 1.15rem; 
 .intro h2, .nothing h2 { margin: 0; font-size: clamp(1.7rem, 3vw, 2.55rem); font-weight: 790; line-height: 1.1; letter-spacing: -.06em; }
 .intro h2::after { content: ""; display: inline-block; width: .19em; height: .19em; background: var(--orange); margin-left: .07em; }
 .intro p { max-width: 28rem; font-size: .96rem; margin: .8rem 0 1.3rem; color: var(--fg); }
+.ai-shortcuts { display: flex; flex-wrap: wrap; gap: .55rem; margin-top: 1.2rem; }
+.ai-shortcuts .btn { justify-content: center; }
+.ai-shortcuts .btn::after { content: "↗"; }
+.intro .ai-shortcuts + p { font-size: .86rem; margin: .65rem 0 1rem; }
 .stack-art { flex: none; width: 23%; max-width: 10.4rem; margin-right: 4%; }
 .stack-art svg { display: block; width: 100%; height: auto; }
 .copy-line { flex-wrap: wrap; border-radius: .7rem; display: flex; align-items: center; padding: .3rem; gap: .5rem; background: var(--card); border: 1px solid var(--border); }
@@ -99,6 +103,7 @@ button[popovertarget="new-project"]::before { content: "+"; font-size: 1.15rem; 
   .tile .row-tools { top: 50%; transform: translateY(-50%); }
 }
 @container (max-width: 24rem) {
+  .ai-shortcuts .btn { width: 100%; }
   .copy-line code { padding: .4rem; text-align: center; font-size: .8rem; }
   .copy-line button { width: 100%; }
 }

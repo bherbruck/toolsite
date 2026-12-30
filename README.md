@@ -50,7 +50,7 @@ For manual setup, see the [deployment guide](deploy/README.md).
 
 ### Connect your AI
 
-Sign in to Toolsite and select **Connect AI**. Copy the URL, add it as an MCP connector in your assistant, and approve the connection in your browser.
+Sign in to Toolsite and select **Connect AI**. On HTTPS sites, **Add to Claude** fills in the server URL and **Add to ChatGPT** copies it and opens Plugins. You can also use **Copy URL** to add the MCP server manually. Sign in to Toolsite and review the permissions.
 
 [Claude](docs/getting-started.md#claude) · [Claude Code](docs/getting-started.md#claude-code) · [Codex CLI](docs/getting-started.md#codex-cli) · [ChatGPT](docs/getting-started.md#chatgpt) · [Other clients](docs/getting-started.md#another-mcp-client)
 

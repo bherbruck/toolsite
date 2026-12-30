@@ -2159,8 +2159,11 @@ Publishers see the connector setup on an empty home page. Once an app or
 project appears, **Connect AI** opens it again. A site without a configured
 base URL shows setup instructions in place of the connector URL.
 
-Each level lists its projects first, then its apps. Choose the view beside
-the search box. The browser remembers it across levels.
+Each level lists its projects first, then its apps. Choose Cards or List beside
+the search box or in **Your account → Appearance**. There you can also choose
+Light, Dark or System (the default, which follows your device). Toolsite saves
+both preferences in this browser for this site. Published apps control their
+own appearance. To end your session, open **Your account → Sign out**.
 
 - **List**: one row per project and app. The chevron on a project row opens
   it in place, so its subprojects and apps show indented beneath it; the
