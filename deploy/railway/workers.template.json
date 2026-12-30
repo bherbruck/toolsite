@@ -1,0 +1,204 @@
+{
+  "services": {
+    "b476151b-0304-4cdf-8289-710a27ca6831": {
+      "name": "Toolsite",
+      "source": {
+        "image": "ghcr.io/bherbruck/toolsite:railway"
+      },
+      "deploy": {
+        "healthcheckPath": "/healthz",
+        "restartPolicyMaxRetries": 10,
+        "restartPolicyType": "ON_FAILURE",
+        "startCommand": null,
+        "drainingSeconds": 30,
+        "sleepApplication": false
+      },
+      "networking": {
+        "serviceDomains": {
+          "<hasDomain>": {}
+        }
+      },
+      "variables": {
+        "DATABASE_URL": {
+          "defaultValue": "postgres://postgres:${{PlatformDB.POSTGRES_PASSWORD}}@${{PlatformDB.RAILWAY_PRIVATE_DOMAIN}}:5432/${{PlatformDB.POSTGRES_DB}}?sslmode=disable",
+          "isOptional": false
+        },
+        "TOOLSITE_APPS_DATABASE_URL": {
+          "defaultValue": "postgres://postgres:${{AppsDB.POSTGRES_PASSWORD}}@${{AppsDB.RAILWAY_PRIVATE_DOMAIN}}:5432/${{AppsDB.POSTGRES_DB}}?sslmode=disable",
+          "isOptional": false
+        },
+        "TOOLSITE_BASE_URL": {
+          "defaultValue": "https://${{RAILWAY_PUBLIC_DOMAIN}}",
+          "isOptional": false
+        },
+        "TOOLSITE_BLOB_S3_ACCESS_KEY_ID": {
+          "defaultValue": "${{Bucket.ACCESS_KEY_ID}}",
+          "isOptional": false
+        },
+        "TOOLSITE_BLOB_S3_BUCKET": {
+          "defaultValue": "${{Bucket.BUCKET}}",
+          "isOptional": false
+        },
+        "TOOLSITE_BLOB_S3_ENDPOINT": {
+          "defaultValue": "${{Bucket.ENDPOINT}}",
+          "isOptional": false
+        },
+        "TOOLSITE_BLOB_S3_REGION": {
+          "defaultValue": "${{Bucket.REGION}}",
+          "isOptional": false
+        },
+        "TOOLSITE_BLOB_S3_SECRET_ACCESS_KEY": {
+          "defaultValue": "${{Bucket.SECRET_ACCESS_KEY}}",
+          "isOptional": false
+        },
+        "TOOLSITE_SECRET_KEY": {
+          "defaultValue": "${{secret(42, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+/\")}}${{secret(1, \"AEIMQUYcgkosw048\")}}=",
+          "isOptional": false
+        },
+        "TOOLSITE_ROLE": {
+          "defaultValue": "control,edge",
+          "isOptional": false
+        }
+      }
+    },
+    "54d28b0c-8fb0-467b-b36b-3cecbb66635d": {
+      "name": "PlatformDB",
+      "source": {
+        "image": "postgres:16"
+      },
+      "volumeMounts": {
+        "54d28b0c-8fb0-467b-b36b-3cecbb66635d": {
+          "mountPath": "/var/lib/postgresql/data"
+        }
+      },
+      "variables": {
+        "PGDATA": {
+          "defaultValue": "${{RAILWAY_VOLUME_MOUNT_PATH}}/pgdata",
+          "isOptional": false
+        },
+        "POSTGRES_DB": {
+          "defaultValue": "${{RAILWAY_SERVICE_NAME}}",
+          "isOptional": false
+        },
+        "POSTGRES_PASSWORD": {
+          "defaultValue": "${{secret(40, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\")}}",
+          "isOptional": false
+        }
+      },
+      "deploy": {
+        "healthcheckPath": null,
+        "restartPolicyMaxRetries": 10,
+        "restartPolicyType": "ON_FAILURE",
+        "startCommand": null
+      }
+    },
+    "78514740-686b-4b54-855c-4f2379bc16ce": {
+      "name": "AppsDB",
+      "source": {
+        "image": "postgres:16"
+      },
+      "volumeMounts": {
+        "78514740-686b-4b54-855c-4f2379bc16ce": {
+          "mountPath": "/var/lib/postgresql/data"
+        }
+      },
+      "variables": {
+        "PGDATA": {
+          "defaultValue": "${{RAILWAY_VOLUME_MOUNT_PATH}}/pgdata",
+          "isOptional": false
+        },
+        "POSTGRES_DB": {
+          "defaultValue": "${{RAILWAY_SERVICE_NAME}}",
+          "isOptional": false
+        },
+        "POSTGRES_PASSWORD": {
+          "defaultValue": "${{secret(40, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\")}}",
+          "isOptional": false
+        }
+      },
+      "deploy": {
+        "healthcheckPath": null,
+        "restartPolicyMaxRetries": 10,
+        "restartPolicyType": "ON_FAILURE",
+        "startCommand": null
+      }
+    },
+    "d3072fbc-ab73-44bf-97d2-8bd9fd686566": {
+      "name": "Workers",
+      "source": {
+        "image": "ghcr.io/bherbruck/toolsite:railway"
+      },
+      "deploy": {
+        "healthcheckPath": null,
+        "restartPolicyMaxRetries": 10,
+        "restartPolicyType": "ON_FAILURE",
+        "startCommand": null,
+        "drainingSeconds": 30,
+        "sleepApplication": false
+      },
+      "variables": {
+        "DATABASE_URL": {
+          "defaultValue": "${{Toolsite.DATABASE_URL}}",
+          "isOptional": false
+        },
+        "TOOLSITE_APPS_DATABASE_URL": {
+          "defaultValue": "${{Toolsite.TOOLSITE_APPS_DATABASE_URL}}",
+          "isOptional": false
+        },
+        "TOOLSITE_BASE_URL": {
+          "defaultValue": "${{Toolsite.TOOLSITE_BASE_URL}}",
+          "isOptional": false
+        },
+        "TOOLSITE_BLOB_S3_ACCESS_KEY_ID": {
+          "defaultValue": "${{Toolsite.TOOLSITE_BLOB_S3_ACCESS_KEY_ID}}",
+          "isOptional": false
+        },
+        "TOOLSITE_BLOB_S3_BUCKET": {
+          "defaultValue": "${{Toolsite.TOOLSITE_BLOB_S3_BUCKET}}",
+          "isOptional": false
+        },
+        "TOOLSITE_BLOB_S3_ENDPOINT": {
+          "defaultValue": "${{Toolsite.TOOLSITE_BLOB_S3_ENDPOINT}}",
+          "isOptional": false
+        },
+        "TOOLSITE_BLOB_S3_REGION": {
+          "defaultValue": "${{Toolsite.TOOLSITE_BLOB_S3_REGION}}",
+          "isOptional": false
+        },
+        "TOOLSITE_BLOB_S3_SECRET_ACCESS_KEY": {
+          "defaultValue": "${{Toolsite.TOOLSITE_BLOB_S3_SECRET_ACCESS_KEY}}",
+          "isOptional": false
+        },
+        "TOOLSITE_SECRET_KEY": {
+          "defaultValue": "${{Toolsite.TOOLSITE_SECRET_KEY}}",
+          "isOptional": false
+        },
+        "TOOLSITE_ROLE": {
+          "defaultValue": "worker",
+          "isOptional": false
+        },
+        "TOOLSITE_RUNNER_ADDRESS": {
+          "defaultValue": "auto",
+          "isOptional": false
+        },
+        "TOOLSITE_DISCOVERY_HOST": {
+          "defaultValue": "${{PlatformDB.RAILWAY_PRIVATE_DOMAIN}}",
+          "isOptional": false
+        },
+        "TOOLSITE_POOL": {
+          "defaultValue": "default",
+          "isOptional": false
+        },
+        "PORT": {
+          "defaultValue": "8081",
+          "isOptional": false
+        }
+      }
+    }
+  },
+  "buckets": {
+    "6897b3e4-40f3-443c-a27b-33ac7b989def": {
+      "name": "Bucket"
+    }
+  }
+}

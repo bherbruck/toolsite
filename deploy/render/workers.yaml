@@ -1,0 +1,100 @@
+# Autoscaling requires a Pro workspace. For manual scaling use numInstances instead of scaling.
+services:
+- type: web
+  name: toolsite
+  runtime: image
+  image:
+    url: ghcr.io/bherbruck/toolsite:railway
+  region: oregon
+  plan: standard
+  envVars:
+  - key: TOOLSITE_ROLE
+    value: control,edge
+  - key: TOOLSITE_BASE_URL
+    sync: false
+  - key: DATABASE_URL
+    sync: false
+  - key: TOOLSITE_APPS_DATABASE_URL
+    sync: false
+  - key: TOOLSITE_SECRET_KEY
+    sync: false
+  - key: TOOLSITE_BLOB_S3_BUCKET
+    sync: false
+  - key: TOOLSITE_BLOB_S3_ENDPOINT
+    sync: false
+  - key: TOOLSITE_BLOB_S3_ACCESS_KEY_ID
+    sync: false
+  - key: TOOLSITE_BLOB_S3_SECRET_ACCESS_KEY
+    sync: false
+  - key: TOOLSITE_BLOB_S3_REGION
+    sync: false
+  healthCheckPath: /healthz
+  numInstances: 1
+- type: pserv
+  name: toolsite-workers
+  runtime: image
+  image:
+    url: ghcr.io/bherbruck/toolsite:railway
+  region: oregon
+  plan: standard
+  envVars:
+  - key: TOOLSITE_ROLE
+    value: worker
+  - key: TOOLSITE_BASE_URL
+    fromService:
+      type: web
+      name: toolsite
+      envVarKey: TOOLSITE_BASE_URL
+  - key: DATABASE_URL
+    fromService:
+      type: web
+      name: toolsite
+      envVarKey: DATABASE_URL
+  - key: TOOLSITE_APPS_DATABASE_URL
+    fromService:
+      type: web
+      name: toolsite
+      envVarKey: TOOLSITE_APPS_DATABASE_URL
+  - key: TOOLSITE_SECRET_KEY
+    fromService:
+      type: web
+      name: toolsite
+      envVarKey: TOOLSITE_SECRET_KEY
+  - key: TOOLSITE_BLOB_S3_BUCKET
+    fromService:
+      type: web
+      name: toolsite
+      envVarKey: TOOLSITE_BLOB_S3_BUCKET
+  - key: TOOLSITE_BLOB_S3_ENDPOINT
+    fromService:
+      type: web
+      name: toolsite
+      envVarKey: TOOLSITE_BLOB_S3_ENDPOINT
+  - key: TOOLSITE_BLOB_S3_ACCESS_KEY_ID
+    fromService:
+      type: web
+      name: toolsite
+      envVarKey: TOOLSITE_BLOB_S3_ACCESS_KEY_ID
+  - key: TOOLSITE_BLOB_S3_SECRET_ACCESS_KEY
+    fromService:
+      type: web
+      name: toolsite
+      envVarKey: TOOLSITE_BLOB_S3_SECRET_ACCESS_KEY
+  - key: TOOLSITE_BLOB_S3_REGION
+    fromService:
+      type: web
+      name: toolsite
+      envVarKey: TOOLSITE_BLOB_S3_REGION
+  - key: PORT
+    value: '8081'
+  - key: TOOLSITE_RUNNER_ADDRESS
+    value: auto
+  - key: TOOLSITE_DISCOVERY_HOST
+    fromService:
+      type: web
+      name: toolsite
+      property: host
+  scaling:
+    minInstances: 1
+    maxInstances: 4
+    targetCPUPercent: 70

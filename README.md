@@ -18,6 +18,8 @@
 
 [Railway](deploy/railway/README.md) sets up PostgreSQL and file storage. [Render](deploy/README.md#render) starts with one persistent disk. [Vercel](deploy/vercel/README.md#deploy) runs HTTP apps and MCP with your own PostgreSQL services and bucket. Check costs before creating services.
 
+**Scale app workers** · [Railway](deploy/workers.md#railway) · [Render](deploy/workers.md#render) · [Fly.io](deploy/workers.md#flyio) · [Kubernetes](deploy/helm/README.md#autoscaling-worker-pools)
+
 [Try it locally](#on-your-computer) · [Ask an agent to set it up](#deploy-with-an-agent) · [Connect your AI](#connect-your-ai) · [All deployment options](deploy/README.md)
 
 ![The Toolsite dashboard with Finance, Operations and Sales projects and six restricted apps](docs/images/apps.png)
