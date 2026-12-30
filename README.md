@@ -22,11 +22,11 @@ Run Docker and your agent on the same computer.
 
 ### On a server
 
-The Railway and Render buttons open deployment templates. Review costs before confirming. The other buttons take you to setup instructions or downloads.
+The Railway, Render and Vercel buttons open deployment templates. Review costs before confirming. The other buttons take you to setup instructions or downloads.
 
 [![Deploy to Railway](assets/brand/deploy/railway.svg)](https://railway.com/new/template/TrkPi9)
 [![Deploy to Render](assets/brand/deploy/render.svg)](https://render.com/deploy?repo=https://github.com/bherbruck/toolsite)
-[![Deploy to Vercel](assets/brand/deploy/vercel.svg)](deploy/vercel/README.md#deploy)
+[![Deploy to Vercel](assets/brand/deploy/vercel.svg)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fbherbruck%2Ftoolsite%2Ftree%2Fmain%2Fdeploy%2Fvercel&env=PORT,TOOLSITE_BASE_URL,TOOLSITE_SECRET_KEY,DATABASE_URL,TOOLSITE_APPS_DATABASE_URL,TOOLSITE_BLOB_S3_ENDPOINT,TOOLSITE_BLOB_S3_BUCKET,TOOLSITE_BLOB_S3_REGION,TOOLSITE_BLOB_S3_ACCESS_KEY_ID,TOOLSITE_BLOB_S3_SECRET_ACCESS_KEY&envDefaults=%7B%22PORT%22%3A%228080%22,%22TOOLSITE_BLOB_S3_REGION%22%3A%22auto%22%7D&envDescription=Use%20a%20stable%20HTTPS%20origin,%20two%20PostgreSQL%20servers%20and%20a%20private%20S3-compatible%20bucket.&envLink=https%3A%2F%2Fgithub.com%2Fbherbruck%2Ftoolsite%2Ftree%2Fmain%2Fdeploy%2Fvercel%23settings)
 
 [![Deploy to Fly.io](assets/brand/deploy/fly.svg)](deploy/README.md#flyio)
 [![Deploy to Coolify](assets/brand/deploy/coolify.svg)](deploy/README.md#coolify)
@@ -36,7 +36,7 @@ The Railway and Render buttons open deployment templates. Review costs before co
 [![Deploy to Docker/VPS](assets/brand/deploy/compose.svg)](deploy/README.md#docker-compose)
 [![Download binaries](assets/brand/deploy/downloads.svg)](deploy/README.md#native-downloads)
 
-Choose [Railway](deploy/railway/README.md) for separate PostgreSQL databases for Toolsite and your apps, or [Render](deploy/README.md#render) for one service with a persistent disk. **Vercel** runs the HTTP server with external PostgreSQL. It doesn't support local SQLite apps or background schedules.
+Choose [Railway](deploy/railway/README.md) for separate PostgreSQL databases for Toolsite and your apps, or [Render](deploy/README.md#render) for one service with a persistent disk. [Vercel](deploy/vercel/README.md#deploy) runs HTTP apps and MCP on its beta Container Runtime. Bring two PostgreSQL services and an S3-compatible bucket. Choose a persistent server for SQLite, schedules or resident apps.
 
 To have your agent deploy Toolsite, give it this prompt.
 
