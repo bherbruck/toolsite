@@ -48,7 +48,7 @@ Build with `docker build --target builder -t toolsite-builder .`. Use a private 
 
 Only control should reach `POST /build`. The other endpoint is `GET /healthz`. Give the builder no database credentials, site key, OAuth secrets, storage keys, service account token or Docker socket. Run as UID 10001 with a writable private cache (mode 0700) and temporary space. Each app gets a separate copy of the seed dependency caches. Discard the cache when reassigning an app name to another owner.
 
-Keep the memory and PID limits from Compose. Commands run with a cleared environment, a private workspace, filesystem restrictions, a 4 GiB address-space limit per process and a ten-minute build deadline. Input and output archives each allow 64 MiB compressed, 128 MiB expanded and 2,000 entries. Logs retain the last 16 KiB. Control stores status under `.site/builds/` or in PostgreSQL's `state.builds`.
+Keep the 4 GiB container memory cap and PID limit from Compose. Commands run with a cleared environment, a private workspace, filesystem restrictions, an 8 GiB virtual address-space limit per process and a ten-minute build deadline. Input and output archives each allow 64 MiB compressed, 128 MiB expanded and 2,000 entries. Logs retain the last 16 KiB. Control stores status under `.site/builds/` or in PostgreSQL's `state.builds`.
 
 Allow dependency registry traffic and restrict access to internal services and cloud metadata with host firewall rules or Kubernetes network policies. Docker Compose's outbound network alone cannot restrict destinations. On Kubernetes use a private ClusterIP and allow ingress only from control pods. Keep builders off hosts where these protections cannot be enforced.
 

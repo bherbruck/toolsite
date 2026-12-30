@@ -167,7 +167,9 @@ impl Job<'_> {
             cmd.pre_exec(move || {
                 for (resource, limit) in [
                     (libc::RLIMIT_CORE, 0),
-                    (libc::RLIMIT_AS, 4_u64 << 30),
+                    // V8 and native build tools reserve more virtual address space than
+                    // their resident memory. Compose also caps the entire service at 4 GiB.
+                    (libc::RLIMIT_AS, 8_u64 << 30),
                     (libc::RLIMIT_NPROC, 128),
                     (libc::RLIMIT_FSIZE, 256 << 20),
                     (libc::RLIMIT_NOFILE, 1024),
