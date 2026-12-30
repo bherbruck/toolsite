@@ -55,6 +55,7 @@ await writeFile(join(www,"index.html"),page({
 }));
 // Incremental builds may still have retired installer files from a previous build.
 await rm(join(www, "integrations"), {recursive:true, force:true});
+await cp(join(root, "_redirects"), join(www, "_redirects"));
 const guides = await loadDocs(docs);
 const setup = guides.find(g => g.source === 'docs/agent-setup.md');
 await writeFile(join(www, 'start.md'), setup.markdown);
