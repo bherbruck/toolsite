@@ -41,3 +41,7 @@ Screenshots open the page as a signed-out visitor by default. A restricted app m
 In clients that render MCP Apps, select a spot on the screenshot and type a request such as “Put the unit selector here.” **Ask for change** sends the app name, page path, pixel coordinates and your text to the conversation. If the client doesn’t support follow-up messages, choose **Copy request** and paste it into chat.
 
 The preview is a snapshot. **Open app** opens the actual site when the client permits links. Other clients get the regular screenshot. Images can contain private data, so check what your assistant is allowed to see before requesting one. The review panel itself has no publishing controls. Your assistant’s normal tool permissions still apply.
+
+## Help and privacy
+
+See [connection help](support.md#connect-your-assistant), [privacy](privacy.md) and [terms of use](terms.md). Your site administrator manages access and data requests.

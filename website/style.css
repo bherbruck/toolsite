@@ -51,7 +51,7 @@ nav a:hover,footer a:hover{text-decoration:underline}
 .start{text-align:center;background:var(--orange);padding:80px 0}
 .start .actions{justify-content:center;margin-top:32px}
 footer{border-top:1px solid var(--rule)}
-footer>div{height:112px}
+footer>div{height:112px;flex-wrap:wrap}
 .missing{padding:100px 0}
 .missing a{display:inline-block;margin-top:28px}
 
@@ -110,6 +110,7 @@ dialog input{flex:1;min-width:0;border:1px solid var(--rule);border-radius:6px;p
 @media(max-width:820px){
  .nav-extra,.github{display:none}
  header nav,footer>div{height:68px;gap:20px}
+ footer>div{height:auto;padding:26px 0;row-gap:14px}
  .hero,.sample,.manage{grid-template-columns:100%;gap:38px}
  .hero{padding:60px 0 46px;text-align:center}
  .hero h1{font-size:clamp(44px,10.6vw,72px)}

@@ -59,6 +59,10 @@ test('documents link to rendered pages, GitHub files and local assets', async t 
       assert.deepEqual(await readFile(join(output, 'media', file)), await readFile(join(import.meta.dirname, '..', file)));
     }
   }
+  for (const path of ['/support/', '/privacy/', '/terms/']) {
+    assert.ok(byPath.has(path), path + ' is required for connector listings');
+    assert.match(byPath.get(path).html, /href="mailto:support@toolsite\.ai"/);
+  }
   assert.match(byPath.get('/getting-started/').html, /src="\/media\/docs\/images\/coffee.png"/);
 });
 

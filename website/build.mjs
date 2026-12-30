@@ -36,7 +36,8 @@ ${guide ? "" : `<a class="button small" href="${docsUrl}/getting-started/">Get s
 </nav></header>
 ${body}
 <footer><div class="wrap"><a class="logo" href="${siteUrl}/">${logo}</a>
-<a href="${docsUrl}/">Docs</a><a href="${repo}">GitHub</a><a href="${repo}/blob/main/LICENSING.md">License</a></div></footer>
+<a href="${docsUrl}/">Docs</a><a href="${repo}">GitHub</a><a href="${repo}/blob/main/LICENSING.md">License</a>
+<a href="${docsUrl}/support/">Support</a><a href="${docsUrl}/privacy/">Privacy</a><a href="${docsUrl}/terms/">Terms</a></div></footer>
 </body></html>`;
 }
 for (const out of [www, docs]) {
@@ -63,7 +64,8 @@ const groups = [
   ["Start here",["/","Overview"],["/getting-started/","Build your first app"],["/agent-setup/","Set up with an agent"],["/plugins/","Connect your assistant"]],
   ["Deploy",["/deploy/","Choose a platform"],["/deploy/railway/","Railway"],["/deploy/vercel/","Vercel"],["/deploy/helm/","Kubernetes"],["/deploy/workers/","Worker pools"]],
   ["Run a site",["/builders/","Server-side builds"],["/isolation/","App isolation"],["/backup/","Backups"],["/monitoring/","Monitoring"],["/releases/","Releases"]],
-  ["Develop",["/reference/","Full reference"]]
+  ["Develop",["/reference/","Full reference"]],
+  ["Project",["/support/","Support"],["/privacy/","Privacy"],["/terms/","Terms of use"]]
 ];
 const listed = new Map(groups.flatMap(([, ...items])=>items));
 const links = new Set(guides.map(g=>g.path));
