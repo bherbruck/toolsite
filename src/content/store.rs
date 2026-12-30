@@ -74,6 +74,9 @@ pub struct PageMeta {
     /// Server-minted storage identity. Reusing a slug must not reuse its schema.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub postgres_id: Option<String>,
+    /// Preferred pool for stateless execution on a split deployment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worker_pool: Option<String>,
     /// Shown on the site index.
     #[serde(default = "yes")]
     pub listed: bool,
@@ -294,6 +297,7 @@ impl Default for PageMeta {
     fn default() -> Self {
         Self {
             postgres_id: None,
+            worker_pool: None,
             listed: true,
             hidden: false,
             spa: false,

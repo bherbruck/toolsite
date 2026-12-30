@@ -283,7 +283,7 @@ values stay where they are.
 Keep `TOOLSITE_APPS_DATABASE_URL` configured if any app uses PostgreSQL.
 Neither platform migration command copies those schemas.
 
-**Run one Toolsite process.** SQLite apps need the volume. When another
+**For SQLite apps, run one Toolsite process.** SQLite apps need the volume. When another
 runner is live on the same platform database, Toolsite refuses to open
 SQLite app databases and their exports answer 503. A runner that exits
 unexpectedly can count as live for up to 30 seconds. WebSockets, resident
@@ -293,6 +293,49 @@ apps and TCP or UDP ports also rely on process-local state.
 and MinIO beside toolsite; `compose.yml` lists the variables to set.
 `docs/design/postgres-scaleout.md` has the design, the trial and the steps
 still to come.
+
+### Worker pools
+
+For Kubernetes, start with the [Helm worker example](../deploy/helm/README.md#autoscaling-worker-pools).
+The same roles work on any private network where the gateway can reach each worker by IP.
+Use a build that includes worker roles. The v0.1.0 binary predates them.
+
+1. Configure every process with the same platform PostgreSQL database, dedicated
+   apps PostgreSQL server, private bucket, site key, public URL, auth and runtime
+   settings. Use separate scratch directories. Give SQL apps the
+   [PostgreSQL engine](#postgresql-for-individual-apps) before deploying them.
+   Existing SQLite apps need a separate data migration.
+2. Run one public process with `TOOLSITE_ROLE=control`. It handles sign-in,
+   publishing, administration and scheduling. Resident apps and apps with
+   sockets or dedicated ports also run here so their connections stay together.
+3. Run one or more processes with `TOOLSITE_ROLE=worker` and set each
+   `TOOLSITE_RUNNER_ADDRESS` to its own private IP. Allow only the control
+   process to reach workers on port 8081. Traffic includes cookies and app
+   data. Internal HTTP uses a signed worker check and request routing headers,
+   with **no transport encryption**. Use a trusted network or a service mesh with mTLS.
+4. Start at least one worker in the default pool. Add workers with
+   `TOOLSITE_POOL=reports` to give some apps separate capacity. Add the following
+   to their `toolsite.toml` and redeploy.
+
+```toml
+[runtime]
+pool = "reports"
+```
+
+Omit the section to keep the current placement. Set `pool = "default"` to
+move back. Pools share credentials and data access, so use separate installations
+for different trust boundaries. A publisher can select any pool.
+
+Control discovers workers from PostgreSQL on each ordinary app request
+(`/p/<app>/`, including app MCP) and scheduled job. It skips draining workers
+and heartbeats older than 15 seconds. It can probe up to three candidates before
+returning HTTP 503 or recording a failed job. A request already sent to a worker
+is never replayed by the gateway. Allow time for work in progress when scaling down.
+Enable the Kubernetes CPU autoscaler for each pool that needs it. The chart
+does not provision a cluster for every app.
+
+For an ephemeral HTTP service, see [Vercel](../deploy/vercel/README.md#deploy).
+Keep that installation separate from a control and worker deployment.
 
 ### PostgreSQL for individual apps
 
@@ -2210,7 +2253,10 @@ static token. Deployment profiles require account sign-in.
 | `DATABASE_URL` | no | Platform state in Postgres instead of files; needs `TOOLSITE_SECRET_KEY` and a bucket. Never logged. `sslmode` as libpq: `prefer` (default), `require`, `verify-full` (bundled roots, or `sslrootcert=<file>`). See Running on Postgres. |
 | `TOOLSITE_APPS_DATABASE_URL` | no | Dedicated PostgreSQL 15+ database for apps that select it. Requires `TOOLSITE_SECRET_KEY`. See [PostgreSQL for individual apps](#postgresql-for-individual-apps). |
 | `TOOLSITE_DATABASE_POOL` | no (default `16`) | Postgres connections one runner holds. |
-| `TOOLSITE_RUNNER_ADDRESS` / `TOOLSITE_INTERNAL_PORT` / `TOOLSITE_POOL` | no | Where other runners reach this one (on Railway, its private address), the port (default `8081`) and its worker pool (default `default`). Recorded in the runner registry for routing that comes later; nothing reads them yet. |
+| `TOOLSITE_ROLE` | no | `all` for one persistent server (default), `control` or `worker` for [worker pools](#worker-pools), `http` for ephemeral HTTP instances. |
+| `TOOLSITE_RUNNER_ADDRESS` | worker only | Private IP of this worker. Loopback is accepted for local testing. |
+| `TOOLSITE_INTERNAL_PORT` / `TOOLSITE_POOL` | no | Worker port (default `8081`, must match `PORT` when both are set) and pool name (default `default`, lowercase DNS label). |
+| `TOOLSITE_BIND_ADDRESS` | no | Bind address for non-worker roles. Defaults to `0.0.0.0`. |
 | `PORT` | no (default `8080`) | Port to listen on. Unprefixed because platforms inject it. |
 | `RUST_LOG` | no (default `info`) | Log filter. Unprefixed because the Rust ecosystem owns it. |
 

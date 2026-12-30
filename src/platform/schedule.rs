@@ -371,6 +371,9 @@ pub async fn set_job(
     schedule: &str,
     path: &str,
 ) -> Result<String, String> {
+    if config.stores.role == super::workers::Role::Http {
+        return Err("jobs require a persistent Toolsite server".into());
+    }
     if !valid_app(app) {
         return Err(format!("invalid app name '{app}'"));
     }
@@ -459,6 +462,23 @@ fn turn(job: &Job, at: u64) -> Option<u64> {
 /// caller holds its slot, has recorded the start, and settles the slot
 /// after; the slot is kept alive here while the handler runs.
 async fn run_once(state: &AppState, app: &str, name: &str, lease: &Lease) -> Result<String, String> {
+    let _keeping = keep(&state.config, app, name, lease);
+    let started_ms = now_ms();
+    let status = super::workers::run_job(state, app, name).await?;
+    let finished_ms = now_ms();
+    let recorded = status.clone();
+    update(&state.config, app, name, move |job| {
+        job.last_run = Some(finished_ms / 1000);
+        job.last_finished_at = Some(finished_ms / 1000);
+        job.last_duration_ms = Some(finished_ms.saturating_sub(started_ms));
+        job.last_status = Some(recorded);
+    })
+    .await;
+    Ok(status)
+}
+
+/// Execute only the handler. Its caller owns the lease and records completion.
+pub(crate) async fn execute_job(state: &AppState, app: &str, name: &str) -> Result<String, String> {
     let job = jobs(&state.config, app).await.remove(name).ok_or_else(|| format!("{app} has no job called {name}"))?;
 
     let handler = crate::content::serve::handler_wasm(&state.config, app)
@@ -476,8 +496,6 @@ async fn run_once(state: &AppState, app: &str, name: &str, lease: &Lease) -> Res
     };
 
     let guards = crate::runtime::limits::of(&state.config, app).await.job;
-    let _keeping = keep(&state.config, app, name, lease);
-    let started_ms = now_ms();
     let runtime = state.runtime.clone();
     let config = state.config.clone();
     let owned_app = app.to_string();
@@ -492,15 +510,6 @@ async fn run_once(state: &AppState, app: &str, name: &str, lease: &Lease) -> Res
         Ok(Err(error)) => format!("failed: {error}"),
         Err(error) => format!("failed: {error}"),
     };
-    let finished_ms = now_ms();
-    let recorded = status.clone();
-    update(&state.config, app, name, move |job| {
-        job.last_run = Some(finished_ms / 1000);
-        job.last_finished_at = Some(finished_ms / 1000);
-        job.last_duration_ms = Some(finished_ms.saturating_sub(started_ms));
-        job.last_status = Some(recorded);
-    })
-    .await;
     Ok(status)
 }
 
@@ -541,6 +550,9 @@ fn spawn_runs(
 /// more run behind the current one instead. The same path a schedule takes,
 /// so the two cannot behave differently.
 pub async fn run_job(state: &AppState, app: &str, name: &str) -> Result<Ran, String> {
+    if state.config.stores.role == super::workers::Role::Http {
+        return Err("jobs require a persistent Toolsite server".into());
+    }
     state.config.jobs.attach(&state.runtime);
     if !jobs(&state.config, app).await.contains_key(name) {
         return Err(format!("{app} has no job called {name}"));
@@ -582,6 +594,9 @@ pub async fn run_job(state: &AppState, app: &str, name: &str) -> Result<Ran, Str
 /// on any runner. `app` is the running app, never anything the guest said.
 /// Called on the blocking thread a handler runs on.
 pub fn start_from_app(config: &Arc<Config>, app: &str, name: &str) -> Result<String, String> {
+    if config.stores.role == super::workers::Role::Http {
+        return Err("jobs require a persistent Toolsite server".into());
+    }
     if !read_jobs(config, app).contains_key(name) {
         return Err(format!("{app} declares no job called {name:?}"));
     }

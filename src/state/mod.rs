@@ -12,6 +12,7 @@ pub mod pg;
 pub mod rate;
 pub mod rows;
 pub mod runners;
+pub mod placement;
 pub mod tickets;
 
 use std::{
@@ -59,6 +60,8 @@ pub enum Backend {
 #[derive(Clone, Default)]
 pub struct Stores {
     pub backend: Backend,
+    pub role: placement::Role,
+    pub cluster: Option<Arc<placement::Cluster>>,
     /// This process in the runner registry, when it serves on Postgres.
     pub runner: Option<Arc<runners::Runner>>,
     /// Upload URLs, settings links, inline uploads, browser uploads,
@@ -90,7 +93,14 @@ impl Stores {
                 )
             }
         };
-        Ok(Stores { backend, runner, tickets, leases, rates })
+        use placement::{Cluster, Role};
+        let role = runner.as_deref().map(Role::from_runner).unwrap_or_default();
+        let cluster = if matches!(role, Role::Control | Role::Worker) {
+            Some(Arc::new(Cluster::new(&strong_key(secret_key.ok_or("worker pools require TOOLSITE_SECRET_KEY")?)?)))
+        } else {
+            None
+        };
+        Ok(Stores { backend, role, cluster, runner, tickets, leases, rates })
     }
 
     pub fn is_postgres(&self) -> bool {
@@ -102,6 +112,9 @@ impl Stores {
     /// and two runners writing one SQLite file over a shared volume is a
     /// split brain; a loud refusal beats a quiet corruption.
     pub fn sqlite_refusal(&self) -> Option<String> {
+        if self.role != placement::Role::All {
+            return Some("SQLite requires a single persistent server. Use [database] engine = 'postgres' for this app".into());
+        }
         let runner = self.runner.as_ref()?;
         let peers = runner.peers();
         (!peers.is_empty()).then(|| {

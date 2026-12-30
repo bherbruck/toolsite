@@ -4288,6 +4288,8 @@ dependencies = [
  "futures-util",
  "hkdf",
  "hmac",
+ "hyper",
+ "hyper-util",
  "image",
  "jsonwebtoken",
  "maud",

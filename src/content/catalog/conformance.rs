@@ -32,6 +32,7 @@ fn everything() -> PageMeta {
     let mut protocols = std::collections::BTreeMap::new();
     protocols.insert("/live".to_string(), vec!["mqtt".to_string(), "v2.json".to_string()]);
     PageMeta {
+        worker_pool: Some("analytics".into()),
         postgres_id: Some("0123456789abcdef0123456789abcdef".into()),
         listed: false,
         hidden: true,

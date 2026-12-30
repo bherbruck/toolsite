@@ -31,12 +31,19 @@ pub enum Engine {
     Postgres,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Placement {
+    pub pool: String,
+}
+
 /// Unknown keys are refused rather than ignored. `[[jobs]]` instead of
 /// `[[job]]` used to parse cleanly and schedule nothing, which is the worst
 /// kind of failure: the deploy says it worked.
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
+    pub runtime: Option<Placement>,
     pub database: Option<Database>,
     /// Named here only so a manifest reads completely; the upload ticket
     /// already decided which app this is.
@@ -226,7 +233,7 @@ async fn apply_inner(config: &Config, runtime: Option<&Runtime>, app: &str, toml
              [database] engine (sqlite or postgres), [access] views, [[access.table]] (table, view, where, owner, write), \
              [[tool]] (name, title, description, path, read_only, destructive, idempotent, \
              open_world, input, output), [[socket]] (path, or protocol = \"tcp\" | \"udp\" and port), \
-             [resident] (enabled, memory_mb, tick_ms), [limits] (request_fuel, request_seconds, \
+             [runtime] (pool), [resident] (enabled, memory_mb, tick_ms), [limits] (request_fuel, request_seconds, \
              job_fuel, job_seconds, query_rows, memory_mb)."
         )
     })?;
@@ -339,8 +346,18 @@ async fn apply_inner(config: &Config, runtime: Option<&Runtime>, app: &str, toml
     // what this file declares: a change made meanwhile to anything else,
     // hiding the app or moving it, is kept.
     let mut meta = crate::content::catalog::of(config).meta(app).await?;
+    if let Some(runtime) = &manifest.runtime {
+        super::workers::validate_pool(&runtime.pool)?;
+        if meta.worker_pool.as_ref() != Some(&runtime.pool) {
+            changed.push(format!("runtime pool = {}", runtime.pool));
+            meta.worker_pool = Some(runtime.pool.clone());
+        }
+    }
     let previous_id = meta.postgres_id.clone();
     match manifest.database.map(|db| db.engine) {
+        Some(Engine::Sqlite) if config.stores.role != super::workers::Role::All => {
+            return Err("SQLite requires a single persistent server. Use [database] engine = 'postgres'".into());
+        }
         Some(Engine::Sqlite) if previous_id.is_some() => {
             return Err("cannot switch a PostgreSQL app to SQLite in place".into());
         }
@@ -458,6 +475,12 @@ async fn apply_inner(config: &Config, runtime: Option<&Runtime>, app: &str, toml
         meta.resident = resident;
     }
 
+    if super::workers::local_only(&meta) && super::workers::pool_for(&meta) != "default" {
+        return Err("resident, socket and port apps run on control and cannot select a named worker pool".into());
+    }
+    if config.stores.role == super::workers::Role::Http && (!manifest.jobs.is_empty() || meta.resident.is_some() || !meta.ports.is_empty()) {
+        return Err("jobs, resident apps and dedicated ports require a persistent Toolsite server".into());
+    }
     if meta.limits != limits {
         changed.push(match &limits {
             None => "limits back to the defaults".to_string(),
@@ -578,6 +601,9 @@ async fn apply_inner(config: &Config, runtime: Option<&Runtime>, app: &str, toml
     crate::content::catalog::update_meta(config, app, move |meta| {
         if meta.postgres_id != previous_id {
             return Err("app storage changed during deployment, retry the manifest".into());
+        }
+        if manifest.runtime.is_some() {
+            meta.worker_pool = declared.worker_pool;
         }
         meta.postgres_id = declared.postgres_id;
         if declares_spa {

@@ -305,7 +305,7 @@ pub fn build_router(config: Arc<Config>, runtime: Arc<Runtime>) -> Router {
         config: config.clone(),
         runtime,
     };
-    let public_router = public_router.with_state(state);
+    let public_router = public_router.with_state(state.clone());
 
     Router::new()
         .merge(mcp_router)
@@ -342,4 +342,5 @@ pub fn build_router(config: Arc<Config>, runtime: Arc<Runtime>) -> Router {
         .layer(middleware::from_fn_with_state(config.clone(), crate::platform::shield::shield))
         // Include responses returned early by the host and page guards.
         .layer(middleware::from_fn(crate::platform::audit::log_response))
+        .layer(middleware::from_fn_with_state(state, crate::platform::workers::dispatch))
 }

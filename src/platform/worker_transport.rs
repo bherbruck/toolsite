@@ -180,14 +180,17 @@ fn prepare(request: &mut Request, target: SocketAddr, token: &str) -> Result<Opt
 
 /// Stream a request to the chosen worker without buffering the request,
 /// the response (which can be SSE), or the contents of a WebSocket.
-pub async fn forward(mut request: Request, target: SocketAddr, token: &str) -> Response {
+#[cfg(test)]
+pub async fn forward(request: Request, target: SocketAddr, token: &str) -> Response {
+    forward_with_timeout(request, target, token, Duration::from_secs(65)).await
+}
+
+pub async fn forward_with_timeout(mut request: Request, target: SocketAddr, token: &str, deadline: Duration) -> Response {
     let downstream = match prepare(&mut request, target, token) {
         Ok(upgrade) => upgrade,
         Err(status) => return status.into_response(),
     };
-    // The default site ceiling is 60s. Allow another 5s for the hop. The
-    // response body itself can outlive this deadline.
-    let mut response = match timeout(Duration::from_secs(65), CLIENT.request(request)).await {
+    let mut response = match timeout(deadline, CLIENT.request(request)).await {
         Err(_) => return StatusCode::GATEWAY_TIMEOUT.into_response(),
         Ok(Err(_)) => return StatusCode::BAD_GATEWAY.into_response(),
         Ok(Ok(response)) => response,

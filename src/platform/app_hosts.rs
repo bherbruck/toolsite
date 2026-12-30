@@ -39,7 +39,7 @@ use std::sync::Arc;
 /// headers, or a `Host` the authority disagrees with) is refused: a proxy in
 /// front may have routed it by the other one, and which app it reaches must
 /// not depend on which of them a hop believed.
-fn host_of(request: &Request<Body>) -> Result<Option<String>, &'static str> {
+pub(crate) fn host_of(request: &Request<Body>) -> Result<Option<String>, &'static str> {
     let mut headers = request.headers().get_all(header::HOST).iter();
     let header = headers.next();
     if headers.next().is_some() {
@@ -59,7 +59,7 @@ fn host_of(request: &Request<Body>) -> Result<Option<String>, &'static str> {
 }
 
 /// The app a `/p/` path names: its first segment.
-fn app_in_path(path: &str) -> Option<&str> {
+pub(crate) fn app_in_path(path: &str) -> Option<&str> {
     let app = path.strip_prefix("/p/")?.split('/').next()?;
     crate::platform::export::valid_app(app).then_some(app)
 }
