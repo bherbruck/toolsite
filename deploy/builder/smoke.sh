@@ -51,7 +51,7 @@ def rpc(method, params, seq):
         message["id"] = seq
     request = urllib.request.Request(origin + "/mcp", json.dumps(message).encode(), headers)
     with http.open(request,timeout=30) as reply:
-        if method == "initialize":
+        if method == "initialize" and reply.headers.get("Mcp-Session-Id"):
             headers["Mcp-Session-Id"] = reply.headers["Mcp-Session-Id"]
         if seq is None:
             return
