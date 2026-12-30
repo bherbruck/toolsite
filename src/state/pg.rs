@@ -225,6 +225,21 @@ fn scrub(text: &str, secrets: &[String]) -> String {
     secrets.iter().fold(text.to_string(), |text, secret| text.replace(secret.as_str(), "***"))
 }
 
+/// App stores need multiple independent login pools with the same TLS policy.
+pub(crate) fn app_connection(
+    url: &str,
+) -> Result<(tokio_postgres::Config, tokio_postgres_rustls::MakeRustlsConnect), String> {
+    let Target { mut config, tls, .. } = parse(url).map_err(|_| "invalid TOOLSITE_APPS_DATABASE_URL")?;
+    if config.get_dbname().is_none_or(str::is_empty) {
+        return Err("TOOLSITE_APPS_DATABASE_URL must specify a dedicated database".into());
+    }
+    if config.get_connect_timeout().is_none() {
+        config.connect_timeout(Duration::from_secs(10));
+    }
+    let tls = client_config(&tls).map_err(|_| "could not initialize TLS for TOOLSITE_APPS_DATABASE_URL")?;
+    Ok((config, tokio_postgres_rustls::MakeRustlsConnect::new(tls)))
+}
+
 /// Builds the pool and proves one connection, so a wrong URL is a boot
 /// error rather than every request failing later.
 pub async fn connect(url: &str, pool_size: usize) -> Result<Postgres, String> {

@@ -21,9 +21,7 @@ fn quote(name: &str) -> String {
 fn identifier(name: &str) -> Result<(), String> {
     // PostgreSQL truncates longer names, which could select a different table.
     if !access::valid_identifier(name) || name.len() > 63 {
-        return Err(format!(
-            "access: {name:?} is not a valid PostgreSQL identifier"
-        ));
+        return Err(format!("access: {name:?} is not a valid PostgreSQL identifier"));
     }
     Ok(())
 }
@@ -31,9 +29,7 @@ fn identifier(name: &str) -> Result<(), String> {
 fn view_name(name: &str) -> Result<(), String> {
     identifier(name)?;
     if name.to_ascii_lowercase().starts_with("ts_") {
-        return Err(format!(
-            "access: view names beginning with ts_ are reserved; rename {name}"
-        ));
+        return Err(format!("access: view names beginning with ts_ are reserved; rename {name}"));
     }
     Ok(())
 }
@@ -41,13 +37,18 @@ fn view_name(name: &str) -> Result<(), String> {
 async fn kind(client: &Client, schema: &str, name: &str) -> Result<Option<String>, String> {
     let row = client
         .query_opt(
-            "SELECT c.relkind::text FROM pg_catalog.pg_class c
+            "SELECT c.relkind::text, c.relrowsecurity OR c.relforcerowsecurity
+                 OR EXISTS (SELECT FROM pg_catalog.pg_policy p WHERE p.polrelid = c.oid)
+             FROM pg_catalog.pg_class c
              JOIN pg_catalog.pg_namespace n ON c.relnamespace = n.oid
              WHERE n.nspname::text = $1 AND c.relname::text = $2",
             &[&schema, &name],
         )
         .await
         .map_err(error)?;
+    if row.as_ref().is_some_and(|r| r.get::<_, bool>(1)) {
+        return Err(format!("access: {name} has its own row security configuration"));
+    }
     Ok(row.map(|r| r.get(0)))
 }
 
@@ -77,23 +78,27 @@ async fn reset(client: &Client, app: &App) -> Result<(), String> {
         .map_err(error)?;
     for row in views {
         let view = quote(row.get(0));
-        client
-            .batch_execute(&format!("DROP VIEW {schema}.{view}"))
-            .await
-            .map_err(error)?;
+        client.batch_execute(&format!("DROP VIEW {schema}.{view}")).await.map_err(error)?;
     }
     let tables = client
         .query(
-            "SELECT c.relname::text FROM pg_catalog.pg_class c
+            "SELECT c.relname::text, EXISTS (
+                 SELECT FROM pg_catalog.pg_policy other WHERE other.polrelid = c.oid
+                   AND other.polname NOT IN ('ts_toolsite_owner','ts_toolsite_filter','ts_toolsite_grant')
+             ) FROM pg_catalog.pg_class c
              JOIN pg_catalog.pg_namespace n ON c.relnamespace = n.oid
              JOIN pg_catalog.pg_policy p ON p.polrelid = c.oid
-             WHERE n.nspname::text = $1 AND p.polname = 'ts_toolsite_owner'",
+             WHERE n.nspname::text = $1 AND p.polname = 'ts_toolsite_owner'
+               AND pg_catalog.obj_description(p.oid, 'pg_policy') = 'toolsite:policy:v1'",
             &[&app.schema],
         )
         .await
         .map_err(error)?;
     for row in tables {
         let table = format!("{schema}.{}", quote(row.get(0)));
+        if row.get::<_, bool>(1) {
+            return Err(format!("access: {table} mixes Toolsite and custom row policies"));
+        }
         client
             .batch_execute(&format!(
                 "DROP POLICY ts_toolsite_owner ON {table};
@@ -140,34 +145,28 @@ async fn grant_sequences(client: &Client, app: &App, table: &str) -> Result<(), 
     Ok(())
 }
 
+fn predicate(sql: &str) -> Result<String, String> {
+    match sql.trim() {
+        "" => Err("missing where expression".to_string()),
+        "1" => Ok("true".to_string()),
+        "0" => Ok("false".to_string()),
+        sql if sql.contains(';') => Err("where expression may not contain ';'".to_string()),
+        sql => super::sql::expression(sql),
+    }
+}
+
 async fn install(client: &Client, app: &App, policy: &Policy) -> Result<(), String> {
     let schema = quote(&app.schema);
     let scoped = quote(&app.scoped_role);
     let table = format!("{schema}.{}", quote(&policy.table));
     let view = format!("{schema}.{}", quote(&policy.view));
     let command = if policy.write { "ALL" } else { "SELECT" };
-    let grant = if policy.write {
-        "SELECT, INSERT, UPDATE, DELETE"
-    } else {
-        "SELECT"
-    };
-    let predicate = match policy.where_.trim() {
-        "" => {
-            return Err(format!(
-                "access: the policy for {} has no where",
-                policy.table
-            ));
-        }
-        "1" => "true",
-        "0" => "false",
-        sql if sql.contains(';') => {
-            return Err(format!(
-                "access: the where for {} may not contain ';'",
-                policy.table
-            ));
-        }
-        sql => sql,
-    };
+    let grant = if policy.write { "SELECT, INSERT, UPDATE, DELETE" } else { "SELECT" };
+    let predicate = predicate(&policy.where_).map_err(|e| format!("access for {}: {e}", policy.table))?;
+    if let Some(column) = &policy.owner {
+        identifier(column)?;
+        client.prepare(&format!("SELECT {} FROM {table} LIMIT 0", quote(column))).await.map_err(error)?;
+    }
 
     // FORCE applies even to the owner. Give trusted app code its own policy.
     // The restrictive filter also applies if another grant is later added.
@@ -176,6 +175,7 @@ async fn install(client: &Client, app: &App, policy: &Policy) -> Result<(), Stri
             "ALTER TABLE {table} ENABLE ROW LEVEL SECURITY;
              ALTER TABLE {table} FORCE ROW LEVEL SECURITY;
              CREATE POLICY ts_toolsite_owner ON {table} FOR ALL TO {schema} USING (true);
+             COMMENT ON POLICY ts_toolsite_owner ON {table} IS 'toolsite:policy:v1';
              CREATE POLICY ts_toolsite_grant ON {table} FOR {command} TO {scoped} USING (true);"
         ))
         .await
@@ -185,7 +185,9 @@ async fn install(client: &Client, app: &App, policy: &Policy) -> Result<(), Stri
     // applies USING to both existing and new rows when WITH CHECK is omitted.
     client
         .execute(
-            &format!("CREATE POLICY ts_toolsite_filter ON {table} AS RESTRICTIVE FOR ALL TO {scoped} USING (\n{predicate}\n)"),
+            &format!(
+                "CREATE POLICY ts_toolsite_filter ON {table} AS RESTRICTIVE FOR ALL TO {scoped} USING (\n{predicate}\n)"
+            ),
             &[],
         )
         .await
@@ -195,7 +197,6 @@ async fn install(client: &Client, app: &App, policy: &Policy) -> Result<(), Stri
         if let Some(column) = &policy.owner {
             // Fill a missing owner before the WITH CHECK test. An explicit
             // non-null owner still has to satisfy the same row policy.
-            identifier(column)?;
             identifier(&app.scoped_role)?;
             client
                 .batch_execute(&format!(
@@ -231,11 +232,7 @@ async fn install(client: &Client, app: &App, policy: &Policy) -> Result<(), Stri
         .map_err(error)
 }
 
-pub async fn regenerate(
-    client: &Client,
-    app: &App,
-    meta: &PageMeta,
-) -> Result<Regenerated, String> {
+pub async fn regenerate(client: &Client, app: &App, meta: &PageMeta) -> Result<Regenerated, String> {
     let salt = meta.access_salt.clone().unwrap_or_else(access::new_salt);
     let mut generated = Vec::new();
     let mut notes = Vec::new();
@@ -245,31 +242,20 @@ pub async fn regenerate(
         identifier(&policy.table)?;
         view_name(&policy.view)?;
         if policy.view.eq_ignore_ascii_case(&policy.table) {
-            return Err(format!(
-                "access: the view for {} needs a name of its own",
-                policy.table
-            ));
+            return Err(format!("access: the view for {} needs a name of its own", policy.table));
         }
         if !tables.insert(&policy.table) {
-            return Err(format!(
-                "access: PostgreSQL supports one Toolsite policy per table ({})",
-                policy.table
-            ));
+            return Err(format!("access: PostgreSQL supports one Toolsite policy per table ({})", policy.table));
         }
         match kind(client, &app.schema, &policy.table).await?.as_deref() {
             None => {
-                notes.push(format!(
-                    "access for {}: waiting for the table to exist; apply the migrations",
-                    policy.table
-                ));
+                notes
+                    .push(format!("access for {}: waiting for the table to exist; apply the migrations", policy.table));
                 continue;
             }
             Some("r") => install(client, app, policy).await?,
             _ => {
-                return Err(format!(
-                    "access: {} must be an ordinary PostgreSQL table",
-                    policy.table
-                ));
+                return Err(format!("access: {} must be an ordinary PostgreSQL table", policy.table));
             }
         }
         // Scope::of uses these metadata entries to distinguish active views
@@ -281,9 +267,7 @@ pub async fn regenerate(
         view_name(view)?;
         match kind(client, &app.schema, view).await?.as_deref() {
             None => {
-                notes.push(format!(
-                    "access for {view}: waiting for the view to exist; apply the migrations"
-                ));
+                notes.push(format!("access for {view}: waiting for the view to exist; apply the migrations"));
                 continue;
             }
             Some("v") => (),
@@ -300,9 +284,5 @@ pub async fn regenerate(
             .map_err(error)?;
         generated.push(access::inner_name(&salt, view));
     }
-    Ok(Regenerated {
-        generated,
-        notes,
-        salt,
-    })
+    Ok(Regenerated { generated, notes, salt })
 }
