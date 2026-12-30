@@ -3902,8 +3902,19 @@ async fn the_account_page_is_for_the_signed_in_person_only() {
 
     account(&config, "me@example.com", "correct horse battery");
     let me = sign_in(&config, "me@example.com", "correct horse battery");
+    let (_, apps, _) = send(&config, get_as("/", &me)).await;
+    assert!(apps.contains(r#"href="/account""#));
+    assert!(!apps.contains("/auth/logout"));
     let (status, page, _) = send(&config, get_as("/account", &me)).await;
     assert_eq!(status, StatusCode::OK);
+    assert!(page.contains(r#"method="post" action="/auth/logout""#));
+    assert!(page.contains("Sign out"));
+    for choice in ["system", "light", "dark"] {
+        assert!(page.contains(&format!(r#"data-theme="{choice}""#)));
+    }
+    for view in ["cards", "list"] {
+        assert!(page.contains(&format!(r#"data-view="{view}""#)));
+    }
     assert!(page.contains("me@example.com"));
     assert!(page.contains("Change password"), "a password account got no form");
     assert_eq!(page.matches(r#"id="confirm""#).count(), 1, "the dialog needs a unique id");

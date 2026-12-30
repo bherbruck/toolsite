@@ -79,9 +79,30 @@ pub async fn page(State(config): State<Arc<Config>>, headers: HeaderMap) -> Resp
                 }
                 div."actions" {
                     @if user.is_admin { span."badge solid" { "admin" } } @else { span."badge" { "visitor" } }
+                    form method="post" action="/auth/logout" {
+                        button."quiet" type="submit" { "Sign out" }
+                    }
                 }
             }
             (ui::flash(flash.as_ref()))
+
+            (ui::panel("Appearance", Some("Saved in this browser for this site."), html! {
+                div."preference" {
+                    span id="theme-label" { "Theme" }
+                    div."seg" role="group" aria-labelledby="theme-label" {
+                        button type="button" data-theme="system" aria-pressed="true" { "System" }
+                        button type="button" data-theme="light" aria-pressed="false" { "Light" }
+                        button type="button" data-theme="dark" aria-pressed="false" { "Dark" }
+                    }
+                }
+                div."preference" {
+                    span id="view-label" { "Apps view" }
+                    div."seg" role="group" aria-labelledby="view-label" {
+                        button type="button" data-view="cards" aria-pressed="true" { "Cards" }
+                        button type="button" data-view="list" aria-pressed="false" { "List" }
+                    }
+                }
+            }))
 
             (ui::panel("Sign-in methods", None, html! {
                 dl."kv" {
