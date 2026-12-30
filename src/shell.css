@@ -1,0 +1,40 @@
+@font-face {
+  font-family: Inter; src: url("/assets/inter-latin.woff2") format("woff2");
+  font-style: normal; font-weight: 100 900; font-display: swap;
+}
+:root {
+  --bg: #fdfcf9; --card: #fff; --fg: #171613; --border: #e4e1da; --soft: #f4f2ec;
+  --muted: #66645e; --accent: #b22d00; --orange: #ff480e; --paper: #fff8eb;
+  --nav: #f7f6f1; --tint: #ffeadf; --radius: .75rem; --shadow: 0 2px 3px #241e0b05;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161614; --card: #21211f; --fg: #faf9f4; --muted: #b5b2a9; --border: #383733;
+    --nav: #1c1c1a; --soft: #2b2b28; --accent: #ff9268; --paper: #302821; --tint: #44281d;
+  }
+  .brand img { background: #fff8eb; border-radius: 8px; padding: 2px; }
+}
+body { font-family: Inter, system-ui, sans-serif; letter-spacing: -.012em; padding-top: 2.25rem; }
+.sidebar { background: var(--nav); padding: 1.5rem 1rem; }
+.nav-group > .label { font-size: .66rem; font-weight: 650; letter-spacing: .105em; padding-bottom: .55rem; }
+.nav-group + .nav-group { margin-top: 1.7rem; }
+.sidebar a:not(.brand) { justify-content: flex-start; gap: .7rem; font-weight: 500; padding: .58rem .65rem; margin-bottom: .15rem; }
+.sidebar a.active { background: var(--tint); color: var(--accent); font-weight: 650; }
+.sidebar .who span { min-width: 0; }
+.sidebar .who small { display: block; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: .76rem; }
+.sidebar svg { flex: none; }
+.main > .title-row { align-items: center; margin: 0 0 1.25rem; }
+.title-row > div:first-child { min-width: 0; }
+.crumbs, .title-row, .kv dd { overflow-wrap: anywhere; }
+h1 { font-size: 2rem; line-height: 1.25; font-weight: 750; letter-spacing: -.055em; margin: 0; overflow-wrap: anywhere; }
+@media(max-width: 52rem) {
+  body { padding-top: 1rem; }
+  .drawer-open { margin-bottom: 1rem; }
+  .drawer-toggle:not(:checked) ~ .shell .sidebar { visibility: hidden; }
+  .drawer-toggle:focus-visible ~ .shell .drawer-open { outline: 2px solid var(--accent); }
+  .main > .title-row { gap: .75rem; }
+  .main > .drawer-open { display: flex; justify-content: flex-start; gap: .5rem; width: fit-content; }
+  .main > .drawer-open::before { content: ""; background: url(/favicon.svg) center / contain no-repeat; width: 1.2rem; height: 1.2rem; }
+}
+@media (width > 52rem) { .drawer-toggle { display: none; } }
+@media (max-width: 34rem) { h1 { font-size: 1.65rem; } }

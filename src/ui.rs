@@ -571,8 +571,7 @@ div.column { display: flex; flex-direction: column; gap: var(--gap); }
 .sidebar a.active { background: var(--soft); font-weight: 500; }
 .sidebar .count { color: var(--muted); font-size: .75rem; }
 .sidebar .spacer { margin-top: auto; padding-top: .75rem; border-top: 1px solid var(--border); }
-.sidebar .who { padding: .25rem .6rem; color: var(--muted); font-size: .8rem; overflow: hidden; text-overflow: ellipsis; }
-.sidebar a.who { display: block; color: var(--muted); white-space: nowrap; }
+.sidebar a.who { white-space: nowrap; }
 .shell { margin-left: 15rem; }
 .main { max-width: 52rem; margin: 0 auto; min-width: 0; }
 .main > h1 { margin-bottom: .25rem; }
@@ -1027,7 +1026,7 @@ pub const SHELL_SCRIPT: &str = r#"
   document.addEventListener('keydown', (event) => {
     if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
     const active = document.activeElement;
-    if (active && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName))) return;
+    if (active && (active.isContentEditable || active.matches('input:not(.drawer-toggle), textarea, select'))) return;
     const field = document.querySelector('input[data-search-field]');
     if (!field) return;
     event.preventDefault();
@@ -1148,10 +1147,10 @@ pub(crate) fn shell_with_style(title: &str, sidebar: Markup, body: Markup, scrip
                 link rel="icon" href="/favicon.svg" type="image/svg+xml";
                 meta name="viewport" content="width=device-width, initial-scale=1";
                 title { (tab_title(title)) }
-                style { (PreEscaped(STYLE)) (PreEscaped(style)) }
+                style { (PreEscaped(STYLE)) (PreEscaped(include_str!("shell.css"))) (PreEscaped(style)) }
             }
             body {
-                input."drawer-toggle" id="drawer" type="checkbox";
+                input."drawer-toggle" id="drawer" type="checkbox" aria-label="Menu";
                 label."scrim" for="drawer" {}
                 div."shell" {
                     aside."sidebar" { (sidebar) }

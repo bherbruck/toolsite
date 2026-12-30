@@ -3653,6 +3653,38 @@ async fn the_apps_list_pages_and_searches_instead_of_dumping_everything() {
 }
 
 #[tokio::test]
+async fn accounts_searches_every_page_and_keeps_the_filtered_return_link() {
+    let (_dir, config) = server();
+    admin_account(&config, "boss@example.com", "correct horse battery");
+    let boss = sign_in(&config, "boss@example.com", "correct horse battery");
+    for n in 0..52 {
+        toolsite::accounts::users::invite(&config, &format!("staff+{n:02}@example.com"), false).unwrap();
+    }
+    let (status, first, _) = send(&config, get_as("/admin/accounts", &boss)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(first.contains("Showing 1–50 of 53"));
+    assert_eq!(first.matches("class=\"account-grid account-row\"").count(), 50);
+    assert!(!first.contains("staff+51@example.com"));
+    assert!(first.contains("<small>You</small>"));
+    assert!(!first.contains(">Created<"));
+    assert!(!first.contains("action=\"/admin/active\""));
+
+    let (_, last, _) = send(&config, get_as("/admin/accounts?q=StaFF%2B&page=99", &boss)).await;
+    assert!(last.contains("Showing 51–52 of 52"));
+    assert!(!last.contains("staff+49@example.com"));
+    let detail = "/admin/accounts/staff%2B51%40example.com?page=2&q=staff%2B";
+    assert!(last.contains(&detail.replace('&', "&amp;")));
+    let (_, page, _) = send(&config, get_as(detail, &boss)).await;
+    assert!(page.contains("href=\"/admin/accounts?page=2&amp;q=staff%2B\""));
+    assert!(page.contains("data-confirm-label=\"Disable account\""));
+    assert!(page.contains(&format!("value=\"{}\"", detail.replace('&', "&amp;"))));
+
+    let (_, none, _) = send(&config, get_as("/admin/accounts?q=missing", &boss)).await;
+    assert!(none.contains("No matching accounts"));
+    assert!(none.contains("Show all accounts"));
+}
+
+#[tokio::test]
 async fn an_account_page_shows_grants_and_lets_an_admin_change_them() {
     let (_dir, config) = server();
     write_page(&config, "reports/index", "<title>Reports</title>");
@@ -3686,7 +3718,7 @@ async fn an_account_page_shows_grants_and_lets_an_admin_change_them() {
     assert_eq!(status, StatusCode::SEE_OTHER);
     let (status, page) = follow(&config, &boss, &headers).await;
     assert_eq!(status, StatusCode::OK);
-    assert!(page.contains("Has access to"), "{page}");
+    assert!(page.contains("Project and app access"), "{page}");
     assert!(page.contains(r#"href="/admin/apps/reports/access""#), "the app access does not link to its grid: {page}");
     let who = toolsite::accounts::users::log_in(&config, "reader@example.com", "correct horse battery").unwrap().0;
     assert_eq!(toolsite::accounts::users::role_for(&config, &who.id, "reports").as_deref(), Some("editor"));
@@ -3745,16 +3777,28 @@ async fn the_pickers_search_the_server_and_never_list_everyone() {
     assert_eq!(status, StatusCode::FORBIDDEN);
 
     // Capped at ten; an empty query gives the first ten, never everyone.
-    let (status, body, _) = send(&config, get_as("/admin/accounts/search?q=person", &boss)).await;
+    let (status, body, headers) = send(&config, get_as("/admin/accounts/search?q=person", &boss)).await;
     assert_eq!(status, StatusCode::OK);
+    assert!(headers.iter().any(|(k, v)| k == "cache-control" && v == "no-store"));
     let found: Vec<serde_json::Value> = serde_json::from_str(&body).unwrap();
     assert_eq!(found.len(), 10, "{body}");
+    assert_eq!(found[0]["value"], "person00@example.com");
+    assert_eq!(found[9]["value"], "person09@example.com");
     let (_, body, _) = send(&config, get_as("/admin/accounts/search?q=", &boss)).await;
     let found: Vec<serde_json::Value> = serde_json::from_str(&body).unwrap();
     assert_eq!(found.len(), 10, "{body}");
-    let (_, body, _) = send(&config, get_as("/admin/accounts/search?q=person1", &boss)).await;
+    assert_eq!(found[0]["value"], "boss@example.com");
+    // Match before limiting, including a mixed-case substring beyond the first ten.
+    let (_, body, _) = send(&config, get_as("/admin/accounts/search?q=%20ERson1%20", &boss)).await;
     let found: Vec<serde_json::Value> = serde_json::from_str(&body).unwrap();
     assert_eq!(found.len(), 5);
+    assert_eq!(found[4]["value"], "person14@example.com");
+    assert_eq!(found[4]["label"], found[4]["value"]);
+    // SQL wildcard characters are literal search text.
+    for q in ["%25", "_"] {
+        let (_, body, _) = send(&config, get_as(&format!("/admin/accounts/search?q={q}"), &boss)).await;
+        assert_eq!(body, "[]");
+    }
 
     // Apps match by slug or title.
     let (_, body, _) = send(&config, get_as("/admin/apps/search?q=quarterly", &boss)).await;
@@ -3835,6 +3879,9 @@ async fn the_account_page_is_for_the_signed_in_person_only() {
     assert_eq!(status, StatusCode::OK);
     assert!(page.contains("me@example.com"));
     assert!(page.contains("Change password"), "a password account got no form");
+    assert_eq!(page.matches(r#"id="confirm""#).count(), 1, "the dialog needs a unique id");
+    assert!(page.contains(r#"for="confirm-password""#));
+    assert!(page.contains(r#"id="confirm-password" name="confirm""#));
     assert!(page.contains("A password"), "the page does not say how they sign in");
 }
 

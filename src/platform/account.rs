@@ -119,8 +119,8 @@ pub async fn page(State(config): State<Arc<Config>>, headers: HeaderMap) -> Resp
                                 p."help" { "Enter at least 8 characters." }
                             }
                             div."field" {
-                                label for="confirm" { "Confirm new password" }
-                                input id="confirm" name="confirm" type="password"
+                                label for="confirm-password" { "Confirm new password" }
+                                input id="confirm-password" name="confirm" type="password"
                                       autocomplete="new-password" minlength="8" required;
                             }
                             div."actions end" { button type="submit" { "Change password" } }

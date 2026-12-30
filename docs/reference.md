@@ -1458,8 +1458,8 @@ breaking it.
 |---|---|
 | `/admin/apps` | The apps you manage, with their gate and whether they ship a handler. Each row opens the app's page. Projects and their permissions are run from the app browser. |
 | `/admin/apps/<app>` | Overview (title, database size, outbound hosts, visibility), then tabs: Access (who may open it, route rules, people with access), Exports, Settings, Jobs, Notes. |
-| `/admin/accounts/<email>` | One account: the apps they may open (add with a searchable picker, revoke), whether two-step sign-in is on and a reset for it, its platform role (Admin or Visitor; never your own, and leaving Admin ends its connected MCP clients while its project and app access stays), a fresh setup link shown once, disable or enable. |
-| `/admin/accounts` | Accounts with role, status and two-step sign-in; disable or re-enable; New account is its own page. |
+| `/admin/accounts/<email>` | Review access and open a project or app to edit its permissions. Change the platform role, reset two-step sign-in, create a one-time setup link, or disable and re-enable an account. You cannot disable yourself or change your own role. |
+| `/admin/accounts` | Search all accounts by email. Each page shows up to 50 people with role, status and two-step sign-in. Open a row for details, then use the Accounts breadcrumb to return to your results. Choose **New account** to add someone. |
 | `/admin/exports` | Every export token, by app and label. |
 
 Anything that removes or disables asks first. Every action comes back to the

@@ -295,7 +295,10 @@ pub(crate) fn sidebar(active: &str, viewer: Option<&User>, manages: bool) -> Mar
         div."spacer" {
             @match viewer {
                 Some(user) => {
-                    a."who"."active"[active == "account"] href="/account" title="Your account" { (user.email) }
+                    a."who"."active"[active == "account"] href="/account" title=(user.email) {
+                        (glyph("M4 21v-2q0-5 8-5t8 5v2M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8"))
+                        span { "Your account" small { (user.email) } }
+                    }
                     a href="/auth/logout" { (glyph("M10 3H4v18h6m6-14 5 5-5 5m-7-5h12")) "Sign out" }
                 }
                 None => {
@@ -321,7 +324,7 @@ pub(crate) struct Page<'a> {
 /// Wraps a section's content, so each page differs only in what it renders.
 pub(crate) fn admin_page(headers: &HeaderMap, admin: &User, page: Page<'_>) -> Response {
     let flash = take_flash(headers);
-    let markup = ui::shell(
+    let markup = ui::shell_with_style(
         page.title,
         sidebar(page.active, Some(admin), true),
         html! {
@@ -342,6 +345,7 @@ pub(crate) fn admin_page(headers: &HeaderMap, admin: &User, page: Page<'_>) -> R
             (page.body)
         },
         page.script,
+        if page.active == "accounts" { include_str!("accounts.css") } else { "" },
     );
     let mut response = ([no_store()], Html(markup.into_string())).into_response();
     if flash.is_some() {
@@ -442,18 +446,6 @@ pub struct Match {
 
 const MAX_MATCHES: usize = 10;
 
-/// At most ten matches. An empty query gives the first ten, so a picker
-/// shows something to choose from as soon as it opens, and never the whole
-/// list.
-fn matches<T>(all: Vec<T>, q: &str, to_match: impl Fn(&T) -> Match) -> Vec<Match> {
-    let q = q.trim().to_lowercase();
-    all.into_iter()
-        .map(|row| to_match(&row))
-        .filter(|m| m.value.to_lowercase().contains(&q) || m.label.to_lowercase().contains(&q))
-        .take(MAX_MATCHES)
-        .collect()
-}
-
 /// `GET /admin/accounts/search?q=`: at most ten emails, for a picker. The
 /// page never carries every account; the picker asks as it opens.
 pub async fn search_accounts(
@@ -464,17 +456,13 @@ pub async fn search_accounts(
     if let Err(response) = require_manager(&config, &headers).await {
         return response;
     }
-    let accounts = {
-        let config = config.clone();
-        tokio::task::spawn_blocking(move || users::list_accounts(&config))
-            .await
-            .unwrap_or_else(|_| Ok(Vec::new()))
-            .unwrap_or_default()
-    };
-    let found = matches(accounts, query.q.as_deref().unwrap_or(""), |account| Match {
-        value: account.email.clone(),
-        label: account.email.clone(),
+    let lookup = tokio::task::spawn_blocking(move || {
+        users::search_emails(&config, query.q.as_deref().unwrap_or(""), MAX_MATCHES)
     });
+    let Ok(Ok(emails)) = lookup.await else {
+        return (StatusCode::INTERNAL_SERVER_ERROR, [no_store()]).into_response();
+    };
+    let found: Vec<_> = emails.into_iter().map(|email| Match { value: email.clone(), label: email }).collect();
     ([no_store()], Json(found)).into_response()
 }
 
@@ -1524,16 +1512,16 @@ pub async fn accounts_page(
         Ok(admin) => admin,
         Err(response) => return response,
     };
-    let accounts = {
-        let config = config.clone();
-        tokio::task::spawn_blocking(move || users::list_accounts(&config))
-            .await
-            .unwrap_or_else(|_| Ok(Vec::new()))
-            .unwrap_or_default()
+    let q = query.q.unwrap_or_default().trim().to_lowercase();
+    let requested = query.page.unwrap_or(1);
+    let result = tokio::task::spawn_blocking(move || {
+        users::account_page(&config, &q, requested, PAGE_SIZE).map(|page| (page, q))
+    }).await;
+    let Ok(Ok((page, q))) = result else {
+        return (StatusCode::INTERNAL_SERVER_ERROR, [no_store()], "Could not load accounts. Please try again.").into_response();
     };
-    let count = accounts.len();
-    let listing = paginate(accounts, &query, |account| account.email.clone());
-    let token = form_token(&config, &admin);
+    let listing = Listing { rows: page.rows, total: page.total, page: page.page, pages: page.pages, q };
+    let context = account_context(&listing.q, listing.page);
     admin_page(
         &headers,
         &admin,
@@ -1541,56 +1529,69 @@ pub async fn accounts_page(
             active: "accounts",
             title: "Accounts",
             crumbs: vec![],
-            subtitle: Some(html! { (count) " accounts" }),
-            actions: Some(html! { a."btn" href="/admin/accounts/new" { "New account" } }),
-            script: (count > 0).then_some(ui::FILTER_SCRIPT),
+            subtitle: Some(html! { span."account-count" { (page.count) } }),
+            actions: Some(html! {
+                a."btn new-account" href="/admin/accounts/new" { span aria-hidden="true" { "+" } "New account" }
+            }),
+            script: None,
             body: html! {
-                @if count == 0 {
-                    (ui::panel("No accounts", Some("There are no accounts. Click New account, or run toolsite user add on the server."), html! {}))
+                form."search account-search" method="get" action="/admin/accounts" role="search" {
+                    (ui::search_field("q", &listing.q, "Search by email", Some("q")))
+                    button."quiet" type="submit" { "Search" }
+                }
+                @if listing.total == 0 {
+                    section."panel empty" {
+                        h3 { "No matching accounts" }
+                        a href="/admin/accounts" { "Show all accounts" }
+                    }
                 } @else {
-                    (search_box(&listing, "/admin/accounts", "Search accounts"))
-                    section."panel" {
-                        table {
-                            thead { tr { th { "Email" } th { "Role" } th { "Status" } th { "Two-step" } th { "Created" } th {} } }
-                            tbody id="list" {
-                                @for account in &listing.rows {
-                                    tr data-slug=(account.email.to_lowercase()) {
-                                        td { a."row-link" href={ "/admin/accounts/" (urlencoding::encode(&account.email)) } { (account.email) } }
-                                        td { @if account.is_admin { span."badge solid" { "admin" } } @else { span."muted small" { "visitor" } } }
-                                        td { @if account.is_active { span."badge ok" { "active" } } @else { span."badge warn" { "disabled" } } }
-                                        td { @if account.mfa { span."badge ok" { "on" } } @else { span."muted small" { "off" } } }
-                                        td."muted small" { (account.created) }
-                                        td."actions-cell" {
-                                            @if account.is_active {
-                                                form method="post" action="/admin/active"
-                                                     data-confirm={ "Disable " (account.email) "?" }
-                                                     data-confirm-detail="The sessions of this account end now. A connected MCP client stops on the next call. You can enable the account again."
-                                                     data-confirm-label="Disable account" data-confirm-danger="1" {
-                                                    (hidden("token", &token)) (hidden("email", &account.email)) (hidden("active", "0")) (hidden("back", "/admin/accounts"))
-                                                    button."danger quiet sm" type="submit" { "Disable account" }
-                                                }
-                                            } @else {
-                                                form method="post" action="/admin/active" {
-                                                    (hidden("token", &token)) (hidden("email", &account.email)) (hidden("active", "1")) (hidden("back", "/admin/accounts"))
-                                                    button."quiet sm" type="submit" { "Enable account" }
-                                                }
+                    section."panel directory" aria-label="Accounts" {
+                        div."account-grid account-head" aria-hidden="true" {
+                            span { "Email" } span { "Role" } span { "Status" } span { "Two-step" }
+                        }
+                        ul {
+                            @for account in &listing.rows {
+                                li {
+                                    a."account-grid account-row" href={ "/admin/accounts/" (urlencoding::encode(&account.email)) (context) } {
+                                        span."identity" {
+                                            span."initial" aria-hidden="true" { (account.email.chars().next().unwrap_or('?').to_ascii_uppercase()) }
+                                            span."address" {
+                                                (account.email)
+                                                @if account.email == admin.email { small { "You" } }
                                             }
+                                        }
+                                        span."role" { @if account.is_admin { "Admin" } @else { "Visitor" } }
+                                        @if account.is_active { span."status" { "Active" } }
+                                        @else { span."status disabled" { "Disabled" } }
+                                        span."factor" {
+                                            span."field-name" { "Two-step " }
+                                            @if account.mfa { "On" } @else { "Off" }
+                                        }
+                                        svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.5" fill="none" aria-hidden="true" {
+                                            path d="m6 3 5 5-5 5" {}
                                         }
                                     }
                                 }
                             }
                         }
                     }
-                    p."no-match" id="no-match" { "No account on this page matches. Press Enter to search all accounts." }
-                    (pager(&listing, "/admin/accounts"))
+                    @if listing.pages > 1 || !listing.q.is_empty() {
+                        (pager(&listing, "/admin/accounts"))
+                    }
                 }
             },
         },
     )
 }
 
-/// One account: who they are, what they may open, and the two things an
-/// admin does for them — a fresh setup link, and switching them off.
+/// Preserve the directory search when opening an account and returning to the list.
+fn account_context(q: &str, page: usize) -> String {
+    let mut query = Vec::new();
+    if page > 1 { query.push(format!("page={page}")); }
+    if !q.is_empty() { query.push(format!("q={}", urlencoding::encode(q))); }
+    if query.is_empty() { String::new() } else { format!("?{}", query.join("&")) }
+}
+
 /// One place an account holds a level, for its read-only summary.
 struct AccessLine {
     label: String,
@@ -1656,14 +1657,16 @@ pub async fn account_page(
     State(config): State<Arc<Config>>,
     headers: HeaderMap,
     Path(email): Path<String>,
+    Query(query): Query<ListQuery>,
 ) -> Response {
-    render_account_page(config, headers, email, None).await
+    render_account_page(config, headers, email, query, None).await
 }
 
 async fn render_account_page(
     config: Arc<Config>,
     headers: HeaderMap,
     email: String,
+    query: ListQuery,
     fresh_link: Option<String>,
 ) -> Response {
     let admin = match require_admin(&config, &headers).await {
@@ -1671,34 +1674,17 @@ async fn render_account_page(
         Err(response) => return response,
     };
     let wanted = email.trim().to_lowercase();
-    let (account, grants, scopes) = {
-        let (config, wanted) = (config.clone(), wanted.clone());
-        tokio::task::spawn_blocking(move || {
-            let account = users::list_accounts(&config)
-                .unwrap_or_default()
-                .into_iter()
-                .find(|account| account.email == wanted);
-            let grants: Vec<(String, String)> = users::list_grants(&config)
-                .unwrap_or_default()
-                .into_iter()
-                .filter(|(_, who, _)| who == &wanted)
-                .map(|(app, _, role)| (app, role))
-                .collect();
-            let scopes: Vec<users::ScopeGrant> = users::list_scopes(&config)
-                .unwrap_or_default()
-                .into_iter()
-                .filter(|row| row.email == wanted)
-                .collect();
-            (account, grants, scopes)
-        })
-        .await
-        .unwrap_or((None, Vec::new(), Vec::new()))
-    };
-    let Some(account) = account else {
-        return (StatusCode::NOT_FOUND, "no such account").into_response();
+    let config2 = config.clone();
+    let result = tokio::task::spawn_blocking(move || users::account_detail(&config2, &wanted)).await;
+    let users::AccountDetail { account, grants, scopes } = match result {
+        Ok(Ok(Some(detail))) => detail,
+        Ok(Ok(None)) => return (StatusCode::NOT_FOUND, "no such account").into_response(),
+        _ => return (StatusCode::INTERNAL_SERVER_ERROR, [no_store()], "Could not load this account. Please try again.").into_response(),
     };
     let token = form_token(&config, &admin);
-    let back = format!("/admin/accounts/{}", urlencoding::encode(&account.email));
+    let context = account_context(query.q.as_deref().unwrap_or(""), query.page.unwrap_or(1));
+    let directory = format!("/admin/accounts{context}");
+    let back = format!("/admin/accounts/{}{context}", urlencoding::encode(&account.email));
     let is_self = account.email == admin.email;
     let access = access_summary(&config, &scopes, &grants).await;
     let title = account.email.clone();
@@ -1708,8 +1694,8 @@ async fn render_account_page(
         Page {
             active: "accounts",
             title: &title,
-            crumbs: vec![("Accounts", "/admin/accounts")],
-            subtitle: Some(html! { "Created " (account.created) }),
+            crumbs: vec![("Accounts", &directory)],
+            subtitle: None,
             actions: Some(html! {
                 @if account.is_admin { span."badge solid" { "admin" } } @else { span."badge" { "visitor" } }
                 @if account.is_active { span."badge ok" { "active" } } @else { span."badge warn" { "disabled" } }
@@ -1722,7 +1708,7 @@ async fn render_account_page(
                         (ui::secret("setup-link", link))
                     }))
                 }
-                (ui::panel("Has access to", Some("Every place this account holds a level of its own. Change it on that project or app's permissions."), html! {
+                (ui::panel("Project and app access", (!access.is_empty()).then_some("Open a project or app to change its permissions."), html! {
                     @if account.is_admin {
                         p { "This account is a site admin and holds Manage everywhere." }
                     }
@@ -1746,7 +1732,7 @@ async fn render_account_page(
                         }
                     }
                 }))
-                (ui::panel("Platform role", Some("An admin holds Manage everywhere and can change accounts and access. A visitor holds only what it is given on projects and apps."), html! {
+                (ui::panel("Platform role", Some("Admins manage every project, app and account. Visitors have only the access you grant them."), html! {
                     @if is_self {
                         p."muted" { "You cannot change your own platform role." }
                     } @else {
@@ -1787,7 +1773,7 @@ async fn render_account_page(
                 (ui::panel("Account", None, html! {
                     div."actions" {
                         @if config.passwords {
-                            form method="post" action="/admin/reinvite" {
+                            form method="post" action={ "/admin/reinvite" (context) } {
                                 (hidden("token", &token)) (hidden("email", &account.email)) (hidden("back", &back))
                                 button."quiet" type="submit" { "Create setup link" }
                             }
@@ -1862,6 +1848,7 @@ pub struct Reinvite {
 pub async fn reinvite(
     State(config): State<Arc<Config>>,
     headers: HeaderMap,
+    Query(query): Query<ListQuery>,
     Form(form): Form<Reinvite>,
 ) -> Response {
     let admin = match checked(&config, &headers, &form.token).await {
@@ -1875,7 +1862,7 @@ pub async fn reinvite(
         Ok(Ok(invite)) => {
             tracing::info!(admin = %admin.email, email = %form.email, "setup link reissued");
             let url = users::invite_url(&config, &invite);
-            render_account_page(config, headers, form.email, Some(url)).await
+            render_account_page(config, headers, form.email, query, Some(url)).await
         }
         Ok(Err(message)) => redirect_flash(&back, false, message),
         Err(_) => redirect_flash(&back, false, "The setup link was not created."),
@@ -1930,8 +1917,21 @@ pub async fn new_account_page(State(config): State<Arc<Config>>, headers: Header
             crumbs: vec![("Accounts", "/admin/accounts")],
             subtitle: None,
             actions: None,
-            script: None,
-            body: ui::panel("New account", Some("By default the account owner gets a setup link and chooses the password. Set a password here only for a shared login."), html! {
+            script: Some(r#"<script>
+                (() => {
+                    const password = document.getElementById('password');
+                    const form = password.form;
+                    const update = () => {
+                        const manual = form.elements.mode.value === 'password';
+                        password.disabled = !manual;
+                        password.required = manual;
+                        password.closest('.field').hidden = !manual;
+                    };
+                    form.addEventListener('change', update);
+                    update();
+                })();
+            </script>"#),
+            body: ui::panel("Sign-in details", Some("Create a setup link so the account owner can choose a password."), html! {
                 form method="post" action="/admin/users" {
                     (hidden("token", &token)) (hidden("back", "/admin/accounts"))
                     div."field" {
@@ -1941,8 +1941,8 @@ pub async fn new_account_page(State(config): State<Arc<Config>>, headers: Header
                     div."choices" {
                         label."choice" {
                             input type="radio" name="mode" value="invite" checked;
-                            strong { "Send a setup link" }
-                            span { "You get a link to send. The owner opens it and chooses a password. The link works one time and for 48 hours." }
+                            strong { "Create a setup link" }
+                            span { "Send the link privately. It works once and expires after 48 hours." }
                         }
                         label."choice" {
                             input type="radio" name="mode" value="generate";
