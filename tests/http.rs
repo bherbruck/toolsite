@@ -1113,7 +1113,7 @@ async fn an_admin_can_create_an_account_and_it_can_sign_in() {
     admin_account(&config, "boss@example.com", "correct horse battery");
     let boss = sign_in(&config, "boss@example.com", "correct horse battery");
 
-    let (_, page, _) = send(&config, get_as("/admin", &boss)).await;
+    let (_, page, _) = send(&config, get_as("/admin/accounts/new", &boss)).await;
     let token = form_token_from(&page);
 
     let (status, ..) = send(
@@ -1139,7 +1139,7 @@ async fn an_admin_can_gate_an_app_and_grant_access_to_it() {
     account(&config, "reader@example.com", "correct horse battery");
     let boss = sign_in(&config, "boss@example.com", "correct horse battery");
 
-    let (_, page, _) = send(&config, get_as("/admin", &boss)).await;
+    let (_, page, _) = send(&config, get_as("/admin/apps/reports/access", &boss)).await;
     let token = form_token_from(&page);
 
     send(
@@ -1200,7 +1200,7 @@ async fn an_ordinary_account_cannot_drive_admin_actions_directly() {
     let boss = sign_in(&config, "boss@example.com", "correct horse battery");
     let ordinary = sign_in(&config, "ordinary@example.com", "correct horse battery");
 
-    let (_, page, _) = send(&config, get_as("/admin", &boss)).await;
+    let (_, page, _) = send(&config, get_as("/admin/accounts/new", &boss)).await;
     let token = form_token_from(&page);
 
     // Even holding a real admin's form token, the session decides.
@@ -1275,7 +1275,7 @@ async fn an_admin_cannot_disable_itself_and_lock_everyone_out() {
     let (_dir, config) = server();
     admin_account(&config, "boss@example.com", "correct horse battery");
     let boss = sign_in(&config, "boss@example.com", "correct horse battery");
-    let (_, page, _) = send(&config, get_as("/admin", &boss)).await;
+    let (_, page, _) = send(&config, get_as("/admin/accounts/boss%40example.com", &boss)).await;
     let token = form_token_from(&page);
 
     let (status, _, headers) = send(
@@ -7639,9 +7639,10 @@ async fn toolsites_own_pages_refuse_framing_and_keep_apart_from_app_windows() {
 #[tokio::test]
 async fn toolsites_own_scripts_reach_their_json_only_with_the_form_token() {
     let (_dir, config) = server();
+    write_page(&config, "reports/index", "<h1>reports</h1>");
     admin_account(&config, "boss@example.com", "correct horse battery");
     let boss = sign_in(&config, "boss@example.com", "correct horse battery");
-    let (_, page, _) = send(&config, get_as("/admin", &boss)).await;
+    let (_, page, _) = send(&config, get_as("/admin/apps/reports/access", &boss)).await;
     let token = form_token_from(&page);
 
     for path in [
