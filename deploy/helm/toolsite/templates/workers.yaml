@@ -1,0 +1,91 @@
+{{- if .Values.workers.enabled }}
+{{- if not (hasKey .Values.workers.pools "default") }}
+  {{- fail "workers.pools.default is needed by apps without a pool" }}
+{{- end }}
+# Only control pods from this installation can initiate requests to workers.
+# Kubelet probes from the pod's node remain reachable.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-workers
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: toolsite-worker
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: toolsite
+              app.kubernetes.io/instance: {{ .Release.Name }}
+              app.kubernetes.io/component: control
+      ports:
+        - {protocol: TCP, port: 8081}
+{{- range $pool, $settings := .Values.workers.pools }}
+{{- $name := printf "%s-worker-%s" $.Release.Name $pool }}
+{{- if gt (len $name) 63 }}
+  {{- $name = printf "%s-%s" (trunc 50 $name | trimSuffix "-") (sha256sum $name | trunc 12) }}
+{{- end }}
+{{- $min := int (default 1 $settings.minReplicas) }}
+{{- $max := int (default 5 $settings.maxReplicas) }}
+{{- if gt $min $max }}
+  {{- fail (printf "workers.pools.%s.minReplicas exceeds maxReplicas" $pool) }}
+{{- end }}
+{{- $resources := mergeOverwrite (deepCopy $.Values.workers.resources) ($settings.resources | default dict) }}
+{{- if and (lt $min $max) (not (regexMatch "[1-9]" (toString (dig "requests" "cpu" "" $resources)))) }}
+  {{- fail (printf "pool %s needs a positive CPU request for autoscaling" $pool) }}
+{{- end }}
+{{- $labels := dict "app.kubernetes.io/instance" $.Release.Name "app.kubernetes.io/name" "toolsite-worker" "toolsite.ai/pool" $pool }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- toYaml $labels | nindent 4 }}
+spec:
+  {{- if eq $min $max }}
+  replicas: {{ $min }}
+  {{- end }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      {{- toYaml $labels | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- toYaml $labels | nindent 8 }}
+    spec:
+      {{- include "toolsite.pod" (dict "root" $ "name" $name "pool" $pool "resources" $resources) | nindent 6 }}
+{{- if lt $min $max }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $name }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $name }}
+  minReplicas: {{ $min }}
+  maxReplicas: {{ $max }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ default 70 $settings.targetCPUUtilizationPercentage }}
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+{{- end }}
+{{- end }}
+{{- end }}

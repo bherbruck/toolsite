@@ -46,49 +46,8 @@ spec:
       labels:
         app.kubernetes.io/instance: {{ .Release.Name }}
         app.kubernetes.io/name: toolsite
+        {{- if .Values.workers.enabled }}
+        app.kubernetes.io/component: control
+        {{- end }}
     spec:
-      automountServiceAccountToken: false
-      securityContext:
-        runAsNonRoot: true
-        runAsUser: 10001
-        runAsGroup: 10001
-        fsGroup: 10001
-        seccompProfile:
-          type: RuntimeDefault
-      containers:
-        - name: toolsite
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default (printf "v%s" .Chart.AppVersion) }}"
-          securityContext:
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop: [ALL]
-          ports:
-            - name: http
-              containerPort: 8080
-          env:
-            - name: TOOLSITE_BASE_URL
-              value: {{ required "Set baseUrl to the public HTTPS origin" .Values.baseUrl | quote }}
-            - name: TOOLSITE_DEFAULT_ACCESS
-              value: restricted
-            - name: TOOLSITE_REQUIRE_MFA
-              value: admins
-            {{- with .Values.existingSecret }}
-            - name: TOOLSITE_SECRET_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: {{ . | quote }}
-                  key: TOOLSITE_SECRET_KEY
-            {{- end }}
-          volumeMounts:
-            - name: data
-              mountPath: /data
-          readinessProbe:
-            httpGet: {path: /healthz, port: http}
-          startupProbe:
-            httpGet: {path: /healthz, port: http}
-            periodSeconds: 5
-            failureThreshold: 30
-      volumes:
-        - name: data
-          persistentVolumeClaim:
-            claimName: {{ .Values.storage.existingClaim | default $name | quote }}
+      {{- include "toolsite.pod" (dict "root" . "name" $name "pool" "") | nindent 6 }}

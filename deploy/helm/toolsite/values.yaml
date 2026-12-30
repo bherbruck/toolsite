@@ -9,3 +9,20 @@ storage:
   existingClaim: ""
 # Optional Secret providing the TOOLSITE_SECRET_KEY key. Keep it across upgrades.
 existingSecret: ""
+
+# Set existingSecret and a worker-capable image.tag before enabling pools.
+# See deploy/helm/README.md for the shared Postgres and bucket settings.
+workers:
+  enabled: false
+  # Every enabled pool needs a CPU request for its autoscaler. Pools can
+  # override resources independently. Size memory to fit the largest app.
+  resources:
+    requests:
+      cpu: 500m
+      memory: 512Mi
+  pools:
+    # Apps without an explicit [runtime] pool use this pool.
+    default:
+      minReplicas: 1
+      maxReplicas: 5
+      targetCPUUtilizationPercentage: 70
