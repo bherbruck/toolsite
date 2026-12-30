@@ -1,0 +1,51 @@
+name: Test the optional Linux builder
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'codex/full-scaleout']
+    paths:
+      - .github/workflows/builder.yml
+      - Dockerfile
+      - deploy/builder/**
+      - crates/build/**
+      - src/platform/builder/**
+      - examples/kitchen-sink/**
+      - wit/**
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  builder:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - name: Build the service and its matching runtime
+        run: |
+          docker buildx build --load --target builder \
+            --cache-from type=gha,scope=railway \
+            --cache-from type=gha,scope=builder \
+            --cache-to type=gha,scope=builder,mode=max,ignore-error=true \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --tag toolsite:builder .
+          docker buildx build --load --target server --tag toolsite:server .
+      - name: Build and rebuild a React and Rust project over MCP
+        env:
+          TEST_PREBUILT_IMAGES: "1"
+        run: deploy/builder/smoke.sh
+      - name: Publish the tested builder
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:builder-$GITHUB_SHA"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag toolsite:builder "$image"
+          docker push "$image"

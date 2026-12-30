@@ -10,6 +10,7 @@ on:
       - Dockerfile
       - Cargo.toml
       - Cargo.lock
+      - crates/build/**
       - src/**
       - migrations/**
       - wit/**

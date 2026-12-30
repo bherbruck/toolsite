@@ -21,7 +21,16 @@ services:
     ports: !override
       - "127.0.0.1::8080"
 YAML
-"${compose[@]}" up --build --wait --wait-timeout 90
+if [[ ${TEST_PREBUILT_IMAGES:-0} == 1 ]]; then
+    cat >>"$tmp/smoke.yml" <<'YAML'
+    image: toolsite:server
+  builder:
+    image: toolsite:builder
+YAML
+    "${compose[@]}" up --no-build --pull never --wait --wait-timeout 90
+else
+    "${compose[@]}" up --build --wait --wait-timeout 90
+fi
 export TEST_ORIGIN="http://$("${compose[@]}" port toolsite 8080)"
 mkdir "$tmp/project"
 git archive HEAD:examples/kitchen-sink | tar -x -C "$tmp/project"
