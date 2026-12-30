@@ -13,7 +13,7 @@ const HANDLER: &[u8] = include_bytes!("fixtures/handler.wasm");
 
 fn site() -> (TempDir, Arc<Config>) {
     let dir = tempfile::tempdir().unwrap();
-    let config = Arc::new(Config::local(dir.path().to_path_buf(), "test-token"));
+    let config = Arc::new(Config { default_gate: "public".into(), ..Config::local(dir.path().to_path_buf(), "test-token") });
     (dir, config)
 }
 

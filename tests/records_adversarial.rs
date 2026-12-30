@@ -32,7 +32,8 @@ struct Site {
 impl Site {
     async fn on(postgres: bool) -> Site {
         let dir = tempfile::tempdir().unwrap();
-        let local = Config::local(dir.path().to_path_buf(), TOKEN);
+        // Exercise public app responses independently of the site sign-in gate.
+        let local = Config { default_gate: "public".into(), ..Config::local(dir.path().to_path_buf(), TOKEN) };
         if !postgres {
             return Site { _dir: dir, config: Arc::new(local), database: None };
         }

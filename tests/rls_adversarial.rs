@@ -27,7 +27,7 @@ const BASE: &str = "https://site.test";
 
 fn server() -> (TempDir, Arc<Config>) {
     let dir = tempfile::tempdir().unwrap();
-    let config = Arc::new(Config::local(dir.path().to_path_buf(), TOKEN));
+    let config = Arc::new(Config { default_gate: "public".into(), ..Config::local(dir.path().to_path_buf(), TOKEN) });
     (dir, config)
 }
 
@@ -36,6 +36,7 @@ fn public_server() -> (TempDir, Arc<Config>) {
     let config = Arc::new(Config {
         base_url: Some(BASE.to_string()),
         valid_tokens: Vec::new(),
+        default_gate: "public".into(),
         ..Config::local(dir.path().to_path_buf(), "unused")
     });
     (dir, config)

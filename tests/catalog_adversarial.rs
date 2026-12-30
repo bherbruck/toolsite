@@ -183,7 +183,7 @@ async fn world_shaped(postgres: bool, shape: fn(Config) -> Config) -> World {
         true => Some(common::Database::new().await),
         false => None,
     };
-    let base = shape(Config { base_url: Some("https://site.test".to_string()), ..Config::local(dir.path().to_path_buf(), TOKEN) });
+    let base = shape(Config { base_url: Some("https://site.test".to_string()), default_gate: "public".into(), ..Config::local(dir.path().to_path_buf(), TOKEN) });
     let config = Arc::new(match &database {
         Some(database) => Config { stores: database.stores(), blobs: database.blobs(), ..base },
         None => base,
@@ -412,6 +412,7 @@ fn second_runner(w: &World) -> Arc<Config> {
     let base = Config {
         base_url: w.config.base_url.clone(),
         apps: w.config.apps.clone(),
+        default_gate: "public".into(),
         ..Config::local(w.config.data_dir.clone(), TOKEN)
     };
     Arc::new(match &w.database {

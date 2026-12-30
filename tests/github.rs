@@ -104,7 +104,7 @@ fn tgz(files: &[(&str, &[u8])]) -> Vec<u8> {
 
 fn plain_server() -> (TempDir, Arc<Config>) {
     let dir = tempfile::tempdir().unwrap();
-    let config = Arc::new(Config::local(dir.path().to_path_buf(), TOKEN));
+    let config = Arc::new(Config { default_gate: "public".into(), ..Config::local(dir.path().to_path_buf(), TOKEN) });
     (dir, config)
 }
 
@@ -115,6 +115,7 @@ fn github_server(api: &str) -> (TempDir, Arc<Config>) {
     let config = Arc::new(Config {
         base_url: Some(SITE.to_string()),
         github: Some(app),
+        default_gate: "public".into(),
         ..Config::local(dir.path().to_path_buf(), TOKEN)
     });
     (dir, config)
@@ -135,6 +136,7 @@ async fn github_server_on(api: &str, postgres: bool) -> (TempDir, Arc<Config>, O
         base_url: Some(SITE.to_string()),
         github: Some(app),
         stores: database.stores(), blobs: database.blobs(),
+        default_gate: "public".into(),
         ..Config::local(dir.path().to_path_buf(), TOKEN)
     });
     (dir, config, Some(database))
@@ -1238,6 +1240,7 @@ async fn the_unconfigured_github_page_walks_through_the_setup_with_every_value_c
     let (_dir, plain) = plain_server();
     let config = Arc::new(Config {
         base_url: Some(SITE.to_string()),
+        default_gate: "public".into(),
         ..Config::local(plain.data_dir.clone(), TOKEN)
     });
     let session = admin(&config);
@@ -1458,6 +1461,7 @@ fn mirroring_server(api: &str, account: Option<&str>) -> (TempDir, Arc<Config>) 
     let config = Arc::new(Config {
         base_url: Some(SITE.to_string()),
         github: Some(app),
+        default_gate: "public".into(),
         ..Config::local(dir.path().to_path_buf(), TOKEN)
     });
     (dir, config)

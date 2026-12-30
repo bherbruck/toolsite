@@ -100,28 +100,47 @@ pub(crate) async fn shield(State(config): State<Arc<Config>>, request: Request<B
         if navigation == Some(false) && !carries_form_token(&config, request.headers()).await {
             let header_names: Vec<&str> = request.headers().keys().map(|k| k.as_str()).collect();
             tracing::warn!(
-                path = %path,
+                path = crate::platform::app_hosts::route_for_log(&request),
                 fetch_mode = header_str(request.headers(), "sec-fetch-mode").unwrap_or("-"),
                 fetch_dest = header_str(request.headers(), "sec-fetch-dest").unwrap_or("-"),
                 fetch_site = header_str(request.headers(), "sec-fetch-site").unwrap_or("-"),
                 headers = ?header_names,
                 "403: a toolsite page was asked for by a script or a frame, not opened in a tab"
             );
-            return (
+            let refusal = (
                 StatusCode::FORBIDDEN,
                 "Open this page in a browser tab. It cannot be loaded by a script or in a frame.",
             )
                 .into_response();
+            return protect_response(&path, refusal);
         }
     }
 
-    let mut response = next.run(request).await;
-    if is_toolsite_page(&path) {
-        let headers = response.headers_mut();
+    protect_response(&path, next.run(request).await)
+}
+
+/// Apply the same policy to success, redirects and errors. Sign-in and
+/// one-time links need privacy even when a browser may fetch them directly.
+fn protect_response(path: &str, mut response: Response) -> Response {
+    let headers = response.headers_mut();
+    if is_sensitive(path)
+        || path.starts_with("/auth/")
+        || matches!(path, "/github/setup" | "/register" | "/token")
+        || path.starts_with("/preview/")
+        || path.starts_with("/upload/")
+        || path.starts_with("/source/")
+        || path.starts_with("/blob/")
+        || path.starts_with("/export/")
+    {
+        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        headers.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+    }
+    if is_toolsite_page(path) {
+        headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
         headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
         headers.insert(
             header::CONTENT_SECURITY_POLICY,
-            HeaderValue::from_static("frame-ancestors 'none'"),
+            HeaderValue::from_static("frame-ancestors 'none'; base-uri 'none'; object-src 'none'"),
         );
         headers.insert(
             header::HeaderName::from_static("cross-origin-opener-policy"),

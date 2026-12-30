@@ -190,19 +190,19 @@ pub async fn change_password(
         return Redirect::to("/auth/login?next=/account").into_response();
     };
 
-    let (worker, id, email) = (config.clone(), user.id.clone(), user.email.clone());
+    let (worker, id) = (config.clone(), user.id.clone());
     let outcome = tokio::task::spawn_blocking(move || {
         users::change_password(&worker, &id, &form.current, &form.new, &session)
     })
     .await;
     match outcome {
         Ok(Ok(())) => {
-            tracing::info!(%email, "password changed");
-            revoke_clients(&config, &user.id, &email, "password changed").await;
+            tracing::info!(user_id = %user.id, "password changed");
+            revoke_clients(&config, &user.id, "password changed").await;
             redirect_flash("/account", true, "The password is changed. Your other sessions and connected MCP clients are signed out.")
         }
         Ok(Err(message)) => {
-            tracing::warn!(%email, %message, "password change refused");
+            tracing::warn!(user_id = %user.id, "password change refused");
             redirect_flash("/account", false, message)
         }
         Err(_) => redirect_flash("/account", false, "The password was not changed."),
@@ -328,7 +328,7 @@ fn two_step_panel(
                     }
                     @if !has_password && !config.mfa.for_providers {
                         p."muted" style="font-size: .85rem" {
-                            "You sign in through a provider, which asks for its own second step. Two-step sign-in here applies only when you sign in with a password."
+                            "Your provider controls whether a second step is required. Toolsite only asks for a code when you sign in with a password."
                         }
                     }
                     form method="post" action="/account/mfa/start" {
@@ -347,7 +347,7 @@ async fn checked_user(config: &Arc<Config>, headers: &HeaderMap, token: &str) ->
     let user = require_user(config, headers).await?;
     let expected = form_token(config, &user);
     if expected.len() != token.len() || expected != token {
-        tracing::warn!(email = %user.email, "two-step form refused: the form token does not match");
+        tracing::warn!(user_id = %user.id, "two-step form refused: the form token does not match");
         return Err((StatusCode::FORBIDDEN, "The form is out of date. Reload the page and try again.").into_response());
     }
     Ok(user)
@@ -366,12 +366,11 @@ async fn account_shell(config: &Arc<Config>, user: &User, title: &str, body: Mar
 /// which close whatever the old password or the lost phone opened, a setup
 /// link, which is a reset, and an account turned off, so turning it back on
 /// does not revive them. `why` says which, for the log.
-pub(crate) async fn revoke_clients(config: &Arc<Config>, user_id: &str, email: &str, why: &str) {
+pub(crate) async fn revoke_clients(config: &Arc<Config>, user_id: &str, why: &str) {
     let (worker, id) = (config.clone(), user_id.to_string());
     match tokio::task::spawn_blocking(move || crate::platform::oauth_store::revoke_for_user(&worker, &id)).await {
-        Ok(Ok(count)) => tracing::info!(%email, revoked = count, "{why}: OAuth tokens of this account revoked"),
-        Ok(Err(error)) => tracing::warn!(%email, %error, "{why}: OAuth tokens were not revoked"),
-        Err(_) => tracing::warn!(%email, "{why}: OAuth tokens were not revoked"),
+        Ok(Ok(count)) => tracing::info!(%user_id, revoked = count, "{why}: OAuth tokens of this account revoked"),
+        Ok(Err(_)) | Err(_) => tracing::warn!(%user_id, "{why}: OAuth tokens were not revoked"),
     }
 }
 
@@ -392,7 +391,7 @@ pub async fn setup_submit(State(config): State<Arc<Config>>, Form(form): Form<Ne
         // chosen the password, asking them to type it again is theatre. A
         // code, though, is still owed if the account has two-step sign-in.
         Ok(Ok(user)) => {
-            revoke_clients(&config, &user.id, &user.email, "password set by link").await;
+            revoke_clients(&config, &user.id, "password set by link").await;
             let next = if user.is_admin { "/admin" } else { "/" };
             mfa::sign_in(&config, user, mfa::Primary::Password, next).await
         }
@@ -463,7 +462,7 @@ pub async fn mfa_confirm(State(config): State<Arc<Config>>, headers: HeaderMap, 
             && users::has_password(&worker, &who.id)
             && !users::password_matches(&worker, &who.id, form.password.as_deref().unwrap_or_default())
         {
-            tracing::warn!(email = %who.email, "two-step setup refused: the password is not correct");
+            tracing::warn!(user_id = %who.id, "two-step setup refused: the password is not correct");
             return Err("The password is not correct.".to_string());
         }
         mfa::confirm_setup(&worker, &who, &form.code, &session)
@@ -471,7 +470,7 @@ pub async fn mfa_confirm(State(config): State<Arc<Config>>, headers: HeaderMap, 
     .await;
     match outcome {
         Ok(Ok(codes)) => {
-            revoke_clients(&config, &user.id, &user.email, "two-step sign-in on").await;
+            revoke_clients(&config, &user.id, "two-step sign-in on").await;
             account_shell(&config, &user, "Two-step sign-in is on", html! {
                 div."title-row" { div { h1 { "Two-step sign-in is on" } p."muted" { (user.email) } } }
                 div."flash ok" role="status" {
@@ -600,7 +599,7 @@ pub async fn forced_setup_submit(
     .await;
     match outcome {
         Ok((Ok(done), _)) => {
-            revoke_clients(&config, &done.user.id, &done.user.email, "two-step sign-in on").await;
+            revoke_clients(&config, &done.user.id, "two-step sign-in on").await;
             let markup = ui::form_page_with_script(
                 "Two-step sign-in is on",
                 html! {

@@ -66,7 +66,7 @@ impl Site {
     /// Another runner on the same site: its own `Config`, the same data
     /// directory, and on Postgres the same database through its own stores.
     fn second_runner(&self) -> Arc<Config> {
-        let local = Config::local(self.config.data_dir.clone(), TOKEN);
+        let local = Config { default_gate: "public".into(), ..Config::local(self.config.data_dir.clone(), TOKEN) };
         Arc::new(match &self.database {
             Some((postgres, _)) => Config {
                 stores: Stores::new(Backend::Postgres(postgres.clone()), None, Some(KEY)).unwrap(),
@@ -158,7 +158,7 @@ async fn site_with(postgres: bool, shape: fn(Config) -> Config) -> Site {
     let panics_before = PANICS.load(Ordering::SeqCst);
     let dir = tempfile::tempdir().unwrap();
     if !postgres {
-        let config = Arc::new(shape(Config::local(dir.path().to_path_buf(), TOKEN)));
+        let config = Arc::new(shape(Config { default_gate: "public".into(), ..Config::local(dir.path().to_path_buf(), TOKEN) }));
         return Site { _dir: dir, config, database: None, bucket: None, panics_before };
     }
     let server = std::env::var("TOOLSITE_TEST_DATABASE_URL").expect(NEEDS);
@@ -172,7 +172,7 @@ async fn site_with(postgres: bool, shape: fn(Config) -> Config) -> Site {
     pg::migrate(&postgres.pool, pg::LADDERS).await.unwrap();
     let stores = Stores::new(Backend::Postgres(postgres.clone()), None, Some(KEY)).unwrap();
     let bucket = common::bucket().await;
-    let config = Arc::new(Config { stores, blobs: common::blobs_in(&bucket), ..shape(Config::local(dir.path().to_path_buf(), TOKEN)) });
+    let config = Arc::new(Config { stores, blobs: common::blobs_in(&bucket), ..shape(Config { default_gate: "public".into(), ..Config::local(dir.path().to_path_buf(), TOKEN) }) });
     Site { _dir: dir, config, database: Some((postgres, name)), bucket: Some(bucket), panics_before }
 }
 

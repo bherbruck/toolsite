@@ -34,31 +34,41 @@ fn key_path(config: &Config) -> PathBuf {
 /// every value, so the key is the environment's or nothing (the boot guard
 /// makes it the environment's).
 fn key(config: &Config) -> Result<[u8; 32], String> {
-    if let Ok(configured) = std::env::var("TOOLSITE_SECRET_KEY") {
-        return parse_key(&configured);
+    match std::env::var("TOOLSITE_SECRET_KEY") {
+        Ok(value) if !value.is_empty() => return parse_key(&value),
+        Err(std::env::VarError::NotUnicode(_)) => return Err("TOOLSITE_SECRET_KEY must be base64".into()),
+        _ => {}
     }
     if config.stores.is_postgres() {
         return Err("TOOLSITE_SECRET_KEY is required on Postgres".to_string());
     }
 
-    let path = key_path(config);
-    if let Ok(existing) = std::fs::read(&path)
-        && let Ok(key) = <[u8; 32]>::try_from(existing.as_slice())
-    {
-        return Ok(key);
-    }
+    local_key(config)
+}
 
+fn local_key(config: &Config) -> Result<[u8; 32], String> {
+    use std::io::Write;
+
+    // Serialize the first use. A second caller must use the same key, and
+    // an unreadable or damaged key must never be replaced with a new one.
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = LOCK.lock().map_err(|_| "site key initialization failed")?;
+    if let Some(existing) = file_key(&config.data_dir)? {
+        return Ok(existing);
+    }
+    let path = key_path(config);
     let mut fresh = [0u8; 32];
     rand::rng().fill_bytes(&mut fresh);
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    std::fs::write(&path, fresh).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
+    let mut options = std::fs::OpenOptions::new();
+    options.create_new(true).write(true);
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
     }
+    let mut output = options.open(&path).map_err(|e| format!("cannot create .site/secret.key: {e}"))?;
+    output.write_all(&fresh).and_then(|()| output.sync_all()).map_err(|e| e.to_string())?;
     tracing::info!("generated a key for sealed values at .site/secret.key");
     Ok(fresh)
 }
@@ -159,6 +169,22 @@ pub fn keyed_hash(config: &Config, purpose: &str, value: &str) -> Result<String,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_key_is_private_stable_and_never_replaces_a_damaged_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config::local(dir.path().to_path_buf(), "t");
+        assert!(local_key(&config).unwrap() == local_key(&config).unwrap());
+        let path = key_path(&config);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(path.metadata().unwrap().permissions().mode() & 0o077, 0);
+        }
+        std::fs::write(&path, b"partial").unwrap();
+        assert!(local_key(&config).is_err());
+        assert_eq!(std::fs::read(path).unwrap(), b"partial");
+    }
 
     #[test]
     fn a_sealed_value_opens_only_with_the_key_it_was_sealed_with() {

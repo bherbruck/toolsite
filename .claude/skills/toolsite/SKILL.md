@@ -272,9 +272,9 @@ grant on an app or a subproject, check the project with
 `projects(action: "permissions")`, or the grant will not take effect.
 
 **Access.** A gate decides whether a request arrives; what it may then do is
-yours to decide. An app that names no gate follows the site's default
-(`TOOLSITE_DEFAULT_ACCESS`), which on an internal site is usually `restricted`,
-so say `gate = "public"` only when the app really should be open to anyone.
+yours to decide. An app without a gate inherits its project's setting
+or the site default (`TOOLSITE_DEFAULT_ACCESS`, initially `restricted`).
+Say `gate = "public"` only when the app really should be open to anyone.
 An admin account passes every gate. Guard part of an app with a `[[route]]`
 or `set_visibility(slug, gate, path)`, longest matching prefix wins, and
 inside the handler read `identity::current-role()`, which returns whatever the

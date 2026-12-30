@@ -1,0 +1,51 @@
+# Standalone example. See docs/isolation.md for DNS, TLS and key management.
+name: toolsite-isolated
+
+x-site: &site
+  build: .
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080"]
+    interval: 30s
+    timeout: 3s
+    start_period: 5s
+    retries: 3
+
+x-settings: &settings
+  PORT: "8080"
+  TOOLSITE_DATA_DIR: /data
+  TOOLSITE_DEFAULT_ACCESS: restricted
+  TOOLSITE_REQUIRE_MFA: admins
+
+services:
+  internal:
+    <<: *site
+    ports: ["127.0.0.1:8180:8080"]
+    networks: [internal-site]
+    volumes: [internal-data:/data]
+    environment:
+      <<: *settings
+      TOOLSITE_SECURITY_PROFILE: internal
+      TOOLSITE_BASE_URL: https://${INTERNAL_DOMAIN:?set INTERNAL_DOMAIN}
+      TOOLSITE_APPS_DOMAIN: apps.${INTERNAL_DOMAIN:?set INTERNAL_DOMAIN}
+      TOOLSITE_SECRET_KEY: ${INTERNAL_TOOLSITE_SECRET_KEY:?set INTERNAL_TOOLSITE_SECRET_KEY}
+
+  demo:
+    <<: *site
+    ports: ["127.0.0.1:8280:8080"]
+    networks: [demo-site]
+    volumes: [demo-data:/data]
+    environment:
+      <<: *settings
+      TOOLSITE_SECURITY_PROFILE: demo
+      TOOLSITE_BASE_URL: https://${DEMO_DOMAIN:?set DEMO_DOMAIN}
+      TOOLSITE_APPS_DOMAIN: apps.${DEMO_DOMAIN:?set DEMO_DOMAIN}
+      TOOLSITE_SECRET_KEY: ${DEMO_TOOLSITE_SECRET_KEY:?set DEMO_TOOLSITE_SECRET_KEY}
+
+networks:
+  internal-site: {}
+  demo-site: {}
+
+volumes:
+  internal-data: {}
+  demo-data: {}

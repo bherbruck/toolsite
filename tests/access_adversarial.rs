@@ -145,7 +145,7 @@ async fn world_on(postgres: bool) -> World {
         false => None,
     };
     // OAuth tokens are only honoured where the site knows its own address.
-    let base = Config { base_url: Some("https://site.test".to_string()), ..Config::local(dir.path().to_path_buf(), TOKEN) };
+    let base = Config { base_url: Some("https://site.test".to_string()), default_gate: "public".into(), ..Config::local(dir.path().to_path_buf(), TOKEN) };
     let config = Arc::new(match &database {
         Some(database) => Config { stores: database.stores(), blobs: database.blobs(), ..base },
         None => base,

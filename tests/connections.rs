@@ -28,6 +28,7 @@ async fn site(limits: connections::Limits) -> Site {
     let dir = tempfile::tempdir().unwrap();
     let config = Arc::new(Config {
         connections: Arc::new(connections::Hub::new(limits)),
+        default_gate: "public".into(),
         ..Config::local(dir.path().to_path_buf(), "test-token")
     });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -674,6 +675,7 @@ async fn site_with_ports(limits: connections::Limits, map: &str) -> Site {
             bind: "127.0.0.1".parse().unwrap(),
             mappings: toolsite::platform::ports::parse(map).unwrap(),
         },
+        default_gate: "public".into(),
         ..Config::local(dir.path().to_path_buf(), "test-token")
     });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

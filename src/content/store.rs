@@ -620,7 +620,7 @@ fn resolve_gate(meta: &PageMeta, folders: &[Folder], default: &str, within: &str
     }
     let node = |path: &str| folders.iter().find(|folder| folder.path == path);
     let locked_by = chain.iter().find(|path| node(path).is_some_and(|folder| folder.locked)).cloned();
-    let site = || EffectiveGate { gate: normalise_gate(default).unwrap_or("public").to_string(), source: GateSource::Site, locked_by: locked_by.clone() };
+    let site = || EffectiveGate { gate: normalise_gate(default).unwrap_or(crate::config::DEFAULT_GATE).to_string(), source: GateSource::Site, locked_by: locked_by.clone() };
 
     // An app that names a project the tree does not hold is between two
     // states: a move that stopped halfway, or a hand edit. Whatever locks
@@ -669,7 +669,7 @@ pub async fn project_gate(config: &Config, path: &str) -> (String, GateSource) {
             return (gate.to_string(), GateSource::Project(at.clone()));
         }
     }
-    (normalise_gate(&config.default_gate).unwrap_or("public").to_string(), GateSource::Site)
+    (normalise_gate(&config.default_gate).unwrap_or(crate::config::DEFAULT_GATE).to_string(), GateSource::Site)
 }
 
 /// Whether `path` is a folder. The root always is and has no row.

@@ -19,13 +19,9 @@ services:
     environment:
       - TOOLSITE_DATA_DIR=/data
       - PORT=8080
-      # At least one auth mode is required, or the server refuses to start.
-      # The old unprefixed names are accepted here too, so an existing .env
-      # keeps working.
-      - TOOLSITE_MCP_TOKEN=${TOOLSITE_MCP_TOKEN:-${TOOLSITE_TOKEN:-${BEARER_TOKEN:?set TOOLSITE_MCP_TOKEN in .env}}}
-      # OAuth is for clients that cannot send a bearer token, such as
-      # claude.ai connectors. Set both together or leave them empty; empty
-      # values are treated as unset.
+      # Account sign-in uses the base URL. Static tokens are optional.
+      - TOOLSITE_MCP_TOKEN=${TOOLSITE_MCP_TOKEN:-${TOOLSITE_TOKEN:-${BEARER_TOKEN:-}}}
+      # Compatibility with pre-account connectors. Remove these when migrated.
       - TOOLSITE_MCP_OAUTH_CLIENT_ID=${TOOLSITE_MCP_OAUTH_CLIENT_ID:-${OAUTH_CLIENT_ID:-}}
       - TOOLSITE_MCP_OAUTH_CLIENT_SECRET=${TOOLSITE_MCP_OAUTH_CLIENT_SECRET:-${OAUTH_CLIENT_SECRET:-}}
       # Where the outside world reaches this, which is not what the container
@@ -33,6 +29,27 @@ services:
       # own port and nothing outside can use them. Required anyway once OAuth
       # is set, since discovery metadata needs absolute URLs.
       - TOOLSITE_BASE_URL=${TOOLSITE_BASE_URL:-${PUBLIC_BASE_URL:-http://localhost:${PORT:-8080}}}
+      - TOOLSITE_DEFAULT_ACCESS=${TOOLSITE_DEFAULT_ACCESS:-restricted}
+      - TOOLSITE_SECURITY_PROFILE=${TOOLSITE_SECURITY_PROFILE:-}
+      - TOOLSITE_APPS_DOMAIN=${TOOLSITE_APPS_DOMAIN:-}
+      - TOOLSITE_APPS_PORT=${TOOLSITE_APPS_PORT:-}
+      - TOOLSITE_REQUIRE_MFA=${TOOLSITE_REQUIRE_MFA:-admins}
+      - TOOLSITE_MFA_FOR_PROVIDERS=${TOOLSITE_MFA_FOR_PROVIDERS:-0}
+      - TOOLSITE_PASSWORDS=${TOOLSITE_PASSWORDS:-on}
+      # Add matching entries here for a custom OIDC slug.
+      - TOOLSITE_LOGIN_GOOGLE_CLIENT_ID=${TOOLSITE_LOGIN_GOOGLE_CLIENT_ID:-}
+      - TOOLSITE_LOGIN_GOOGLE_CLIENT_SECRET=${TOOLSITE_LOGIN_GOOGLE_CLIENT_SECRET:-}
+      - TOOLSITE_LOGIN_GOOGLE_ALLOW_DOMAIN=${TOOLSITE_LOGIN_GOOGLE_ALLOW_DOMAIN:-}
+      - TOOLSITE_LOGIN_GITHUB_CLIENT_ID=${TOOLSITE_LOGIN_GITHUB_CLIENT_ID:-}
+      - TOOLSITE_LOGIN_GITHUB_CLIENT_SECRET=${TOOLSITE_LOGIN_GITHUB_CLIENT_SECRET:-}
+      - TOOLSITE_LOGIN_GITHUB_ALLOW_DOMAIN=${TOOLSITE_LOGIN_GITHUB_ALLOW_DOMAIN:-}
+      - TOOLSITE_LOGIN_MICROSOFT_CLIENT_ID=${TOOLSITE_LOGIN_MICROSOFT_CLIENT_ID:-}
+      - TOOLSITE_LOGIN_MICROSOFT_CLIENT_SECRET=${TOOLSITE_LOGIN_MICROSOFT_CLIENT_SECRET:-}
+      - TOOLSITE_LOGIN_MICROSOFT_ALLOW_DOMAIN=${TOOLSITE_LOGIN_MICROSOFT_ALLOW_DOMAIN:-}
+      - TOOLSITE_LOGIN_ENTRA_CLIENT_ID=${TOOLSITE_LOGIN_ENTRA_CLIENT_ID:-}
+      - TOOLSITE_LOGIN_ENTRA_CLIENT_SECRET=${TOOLSITE_LOGIN_ENTRA_CLIENT_SECRET:-}
+      - TOOLSITE_LOGIN_ENTRA_ALLOW_DOMAIN=${TOOLSITE_LOGIN_ENTRA_ALLOW_DOMAIN:-}
+      - TOOLSITE_LOGIN_ENTRA_TENANT=${TOOLSITE_LOGIN_ENTRA_TENANT:-}
       - RUST_LOG=${RUST_LOG:-info}
       # Platform state in Postgres instead of files. Empty means files.
       # With `--profile postgres`, point these at the services below:

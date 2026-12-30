@@ -79,29 +79,18 @@ fn get(uri: &str) -> Request<Body> {
 
 // --- the fixtures are the source ---------------------------------------------
 
+// Hash exactly the files build.rs puts in the downloadable source archive.
+#[allow(dead_code)]
+#[path = "../build.rs"]
+mod examples_build;
+
 /// The digest scripts/build-examples.sh writes: a "<sha256>  <path>" line per
-/// file, sorted by path, hashed. node_modules, target and dist are skipped;
-/// symlinks are followed.
+/// file, sorted by path, hashed.
 fn source_hash(dir: &Path) -> String {
-    fn walk(base: &Path, relative: &str, out: &mut Vec<String>) {
-        let Ok(entries) = std::fs::read_dir(base.join(relative)) else { return };
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().to_string();
-            if ["node_modules", "target", "dist"].contains(&name.as_str()) {
-                continue;
-            }
-            let path = if relative.is_empty() { name } else { format!("{relative}/{name}") };
-            let Ok(meta) = std::fs::metadata(base.join(&path)) else { continue };
-            if meta.is_dir() {
-                walk(base, &path, out);
-            } else if meta.is_file() {
-                out.push(path);
-            }
-        }
-    }
     let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
-    let mut files = Vec::new();
-    walk(dir, "", &mut files);
+    let mut paths = Vec::new();
+    examples_build::collect(dir, Path::new(""), &mut paths);
+    let mut files: Vec<_> = paths.iter().map(|p| p.to_str().unwrap().replace(std::path::MAIN_SEPARATOR, "/")).collect();
     files.sort();
     let mut lines = String::new();
     for file in &files {
@@ -109,6 +98,23 @@ fn source_hash(dir: &Path) -> String {
         lines.push_str(&format!("{}  {file}\n", hex(&Sha256::digest(&body))));
     }
     hex(&Sha256::digest(lines.as_bytes()))
+}
+
+#[test]
+fn example_sources_skip_local_files_but_include_environment_templates() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let before = source_hash(root);
+    for file in [".env", "web/.env.local", "web/.env.production", ".git/config", "handler/.local/data"] {
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "local").unwrap();
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("../.env", root.join("web/settings")).unwrap();
+    assert_eq!(source_hash(root), before);
+    std::fs::write(root.join("web/.env.example"), "template").unwrap();
+    assert_ne!(source_hash(root), before);
 }
 
 #[test]

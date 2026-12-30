@@ -1871,7 +1871,7 @@ impl PageHost {
                 "{email} is active again"
             ))])),
             Ok(user_id) => {
-                crate::platform::account::revoke_clients(&self.config, &user_id, &email, "account disabled").await;
+                crate::platform::account::revoke_clients(&self.config, &user_id, "account disabled").await;
                 Ok(CallToolResult::success(vec![ContentBlock::text(format!(
                     "{email} is disabled; its sessions and MCP clients are gone"
                 ))]))

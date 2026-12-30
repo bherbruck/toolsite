@@ -328,7 +328,9 @@ pub fn build_router(config: Arc<Config>, runtime: Arc<Runtime>) -> Router {
         // Which host serves what, in subdomain mode. Before the dispatch
         // above, so a socket or connector on the wrong host never reaches it.
         .layer(middleware::from_fn_with_state(config.clone(), crate::platform::app_hosts::route_by_host))
-        // Outermost, so it sees app responses from every router above and
+        // Outside dispatch, so it sees app responses from every router above and
         // toolsite's own pages before anything else answers them.
         .layer(middleware::from_fn_with_state(config.clone(), crate::platform::shield::shield))
+        // Include responses returned early by the host and page guards.
+        .layer(middleware::from_fn(crate::platform::audit::log_response))
 }

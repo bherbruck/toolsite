@@ -8,7 +8,7 @@ WORKDIR /app
 COPY Cargo.toml Cargo.lock ./
 RUN mkdir src benches && echo "fn main() {}" > src/main.rs \
     && echo "fn main() {}" > benches/handler.rs \
-    && cargo build --release \
+    && cargo build --release --locked \
     && rm -rf src benches
 
 # Everything else, deliberately: the build reads more than src/ at compile
@@ -16,7 +16,7 @@ RUN mkdir src benches && echo "fn main() {}" > src/main.rs \
 # through include_str! — and listing those by hand has broken this twice.
 # .dockerignore decides what stays out.
 COPY . .
-RUN touch src/main.rs && cargo build --release
+RUN touch src/main.rs && cargo build --release --locked
 
 # A browser for screenshots, fetched in its own stage so curl and unzip stay
 # out of the runtime image. Google's chrome-headless-shell is Chrome built for

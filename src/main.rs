@@ -1,3 +1,5 @@
+mod security;
+
 use std::{path::PathBuf, sync::Arc};
 use tokio::fs;
 use rmcp::ServiceExt;
@@ -23,6 +25,8 @@ struct Cli {
 
 #[derive(clap::Subcommand)]
 enum Command {
+    /// Check deployment security settings without opening a database or starting the server.
+    CheckSecurity,
     /// Accounts, straight against this machine's data directory.
     User {
         #[command(subcommand)]
@@ -121,6 +125,19 @@ async fn main() -> anyhow::Result<()> {
     let data_dir = PathBuf::from(
         read(&["TOOLSITE_DATA_DIR", "DATA_DIR"]).unwrap_or_else(|| "/data".into()),
     );
+    let check = matches!(cli.command, Some(Command::CheckSecurity));
+    let security = if check || cli.command.is_none() {
+        let security = security::Security::read(
+            read, &data_dir, read(&["TOOLSITE_SECRET_KEY"]).as_deref(), stdio, check,
+        ).unwrap_or_else(|why| refuse(&why));
+        if check {
+            eprintln!("Local security settings passed. DNS, TLS, stored data and identity provider policies were not tested.");
+            return Ok(());
+        }
+        Some(security)
+    } else {
+        None
+    };
     fs::create_dir_all(&data_dir).await?;
     toolsite::state::keep_runtime(tokio::runtime::Handle::current());
 
@@ -187,63 +204,8 @@ async fn main() -> anyhow::Result<()> {
         toolsite::state::Backend::Files => None,
     };
 
-    // Authenticates MCP *clients* — who may publish — and nothing else. An
-    // OAuth client signs in with an admin account instead, which needs no
-    // variable beyond the base URL.
-    let bearer_token = read(&[
-        "TOOLSITE_MCP_TOKEN",
-        "TOOLSITE_TOKEN",
-        "BEARER_TOKEN",
-        "MCP_TOKEN",
-    ]);
-    // The client-id/secret shim these used to configure is gone: clients sign
-    // in now. The secret was also the access token it handed out, so it stays
-    // valid as a plain bearer until every connector has reconnected.
-    let legacy_oauth_secret = read(&[
-        "TOOLSITE_MCP_OAUTH_CLIENT_SECRET",
-        "TOOLSITE_OAUTH_CLIENT_SECRET",
-        "OAUTH_CLIENT_SECRET",
-    ]);
-    if legacy_oauth_secret.is_some() {
-        tracing::warn!(
-            "TOOLSITE_MCP_OAUTH_CLIENT_SECRET is no longer an OAuth setting: clients now \
-             sign in with an admin account. The secret still works as a bearer token; \
-             reconnect your clients and then drop it, along with the client id"
-        );
-    }
-
-    // A bare host is the natural thing to paste in, but every URL built from
-    // this needs a scheme to be usable, so supply one rather than emitting
-    // href-less strings like "example.com/p/slug".
-    let base_url = read(&["TOOLSITE_BASE_URL", "PUBLIC_BASE_URL"])
-        // Quotes survive a copy-paste into a dashboard field, and would
-        // otherwise end up inside every URL this server hands out.
-        .map(|s| s.trim().trim_matches('"').trim_end_matches('/').to_string())
-        .filter(|s| !s.is_empty())
-        .map(|s| {
-            if s.contains("://") {
-                s
-            } else {
-                format!("https://{s}")
-            }
-        });
-    // Over stdio the client already owns the process, so there is nothing for
-    // a token to protect; HTTP still refuses everything without one, and the
-    // OAuth server cannot issue any until it knows its own address.
-    if !stdio && bearer_token.is_none() && base_url.is_none() {
-        panic!(
-            "set TOOLSITE_MCP_TOKEN for static-token clients, or TOOLSITE_BASE_URL so \
-             clients can sign in with an admin account (or both)"
-        );
-    }
-
-    let mut valid_tokens = Vec::new();
-    if let Some(t) = &bearer_token {
-        valid_tokens.push(t.clone());
-    }
-    if let Some(secret) = &legacy_oauth_secret {
-        valid_tokens.push(secret.clone());
-    }
+    let security::Security { base_url, valid_tokens, default_gate, apps, mfa, providers, passwords } =
+        security.expect("server startup checked its security settings");
 
     // Ceilings, in megabytes. Zero lifts one entirely.
     let megabytes = |names: &[&str], default: u64| -> u64 {
@@ -285,14 +247,6 @@ async fn main() -> anyhow::Result<()> {
         None => blobs,
     };
 
-    // Ways to sign in besides a password: TOOLSITE_LOGIN_<SLUG>_CLIENT_ID and
-    // friends, one group per provider. A broken group is a startup error,
-    // not a button that fails when someone clicks it.
-    let providers = toolsite::accounts::providers::from_env(std::env::vars())
-        .unwrap_or_else(|why| panic!("{why}"));
-    if base_url.is_none() && !providers.is_empty() {
-        panic!("TOOLSITE_BASE_URL is required with TOOLSITE_LOGIN_* (the provider sends people back to it)");
-    }
     for provider in &providers {
         tracing::info!(
             provider = %provider.slug,
@@ -303,28 +257,7 @@ async fn main() -> anyhow::Result<()> {
         );
     }
 
-    // Passwords off makes the providers the only way in, so off with none
-    // configured is a site nobody can sign in to: refuse to start instead.
-    let passwords = match read(&["TOOLSITE_PASSWORDS"]).as_deref().map(str::trim).map(str::to_ascii_lowercase).as_deref() {
-        None | Some("") | Some("on") => true,
-        Some("off") => false,
-        Some(other) => panic!("TOOLSITE_PASSWORDS must be on or off, not {other:?}"),
-    };
-    if !passwords && providers.is_empty() {
-        panic!("TOOLSITE_PASSWORDS=off needs a sign-in provider (TOOLSITE_LOGIN_*), or nobody could sign in");
-    }
     tracing::info!(passwords = if passwords { "on" } else { "off" }, "password sign-in");
-
-    // What an app is until it says otherwise. An internal deployment sets
-    // this to granted or authenticated once and never thinks about it again.
-    let asked = read(&["TOOLSITE_DEFAULT_ACCESS"]).unwrap_or_else(|| "public".into());
-    let default_gate = match toolsite::content::store::normalise_gate(&asked) {
-        Some(level) => level.to_string(),
-        None => panic!(
-            "TOOLSITE_DEFAULT_ACCESS must be one of {} (granted is the old name for restricted), not {asked:?}",
-            toolsite::content::store::GATES.join(", ")
-        ),
-    };
 
     // A GitHub App, when there is one, so apps can live in repositories and
     // deploy from them. The id and key are the App; the rest is optional.
@@ -361,24 +294,11 @@ async fn main() -> anyhow::Result<()> {
         tracing::info!(app_id = %app.app_id, webhook = app.install_url().is_some(), mirror = app.mirror, mirror_account = app.mirror_account.as_deref().unwrap_or("<the one installation>"), "github app configured");
     }
 
-    // Subdomain mode: every app on a host of its own. Its scheme and port
-    // come from the base URL, so a wrong pairing is a boot error rather
-    // than links that go nowhere.
-    let apps = read(&["TOOLSITE_APPS_DOMAIN"]).map(|domain| {
-        toolsite::content::origins::AppsDomain::parse(&domain, base_url.as_deref(), read(&["TOOLSITE_APPS_PORT"]).as_deref())
-            .unwrap_or_else(|why| panic!("{why}"))
-    });
     match &apps {
         Some(apps) => tracing::info!(domain = %apps.domain, example = %apps.origin("<app>"), "subdomain mode: each app on its own host"),
         None => tracing::info!("path mode: apps at /p/<app>/ on the main host; set TOOLSITE_APPS_DOMAIN to give each app its own origin"),
     }
 
-    // Two-step sign-in: required of admins unless the owner says otherwise.
-    let mfa = toolsite::accounts::mfa::Settings::from_env(
-        read(&["TOOLSITE_REQUIRE_MFA"]).as_deref(),
-        read(&["TOOLSITE_MFA_FOR_PROVIDERS"]).as_deref(),
-    )
-    .unwrap_or_else(|why| panic!("{why}"));
     tracing::info!(
         required_for = mfa.policy.as_str(),
         for_providers = mfa.for_providers,
@@ -402,7 +322,7 @@ async fn main() -> anyhow::Result<()> {
     // Printed at boot so a misconfigured deploy is obvious from the logs
     // rather than only from a client's opaque "can't connect".
     tracing::info!(
-        bearer_auth = bearer_token.is_some(),
+        bearer_auth = !valid_tokens.is_empty(),
         oauth_auth = base_url.is_some(),
         base_url = base_url.as_deref().unwrap_or("<unset>"),
         default_access = %default_gate,
@@ -794,7 +714,7 @@ fn run_user_command(
         // The server's setting, so the shell cannot leave a password or a
         // setup link waiting for the day passwords come back on.
         passwords: !std::env::var("TOOLSITE_PASSWORDS").is_ok_and(|v| v.trim().eq_ignore_ascii_case("off")),
-        default_gate: "public".to_string(),
+        default_gate: toolsite::config::DEFAULT_GATE.to_string(),
         github: None,
         renderer: None,
         preview_base: "http://127.0.0.1:8080".to_string(),

@@ -3,7 +3,7 @@
 A place for the things an AI assistant builds for you, running on a server you
 own. Ask Claude for a dashboard, a sign-up form, a small internal tool, and
 instead of a file you have to find somewhere to host, you get a link. The link
-is on your domain, behind your sign-in if you want it, with its own database,
+is on your domain, restricted by default, with its own database,
 its own files, and a page where you decide who may open it.
 
 It is one program: an MCP server that agents publish through, and the web
@@ -67,6 +67,14 @@ app is the repository's head.
 
 ## Deploy it
 
+**Upgrade note**  The default for apps without a more specific rule is now
+`restricted`. If you left `TOOLSITE_DEFAULT_ACCESS` unset, apps that inherit
+the site default change on restart. An existing environment setting still
+applies. The internal profile requires a restricted site default. Both
+profiles honor explicit app, route and project rules, including public
+access. Review those rules before upgrading. To open just one app, leave
+the default restricted and use the app’s Access tab.
+
 You need a domain pointing at the server and a persistent directory for its
 data, `/data` by default. Everything lives there as plain files; losing it
 loses every app. A site can keep its own state in Postgres instead; see
@@ -104,8 +112,10 @@ docker run -d -p 8080:8080 -v ./data:/data \
 docker exec -it <container> toolsite user add you@example.com --admin
 ```
 
-`compose.yml` does the same with a named volume; it reads `.env` and
-currently requires `TOOLSITE_MCP_TOKEN` to be set there.
+`compose.yml` uses a named volume and reads `.env`. Set the public base
+URL to enable account sign-in at the correct address. A static token is
+optional. For a separate demo and internal site, see
+[Isolated deployments](docs/isolation.md).
 
 **Locally, with cargo.** `cp .env.example .env`, set `TOOLSITE_MCP_TOKEN` or
 `TOOLSITE_BASE_URL`, then `cargo run --release`. `.env` is loaded at startup
@@ -136,6 +146,39 @@ to test against:
 INFO toolsite: auth configuration bearer_auth=true oauth_auth=true base_url="https://host.com"
 INFO toolsite: storage configuration blobs="local" max_db_mb=4096 max_blob_mb=4096
 ```
+
+### Deployment checks
+
+Run `toolsite check-security` in the deployment environment with the
+intended data volume mounted. This checks local settings and exits before
+opening a database or listening for traffic. Without a profile it checks the
+internal policy. To enforce the same checks at every server start, set
+`TOOLSITE_SECURITY_PROFILE=internal` or `demo`. Leave it unset for local
+development or during a staged migration.
+
+Both profiles require an HTTPS base origin, `TOOLSITE_APPS_DOMAIN`, an
+external site key, and `admins` or `everyone` for password MFA. Both disable
+stdio and refuse static publishing tokens, including the old OAuth secret.
+Use account-based MCP clients and the narrowest project scopes they need.
+Migrate static-token CLI workflows before enabling a profile. Provider MFA
+remains separate. Confirm enforcement with each identity provider, including
+for provider-only administrators. The internal profile also requires a
+restricted site default. The demo profile starts restricted and allows an
+explicit public default.
+
+For a **new site**, inject a different random 32-byte key per installation
+through your secret manager as `TOOLSITE_SECRET_KEY` (base64). For an
+**existing site**, retain the original key. If it is stored on the volume,
+stop writers, escrow and verify that same key separately, and rehearse a
+restore with it before moving the on-volume copy out of the active data
+directory. Neither profile starts with `.site/secret.key` still present.
+Changing the key without migrating the data makes existing sealed values
+unreadable.
+
+The check cannot validate DNS, certificates, provider policies, the
+correctness of a supplied key for historical data, or effective permissions
+on existing apps. See [Backup and restore](docs/backup.md) and
+[Monitoring](docs/monitoring.md).
 
 ### Subdomain mode
 
@@ -451,6 +494,12 @@ export TOOLSITE_URL=https://yourdomain.com TOOLSITE_TOKEN=<TOOLSITE_MCP_TOKEN>
 
 `deploy` warns when `index.html` references `/assets/…` from the domain root,
 which is the mistake that ships a blank page while looking like a success.
+
+The CLI leaves `.env`, `.env.*`, `.local`, `.git` and symbolic links out of
+both uploads at every depth. It keeps `.env.example` in the source archive
+so use placeholders there. These rules filter filenames. They cannot remove
+values a front-end build has already written into JavaScript. Use
+`toolsite secret` for credentials a handler needs.
 
 ## Publishing
 
@@ -1441,8 +1490,12 @@ There is still no public signup. A provider login signs in the account that
 already holds that email and links the identity, so a later rename at the
 provider lands on the same account. With `ALLOW_DOMAIN`, an unknown email
 under that domain gets an account made on first sign-in, never an admin one.
-Anyone else is told to ask an admin. A disabled account is refused however
-it arrives.
+A disabled account stays disabled even if its email matches that domain.
+If the provider confirms an identity but Toolsite refuses the account,
+missing and disabled accounts get the same page asking them to contact an
+admin. The page omits the email address. Password sign-in also returns one
+generic message for a wrong password, a missing or disabled account, or an
+account without a password.
 
 The ENTRA and MICROSOFT presets both say "Sign in with Microsoft".
 
@@ -1531,9 +1584,9 @@ Microsoft Authenticator, 1Password and the like) to its password. It is TOTP
   whose "Reset two-step sign-in" on the account's page removes it and signs
   out every session of that person and revokes their OAuth tokens. Only a
   site admin may reset it (Manage over the whole tree is not enough); one
-  admin may reset another, and every reset is logged at `warn` with both
-  accounts. On the server, `toolsite user reset-mfa <email>` does the same,
-  which is the way back in for the only admin.
+  admin may reset another, and the web interface logs the reset at `warn`
+  with both account IDs. If the only admin needs a reset, run
+  `toolsite user reset-mfa <email>` on the server.
 - **Live connections**: a WebSocket belongs to the app session it was opened
   with, and closes at the next check once that session ends, whatever ended
   it: sign-out, a new password, turning two-step sign-in on, or a reset.
@@ -1556,12 +1609,13 @@ issue admin accounts by setup link and have the person sign in promptly. They
 can also restart a setup the owner has begun, which makes the owner sign in
 again, but never see the owner's secret.
 
-**Providers.** A sign-in through Google, Entra, GitHub or an OIDC issuer
-skips toolsite's code, since the provider asks for its own. Set
-`TOOLSITE_MFA_FOR_PROVIDERS=1` to ask for the code (and for setup, under the
-policy) after the provider too. With it off, an admin who signs in through a
-provider and has no password owes nothing under `admins`; one who also has a
-password is sent to set it up before using the admin pages.
+**Providers.** Toolsite skips its own code by default for Google, GitHub,
+Microsoft, Entra and custom OIDC sign-ins. Require MFA at each provider
+for administrators. Toolsite does not verify whether the provider required
+a second step. Set `TOOLSITE_MFA_FOR_PROVIDERS=1` to apply Toolsite's MFA
+policy after provider sign-in too. With the default settings, a provider-only
+admin can use admin pages without enrolling in Toolsite MFA. An admin with
+a password that the site accepts must enroll before using those pages.
 
 **What it does not cover.** Two-step sign-in protects interactive sign-ins
 and new OAuth consents. Credentials that skip sign-in stay as they are: the
@@ -1659,8 +1713,8 @@ An app's gate is one of:
 
 `restricted` was called `granted` before; the old word still works everywhere a level is typed, and toolsite stores and reports `restricted`. The pages show the three levels as Public, Signed in and Restricted.
 
-An admin passes every gate: they can grant themselves anything from the
-admin page, so asking them to do it app by app would only add a step.
+A site admin passes every gate. To open a restricted app, a project
+manager needs a scope that applies to the app or a grant on the app.
 
 General access is decided in three steps, the first one that says
 something wins:
@@ -1668,12 +1722,9 @@ something wins:
 1. The app's own setting (and its route rules, for their paths).
 2. The nearest project at or above the app with a setting, set on the
    project's Permissions tab or with `projects(action: "access")`.
-3. The site default, `TOOLSITE_DEFAULT_ACCESS`, which is `public` unless you
-   set it.
+3. The site default, `TOOLSITE_DEFAULT_ACCESS`, which starts as `restricted`.
 
-An internal deployment sets the site default to `restricted` once, and every
-app is closed from the moment it is published; a project or an app that
-should be open says `public` itself. Under a locked project, steps 1 and 2
+A project or app that should be open can explicitly select `public`. Under a locked project, steps 1 and 2
 skip everything inside the lock: the locked project's setting, or what it
 inherits, applies, and route rules inside are ignored. The admin pages say
 where an app's access comes from ("follows ops: Signed in"), and
@@ -1726,7 +1777,12 @@ Protected:
   shows the visitor's form token. An app's script cannot fetch them to read
   a form token, data or a secret.
 - Those pages refuse to be framed (`X-Frame-Options: DENY`,
-  `frame-ancestors 'none'`).
+  `frame-ancestors 'none'`). They also disallow changes to the document's
+  base URL and embedded objects, and turn off MIME sniffing.
+- Personal pages, sign-in responses and one-time links tell browsers and
+  proxies to skip caching (`Cache-Control: no-store`) and browsers to omit
+  the referring URL (`Referrer-Policy: no-referrer`). The same rules apply
+  to redirects and errors on these routes.
 - Those pages and app pages never share a browsing context group
   (`Cross-Origin-Opener-Policy`), so a window an app opens on `/admin` is
   one its script cannot reach into.
@@ -2025,8 +2081,9 @@ is required to serve HTTP.
 | `TOOLSITE_LOGIN_<SLUG>_CLIENT_ID` / `_CLIENT_SECRET` | no | A sign-in provider. Presets `GOOGLE`, `GITHUB`, `MICROSOFT`, `ENTRA` (needs `_TENANT`); any other slug needs `_ISSUER`. Optional `_NAME` and `_ALLOW_DOMAIN`. See Accounts. |
 | `TOOLSITE_PASSWORDS` | no (default `on`) | `off` makes the sign-in providers the only way in: no password sign-in, setup links or password changes. Needs at least one `TOOLSITE_LOGIN_*` provider. See Signing in with a provider. |
 | `TOOLSITE_REQUIRE_MFA` | no (default `admins`) | Who must have two-step sign-in: `admins` (site admins), `everyone`, or `off`. Someone covered without it sets it up after the password, before any session. See Two-step sign-in. |
-| `TOOLSITE_MFA_FOR_PROVIDERS` | no (default off) | `1`: a sign-in through a provider also asks for toolsite's two-step code. Off, the provider's own second step counts. |
-| `TOOLSITE_DEFAULT_ACCESS` | no (default `public`) | The gate an app has until it sets its own: `public`, `authenticated` or `restricted` (`granted`, the old name, still works). Set `restricted` for an internal site. |
+| `TOOLSITE_MFA_FOR_PROVIDERS` | no (default off) | Set to `1` to apply Toolsite MFA after provider sign-in. When off, enforce MFA at the provider. Toolsite does not verify the provider's MFA policy. |
+| `TOOLSITE_DEFAULT_ACCESS` | no (default `restricted`) | Site fallback for apps and projects. Accepts `public`, `authenticated` or `restricted` (also `granted`). |
+| `TOOLSITE_SECURITY_PROFILE` | no | Enforce [deployment checks](#deployment-checks) at startup with `internal` or `demo`. |
 | `TOOLSITE_MAX_DB_MB` | no (default `4096`) | Ceiling on any one SQLite file, in MB. `0` means none. SQLite enforces it, so a runaway insert fails its own statement instead of filling the volume. |
 | `TOOLSITE_MAX_BLOB_MB` | no (default `4096`) | Ceiling on any one stored file, in MB. `0` means none. |
 | `TOOLSITE_GITHUB_APP_ID` / `TOOLSITE_GITHUB_APP_PRIVATE_KEY` | no | A GitHub App, so an app's source can live in a repository. The key is the PEM, raw or base64. Both or neither. See GitHub. |

@@ -53,7 +53,7 @@ impl Drop for Site {
 
 async fn site_with(config: impl FnOnce(Config) -> Config) -> Site {
     let dir = tempfile::tempdir().unwrap();
-    let local = Config::local(dir.path().to_path_buf(), "test-token");
+    let local = Config { default_gate: "public".into(), ..Config::local(dir.path().to_path_buf(), "test-token") };
     let (local, database) = if common::wants_postgres() {
         let database = common::Database::new().await;
         (Config { stores: database.stores(), blobs: database.blobs(), ..local }, Some(database))

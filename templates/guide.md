@@ -616,8 +616,7 @@ A gate decides whether a request arrives:
 
 An admin account passes every gate. General access is the first of: the
 app's own gate (and route rules for their paths), the nearest project above
-it with one, the site default the owner set (on an internal site usually
-`restricted`). A locked project's setting overrides everything inside it.
+it with one, then the site default (`restricted` unless the owner changes it). A locked project's setting overrides everything inside it.
 Say `gate = "public"` only when the app really should be open to anyone.
 
 `[[route]]` applies a gate to a path prefix, longest match winning, so a

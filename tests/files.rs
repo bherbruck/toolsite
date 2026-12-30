@@ -47,7 +47,7 @@ impl Site {
     async fn on(postgres: bool) -> Site {
         let here = tempfile::tempdir().unwrap();
         if !postgres {
-            let a = Arc::new(Config::local(here.path().to_path_buf(), TOKEN));
+            let a = Arc::new(Config { default_gate: "public".into(), ..Config::local(here.path().to_path_buf(), TOKEN) });
             return Site { _dirs: vec![here], b: a.clone(), a, database: None };
         }
         let there = tempfile::tempdir().unwrap();
@@ -56,6 +56,7 @@ impl Site {
             Arc::new(Config {
                 stores: database.stores(),
                 blobs: database.blobs(),
+                default_gate: "public".into(),
                 ..Config::local(dir.path().to_path_buf(), TOKEN)
             })
         };

@@ -30,7 +30,7 @@ struct Site {
 
 async fn site() -> Site {
     let dir = tempfile::tempdir().unwrap();
-    let config = Arc::new(Config::local(dir.path().to_path_buf(), "test-token"));
+    let config = Arc::new(Config { default_gate: "public".into(), ..Config::local(dir.path().to_path_buf(), "test-token") });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let router = build_router(config.clone(), Runtime::new().unwrap());

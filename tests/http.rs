@@ -20,7 +20,7 @@ const TOKEN: &str = "test-token";
 
 fn server() -> (TempDir, Arc<Config>) {
     let dir = tempfile::tempdir().unwrap();
-    let config = Arc::new(Config::local(dir.path().to_path_buf(), TOKEN));
+    let config = Arc::new(Config { default_gate: "public".into(), ..Config::local(dir.path().to_path_buf(), TOKEN) });
     (dir, config)
 }
 
@@ -57,6 +57,13 @@ async fn send_bytes(config: &Arc<Config>, request: Request<Body>) -> (StatusCode
 
 fn get(uri: &str) -> Request<Body> {
     Request::builder().uri(uri).body(Body::empty()).unwrap()
+}
+
+fn assert_private_response(headers: &[(String, String)]) {
+    for (name, expected) in [("cache-control", "no-store"), ("referrer-policy", "no-referrer")] {
+        let values: Vec<_> = headers.iter().filter(|(k, _)| k == name).map(|(_, v)| v.as_str()).collect();
+        assert_eq!(values, [expected], "{name}");
+    }
 }
 
 /// The Cards view of the app browser, which names each entry once. The page
@@ -647,14 +654,16 @@ async fn signing_in_sets_a_session_and_signing_out_clears_it() {
         .unwrap();
     let (status, _, headers) = send(&config, request).await;
     assert_eq!(status, StatusCode::SEE_OTHER);
+    assert_private_response(&headers);
     let cookie = headers.iter().find(|(k, _)| k == "set-cookie").unwrap();
     assert!(cookie.1.contains("HttpOnly") && cookie.1.contains("Secure"), "{}", cookie.1);
     let location = headers.iter().find(|(k, _)| k == "location").unwrap();
     assert_eq!(location.1, "/p/somewhere");
 
     let token = cookie.1.split(';').next().unwrap().trim_start_matches("ts_session=");
-    let (status, body, _) = send(&config, get_as("/auth/me", token)).await;
+    let (status, body, headers) = send(&config, get_as("/auth/me", token)).await;
     assert_eq!(status, StatusCode::OK);
+    assert_private_response(&headers);
     assert!(body.contains("someone@example.com"));
 
     let logout = Request::builder()
@@ -674,15 +683,23 @@ async fn a_bad_password_does_not_hand_out_a_session() {
     let (_dir, config) = server();
     account(&config, "someone@example.com", "correct horse battery");
 
-    let request = Request::builder()
-        .method("POST")
-        .uri("/auth/login")
-        .header("content-type", "application/x-www-form-urlencoded")
-        .body(Body::from("email=someone@example.com&password=wrong"))
-        .unwrap();
-    let (status, _, headers) = send(&config, request).await;
-    assert_eq!(status, StatusCode::UNAUTHORIZED);
-    assert!(headers.iter().all(|(k, _)| k != "set-cookie"));
+    account(&config, "inactive@example.com", "correct horse battery");
+    toolsite::accounts::users::set_active(&config, "inactive@example.com", false).unwrap();
+    toolsite::accounts::users::create_provider_account(&config, "provider@example.com").unwrap();
+
+    for (email, password) in [
+        ("someone@example.com", "wrong"),
+        ("inactive@example.com", "correct+horse+battery"),
+        ("missing@example.com", "wrong"),
+        ("provider@example.com", "wrong"),
+    ] {
+        let body = format!("email={email}&password={password}");
+        let (status, message, headers) = send(&config, form_post("/auth/login", &body, None)).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        assert_eq!(message, "The email or password is not correct.");
+        assert_private_response(&headers);
+        assert!(headers.iter().all(|(k, v)| k != "set-cookie" && k != "location" && !v.contains(email)));
+    }
 }
 
 #[tokio::test]
@@ -897,6 +914,26 @@ async fn a_public_app_serves_with_no_cookies_at_all() {
     let (status, body, _) = send(&config, get_as_app("/p/open/api/whoami", "open", &app_token)).await;
     assert_eq!(status, StatusCode::OK);
     assert!(body.ends_with(":someone@example.com"), "got {body}");
+}
+
+#[tokio::test]
+async fn handoff_diagnostics_omit_request_data() {
+    let (_dir, config) = server();
+    let sink = captured_logs();
+    let request = Request::builder()
+        .uri("/auth/handoff?app=private%20label&next=https%3A%2F%2Fexample.org%2Fprivate-destination")
+        .header("x-private-label", "private-value")
+        .body(Body::empty())
+        .unwrap();
+    let (status, _, headers) = send(&config, request).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_private_response(&headers);
+    let logs = String::from_utf8_lossy(&sink.0.lock().unwrap()).to_string();
+    assert!(logs.contains("handoff ignored an off-site destination"));
+    assert!(logs.contains("handoff refused: not an app name"));
+    for value in ["private label", "private%20label", "private-destination", "x-private-label", "private-value"] {
+        assert!(!logs.contains(value));
+    }
 }
 
 #[tokio::test]
@@ -1934,6 +1971,7 @@ async fn the_platform_explains_itself_without_reading_someone_elses_app() {
     let (_dir, config) = server();
     let (status, guide, headers) = send(&config, get("/guide")).await;
     assert_eq!(status, StatusCode::OK);
+    assert!(headers.iter().any(|(k, v)| k == "cache-control" && v.starts_with("public")));
     let content_type = headers.iter().find(|(k, _)| k == "content-type").unwrap();
     assert!(content_type.1.starts_with("text/markdown"), "{}", content_type.1);
     // Where an app's history is kept is the site's business; an agent that
@@ -1979,6 +2017,7 @@ fn public_server() -> (TempDir, Arc<Config>) {
         base_url: Some(BASE.to_string()),
         local_base: "http://localhost:8080".to_string(),
         valid_tokens: Vec::new(),
+        default_gate: "public".into(),
         ..Config::local(dir.path().to_path_buf(), "unused")
     });
     (dir, config)
@@ -2986,6 +3025,7 @@ async fn server_with_provider_and(allow_domain: Option<&str>, passwords: bool) -
             allow_domain: allow_domain.map(str::to_string),
         }],
         passwords,
+        default_gate: "public".into(),
         ..Config::local(dir.path().to_path_buf(), TOKEN)
     });
     (dir, config, fake)
@@ -3061,7 +3101,10 @@ async fn an_unknown_email_is_refused_and_no_account_appears() {
 
     let (status, page, headers) = sign_in_through(&config, "/").await;
     assert_eq!(status, StatusCode::FORBIDDEN);
-    assert!(page.contains("No account"), "{page}");
+    assert!(page.contains("Ask an admin for help signing in."));
+    assert!(page.contains("Back to sign in"));
+    assert!(!page.contains("stranger@example.com"));
+    assert_private_response(&headers);
     assert!(session_cookie(&headers).is_none(), "a cookie was set for a refused sign-in");
     assert!(matches!(
         toolsite::accounts::users::account_at_email(&config, "stranger@example.com").unwrap(),
@@ -3129,14 +3172,51 @@ async fn a_state_is_spent_by_its_first_use() {
 
 #[tokio::test]
 async fn a_disabled_account_cannot_come_in_through_a_provider_either() {
-    let (_dir, config, _) = server_with_provider(Some("example.com")).await;
+    let (_dir, config, fake) = server_with_provider(Some("example.com")).await;
     account(&config, "alice@example.com", "correct horse");
     toolsite::accounts::users::set_active(&config, "alice@example.com", false).unwrap();
 
-    let (status, page, headers) = sign_in_through(&config, "/").await;
+    let disabled = sign_in_through(&config, "/").await;
+    fake.lock().unwrap().email = "other@example.org".into();
+    let unknown = sign_in_through(&config, "/").await;
+    assert_eq!(disabled.1, unknown.1, "account refusals must render the same page");
+    for (status, page, headers) in [disabled, unknown] {
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_private_response(&headers);
+        assert!(headers.iter().all(|(k, _)| k != "set-cookie" && k != "location"));
+        assert!(!page.contains("alice@example.com") && !page.contains("other@example.org"));
+    }
+}
+
+#[tokio::test]
+async fn provider_events_keep_diagnostics_and_email_out_of_logs_and_refusals() {
+    let sink = captured_logs();
+    let (_dir, config, fake) = server_with_provider(None).await;
+    let email = "private-provider@example.com";
+    fake.lock().unwrap().email = email.into();
+    let (status, page, _) = sign_in_through(&config, "/").await;
     assert_eq!(status, StatusCode::FORBIDDEN);
-    assert!(page.contains("disabled"), "{page}");
-    assert!(session_cookie(&headers).is_none());
+    assert!(!page.contains(email));
+
+    let (_, _, headers) = send(&config, get("/auth/login/fake")).await;
+    let state = query_param(&location(&headers), "state").unwrap();
+    let callback = format!("/auth/callback/fake?state={state}&error=private_reason&error_description=private_detail");
+    let (status, page, headers) = send(&config, get(&callback)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_private_response(&headers);
+    assert!(headers.iter().all(|(k, _)| k != "set-cookie" && k != "location"));
+
+    account(&config, email, "correct horse");
+    let (status, _, headers) = sign_in_through(&config, "/").await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert!(session_cookie(&headers).is_some());
+    let logs = String::from_utf8_lossy(&sink.0.lock().unwrap()).to_string();
+    assert!(logs.contains("provider identity accepted"));
+    assert!(logs.contains("provider sign-in refused by account policy"));
+    assert!(logs.contains("sign-in refused by the provider"));
+    for private in [email, "private_reason", "private_detail", state.as_str()] {
+        assert!(!logs.contains(private) && !page.contains(private));
+    }
 }
 
 #[tokio::test]
@@ -3293,10 +3373,8 @@ async fn route_rules_are_added_and_removed_from_the_access_tab() {
 #[tokio::test]
 async fn an_app_that_names_no_access_follows_the_site_default() {
     let dir = tempfile::tempdir().unwrap();
-    let config = Arc::new(Config {
-        default_gate: "granted".to_string(),
-        ..Config::local(dir.path().to_path_buf(), TOKEN)
-    });
+    let config = Arc::new(Config::local(dir.path().to_path_buf(), TOKEN));
+    assert_eq!(config.default_gate, "restricted");
     write_page(&config, "internal/index", "<title>Internal</title>");
     write_page(&config, "brochure/index", "<title>Brochure</title>");
     std::fs::write(
@@ -3307,7 +3385,7 @@ async fn an_app_that_names_no_access_follows_the_site_default() {
 
     // Nothing said: closed, as the site asked.
     let (status, ..) = send(&config, get("/p/internal/")).await;
-    assert_eq!(status, StatusCode::SEE_OTHER, "an unconfigured app was open on a granted-by-default site");
+    assert_eq!(status, StatusCode::SEE_OTHER, "an unconfigured app was open on a restricted-by-default site");
     // Said public: open.
     let (status, ..) = send(&config, get("/p/brochure/")).await;
     assert_eq!(status, StatusCode::OK);
@@ -3320,7 +3398,7 @@ async fn an_app_that_names_no_access_follows_the_site_default() {
     assert!(!index.contains("Internal"), "a closed app was listed to an account without a grant");
 
     // The same files on an open-by-default site are open.
-    let open = Arc::new(Config::local(dir.path().to_path_buf(), TOKEN));
+    let open = Arc::new(Config { default_gate: "public".into(), ..Config::local(dir.path().to_path_buf(), TOKEN) });
     let (status, ..) = send(&open, get("/p/internal/")).await;
     assert_eq!(status, StatusCode::OK);
 }
@@ -3760,6 +3838,7 @@ async fn a_provider_only_account_has_no_password_to_change() {
     assert_eq!(status, StatusCode::OK);
     assert!(!page.contains("Change password"), "a provider account was offered a password form");
     assert!(page.contains("google"), "the provider is not named");
+    assert!(page.contains("Your provider controls whether a second step is required."));
 
     let token = toolsite::accounts::users::derive_form_token(&config, &user.id);
     let (status, _, headers) = send(
@@ -4078,6 +4157,7 @@ fn scoped_config(dir: &std::path::Path) -> Config {
         base_url: Some(BASE.to_string()),
         local_base: "http://localhost:8080".to_string(),
         valid_tokens: vec![TOKEN.to_string()],
+        default_gate: "public".into(),
         ..Config::local(dir.to_path_buf(), "unused")
     }
 }
@@ -5285,6 +5365,7 @@ async fn a_preview_token_signs_a_browser_in_once_with_an_app_cookie() {
     let token = toolsite::platform::preview::issue(&config, "members", "/", Some(&user.id)).await.unwrap();
     let (status, _, headers) = send(&config, get(&format!("/preview/{token}"))).await;
     assert_eq!(status, StatusCode::SEE_OTHER);
+    assert_private_response(&headers);
     assert_eq!(location(&headers), "/p/members/");
     let cookie = headers.iter().find(|(k, _)| k == "set-cookie").map(|(_, v)| v.clone()).expect("no cookie");
     assert!(cookie.starts_with("ts_app_members="), "not the app cookie: {cookie}");
@@ -5298,8 +5379,9 @@ async fn a_preview_token_signs_a_browser_in_once_with_an_app_cookie() {
     assert!(body.contains("members"));
 
     // Once.
-    let (status, ..) = send(&config, get(&format!("/preview/{token}"))).await;
+    let (status, _, headers) = send(&config, get(&format!("/preview/{token}"))).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "a preview token was used twice");
+    assert_private_response(&headers);
     let (status, ..) = send(&config, get("/preview/made-up")).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 
@@ -7387,8 +7469,9 @@ async fn a_script_in_an_app_cannot_fetch_or_frame_toolsites_own_pages() {
     let boss = sign_in(&config, "boss@example.com", "correct horse battery");
 
     for path in ["/admin", "/admin/accounts", "/account", "/authorize?client_id=x", "/settings/abc", "/", "/browse/ops"] {
-        let (status, body, _) = send(&config, browser_get(path, &boss, "cors", "empty")).await;
+        let (status, body, headers) = send(&config, browser_get(path, &boss, "cors", "empty")).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "a script fetched {path}");
+        assert_private_response(&headers);
         assert!(!body.contains("name=\"token\""), "{path} leaked a form token in its refusal");
         let (status, ..) = send(&config, browser_get(path, &boss, "navigate", "iframe")).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{path} loaded in a frame");
@@ -7408,13 +7491,19 @@ async fn toolsites_own_pages_refuse_framing_and_keep_apart_from_app_windows() {
     let boss = sign_in(&config, "boss@example.com", "correct horse battery");
     let (_, _, headers) = send(&config, get_as("/admin", &boss)).await;
     let header = |name: &str| headers.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone());
+    assert_private_response(&headers);
+    assert_eq!(header("x-content-type-options").as_deref(), Some("nosniff"));
     assert_eq!(header("x-frame-options").as_deref(), Some("DENY"));
-    assert_eq!(header("content-security-policy").as_deref(), Some("frame-ancestors 'none'"));
+    assert_eq!(
+        header("content-security-policy").as_deref(),
+        Some("frame-ancestors 'none'; base-uri 'none'; object-src 'none'")
+    );
     assert_eq!(header("cross-origin-opener-policy").as_deref(), Some("same-origin"));
 
     // An app page never says the same, so it cannot share a group with them.
     write_page(&config, "notes", "<title>Notes</title>");
     let (_, _, headers) = send(&config, get("/p/notes")).await;
+    assert!(!headers.iter().any(|(k, _)| k == "referrer-policy" || k == "content-security-policy"));
     let coop = headers.iter().find(|(k, _)| k == "cross-origin-opener-policy").map(|(_, v)| v.clone());
     assert_eq!(coop.as_deref(), Some("same-origin-allow-popups"));
 }

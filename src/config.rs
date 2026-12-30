@@ -6,6 +6,9 @@ use std::path::PathBuf;
 pub const DEFAULT_MAX_DB_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 pub const DEFAULT_MAX_BLOB_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 
+/// Apps inherit this unless a site, project, app or route says otherwise.
+pub const DEFAULT_GATE: &str = "restricted";
+
 pub struct Config {
     pub data_dir: PathBuf,
     pub base_url: Option<String>,
@@ -26,8 +29,7 @@ pub struct Config {
     /// links and password changes all refuse, and the site will not start
     /// with it off and no provider configured.
     pub passwords: bool,
-    /// The gate an app has until it says otherwise. "public" for a site on
-    /// the open internet; "granted" or "authenticated" for an internal one.
+    /// The site default for apps without a more specific access rule.
     pub default_gate: String,
     /// The GitHub App this site speaks as, when one is configured. Lets an
     /// app live in a repository and deploy from it.
@@ -125,7 +127,7 @@ impl Config {
             blobs: Blobs::local(DEFAULT_MAX_BLOB_BYTES),
             providers: Vec::new(),
             passwords: true,
-            default_gate: "public".to_string(),
+            default_gate: DEFAULT_GATE.to_string(),
             github: None,
             renderer: None,
             preview_base: "http://127.0.0.1:8080".to_string(),

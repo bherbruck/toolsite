@@ -7,7 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 rustup target add wasm32-wasip2
-cargo build --release \
+cargo build --locked --release \
   --manifest-path tests/fixtures/guest/Cargo.toml \
   --target wasm32-wasip2
 

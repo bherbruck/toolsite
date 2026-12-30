@@ -1365,15 +1365,6 @@ pub(crate) fn is_visitor_navigation(headers: &HeaderMap) -> bool {
     true
 }
 
-/// One header's value for logging. Only ever called with fetch metadata,
-/// which carries nothing secret.
-fn header_str<'h>(headers: &'h HeaderMap, name: &str) -> &'h str {
-    headers
-        .get(name)
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or("<none>")
-}
-
 pub async fn login_form(
     State(config): State<Arc<Config>>,
     Query(params): Query<NextPage>,
@@ -1614,28 +1605,14 @@ pub async fn handoff(
 ) -> Response {
     let next = safe_next(params.next.as_deref());
     if params.next.as_deref().is_some_and(|asked| asked != next) {
-        tracing::warn!(
-            next = %params.next.as_deref().unwrap_or_default(),
-            "handoff refused an off-site next; going to the site root instead"
-        );
+        tracing::warn!("handoff ignored an off-site destination");
     }
     if !valid_app_scope(&params.app) {
-        // Header names only: a Cookie header's value is a live session.
-        let header_names: Vec<&str> = headers.keys().map(|k| k.as_str()).collect();
-        tracing::warn!(
-            app = %params.app,
-            headers = ?header_names,
-            "handoff refused: not an app name"
-        );
+        tracing::warn!("handoff refused: not an app name");
         return (StatusCode::BAD_REQUEST, "invalid app name").into_response();
     }
     if !is_visitor_navigation(&headers) {
-        tracing::warn!(
-            app = %params.app,
-            mode = %header_str(&headers, "sec-fetch-mode"),
-            dest = %header_str(&headers, "sec-fetch-dest"),
-            "handoff refused: not a navigation"
-        );
+        tracing::warn!("handoff refused: not a navigation");
         return (
             StatusCode::FORBIDDEN,
             "an app session is issued to a visitor, not to a script",
@@ -1727,7 +1704,7 @@ async fn handoff_to_app_host(config: Arc<Config>, params: HandoffParams, headers
     let within = next.strip_prefix(&format!("/p/{app}")).unwrap_or("/").to_string();
     let gate = crate::content::store::effective_gate(&config, &app, &within).await.gate;
     if !crate::content::serve::admits(&config, &gate, &app, Some(&user)).await {
-        tracing::warn!(app = %app, email = %user.email, "handoff refused: the gate does not admit this account");
+        tracing::warn!(app = %app, user_id = %user.id, "handoff refused: the gate does not admit this account");
         return (StatusCode::FORBIDDEN, "You do not have access to this app.").into_response();
     }
     let worker = (config.clone(), app.clone());

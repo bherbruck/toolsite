@@ -374,8 +374,8 @@ pub async fn begin(
     };
     let endpoints = match endpoints(provider).await {
         Ok(endpoints) => endpoints,
-        Err(why) => {
-            tracing::warn!(provider = %slug, %why, "sign-in refused: provider not reachable");
+        Err(_) => {
+            tracing::warn!(provider = %slug, "sign-in refused: provider not reachable");
             return refusal(
                 StatusCode::BAD_GATEWAY,
                 "Sign-in is not available",
@@ -398,8 +398,8 @@ pub async fn begin(
     let pending = PendingLogin { provider: slug.clone(), nonce: nonce.clone(), verifier, next };
     let state = match config.stores.tickets.put(TicketKind::Login, LOGIN_TTL, &pending).await {
         Ok(state) => state,
-        Err(why) => {
-            tracing::error!(provider = %slug, %why, "sign-in refused: could not remember it");
+        Err(_) => {
+            tracing::error!(provider = %slug, "sign-in refused: could not remember it");
             return refusal(StatusCode::SERVICE_UNAVAILABLE, "Sign-in is not available", "Try again in a moment.");
         }
     };
@@ -432,7 +432,6 @@ pub struct CallbackParams {
     code: Option<String>,
     state: Option<String>,
     error: Option<String>,
-    error_description: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -440,7 +439,6 @@ struct TokenResponse {
     access_token: Option<String>,
     id_token: Option<String>,
     error: Option<String>,
-    error_description: Option<String>,
 }
 
 /// What the provider vouched for.
@@ -474,8 +472,8 @@ pub async fn callback(
     // The state is spent whatever happens next, so a replayed callback has
     // nothing to replay against.
     let pending = match params.state.as_deref() {
-        Some(state) => config.stores.tickets.take::<PendingLogin>(TicketKind::Login, state).await.unwrap_or_else(|why| {
-            tracing::error!(provider = %slug, %why, "sign-in state could not be read");
+        Some(state) => config.stores.tickets.take::<PendingLogin>(TicketKind::Login, state).await.unwrap_or_else(|_| {
+            tracing::error!(provider = %slug, "sign-in state could not be read");
             None
         }),
         None => None,
@@ -489,8 +487,9 @@ pub async fn callback(
         );
     };
 
-    if let Some(error) = params.error.as_deref() {
-        tracing::warn!(provider = %slug, error, description = params.error_description.as_deref().unwrap_or(""), "sign-in refused by the provider");
+    // Provider diagnostics may include identifiers. Keep only the stage and provider.
+    if params.error.is_some() {
+        tracing::warn!(provider = %slug, "sign-in refused by the provider");
         return refusal(
             StatusCode::BAD_REQUEST,
             "Sign-in did not complete",
@@ -504,8 +503,8 @@ pub async fn callback(
 
     let proven = match prove(&config, provider, &pending, code).await {
         Ok(proven) => proven,
-        Err(why) => {
-            tracing::warn!(provider = %slug, %why, "sign-in refused: provider's answer did not check out");
+        Err(_) => {
+            tracing::warn!(provider = %slug, "sign-in refused: provider's answer did not check out");
             return refusal(
                 StatusCode::BAD_GATEWAY,
                 "Sign-in did not complete",
@@ -517,55 +516,40 @@ pub async fn callback(
     // Which account this is, by the rules at the top of the file.
     let email = proven.email.to_lowercase();
     let domain_ok = domain_allowed(provider, &email);
-    let (slug_owned, subject) = (slug.clone(), proven.subject.clone());
-    let config_blocking = config.clone();
-    let email_blocking = email.clone();
-    let outcome = tokio::task::spawn_blocking(move || -> Result<Result<users::User, Refused>, String> {
-        let config = &config_blocking;
-        if let Some(user) = users::user_by_identity(config, &slug_owned, &subject) {
-            return Ok(Ok(user));
+    let (slug_owned, subject) = (slug.clone(), proven.subject);
+    let worker = config.clone();
+    let outcome = tokio::task::spawn_blocking(move || -> Result<Option<users::User>, String> {
+        if let Some(user) = users::user_by_identity(&worker, &slug_owned, &subject) {
+            return Ok(Some(user));
         }
-        let user = match users::account_at_email(config, &email_blocking)? {
+        let user = match users::account_at_email(&worker, &email)? {
             AtEmail::Active(user) => user,
-            AtEmail::Disabled => return Ok(Err(Refused::Disabled)),
-            AtEmail::Nobody if domain_ok => users::create_provider_account(config, &email_blocking)?,
-            AtEmail::Nobody => return Ok(Err(Refused::NoAccount)),
+            AtEmail::Nobody if domain_ok => users::create_provider_account(&worker, &email)?,
+            AtEmail::Disabled | AtEmail::Nobody => return Ok(None),
         };
-        users::link_identity(config, &slug_owned, &subject, &user.id)?;
-        Ok(Ok(user))
+        users::link_identity(&worker, &slug_owned, &subject, &user.id)?;
+        Ok(Some(user))
     })
     .await;
 
     match outcome {
-        // A session, unless TOOLSITE_MFA_FOR_PROVIDERS asks for toolsite's
-        // own code as well; the same door a password goes through.
-        Ok(Ok(Ok(user))) => {
-            tracing::info!(provider = %slug, %email, "signed in through a provider");
+        Ok(Ok(Some(user))) => {
+            tracing::info!(provider = %slug, user_id = %user.id, "provider identity accepted");
             crate::accounts::mfa::sign_in(&config, user, crate::accounts::mfa::Primary::Provider, &pending.next).await
         }
-        Ok(Ok(Err(Refused::Disabled))) => {
-            tracing::warn!(provider = %slug, %email, "sign-in refused: account disabled");
-            refusal(StatusCode::FORBIDDEN, "This account is disabled", "An admin disabled this account. Ask an admin.")
-        }
-        Ok(Ok(Err(Refused::NoAccount))) => {
-            tracing::warn!(provider = %slug, %email, "sign-in refused: no account for that email");
+        Ok(Ok(None)) => {
+            tracing::warn!(provider = %slug, "provider sign-in refused by account policy");
             refusal(
                 StatusCode::FORBIDDEN,
-                "No account for this email",
-                &format!("{email} signed in at the provider. There is no account here for it. Ask an admin to create one, then try again."),
+                "Sign-in did not complete",
+                "Ask an admin for help signing in.",
             )
         }
-        Ok(Err(message)) => {
-            tracing::warn!(provider = %slug, %message, "sign-in failed");
+        Ok(Err(_)) | Err(_) => {
+            tracing::error!(provider = %slug, "provider sign-in failed during account lookup or linking");
             refusal(StatusCode::INTERNAL_SERVER_ERROR, "Sign-in did not complete", "An error occurred on this server. Try again.")
         }
-        Err(_) => refusal(StatusCode::INTERNAL_SERVER_ERROR, "Sign-in did not complete", "An error occurred on this server. Try again."),
     }
-}
-
-enum Refused {
-    Disabled,
-    NoAccount,
 }
 
 /// Trades the code for what the provider knows about the person, and checks
@@ -595,11 +579,8 @@ async fn prove(config: &Config, provider: &Provider, pending: &PendingLogin, cod
         .json()
         .await
         .map_err(|e| format!("token endpoint answered {status} and then: {}", reason(&e)))?;
-    if let Some(error) = tokens.error {
-        return Err(format!(
-            "token endpoint refused the code: {error} {}",
-            tokens.error_description.unwrap_or_default()
-        ));
+    if tokens.error.is_some() {
+        return Err("token endpoint refused the code".into());
     }
 
     match &provider.kind {
@@ -640,7 +621,7 @@ async fn prove(config: &Config, provider: &Provider, pending: &PendingLogin, cod
             // Google and Keycloak say; Entra does not carry the claim at all.
             // Refuse only an explicit no.
             if verified == Some(false) {
-                return Err(format!("the provider says {email} is not verified"));
+                return Err("the provider did not verify the email".into());
             }
             if !email.contains('@') {
                 return Err(format!("{email:?} is not an email address"));

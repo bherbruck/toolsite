@@ -869,7 +869,7 @@ fn contains_number(text: &str, code: &str) -> bool {
 #[tokio::test]
 async fn nothing_logs_a_code_or_a_secret() {
     let (_dir, config) = site(Policy::Admins);
-    person(&config, "vi@example.com", true);
+    let user = person(&config, "vi@example.com", true);
     let (_, pending) = password(&config, "vi@example.com", "/").await;
     let pending = pending.unwrap();
     let secret = secret_on(&get(&config, "/auth/mfa/setup", Some(&format!("ts_mfa={pending}"))).await.body);
@@ -890,7 +890,8 @@ async fn nothing_logs_a_code_or_a_secret() {
     submit_code(&config, &last.unwrap(), &codes[0]).await;
 
     let text = String::from_utf8_lossy(&log().0.lock().unwrap()).to_string();
-    assert!(text.contains("two-step"), "the flow logged nothing, so this proves nothing");
+    assert!(text.lines().any(|line| line.contains("two-step") && line.contains(&user.id)));
+    assert!(!text.contains(&user.email), "the sign-in email was logged");
     assert!(!text.contains(&secret), "the secret was logged");
     for code in &used {
         assert!(!contains_number(&text, code), "a code was logged: {code}");
@@ -1225,7 +1226,12 @@ async fn only_a_site_admin_may_reset_it_and_a_reset_is_logged_and_revokes_client
     assert!(toolsite::platform::oauth_store::rotate_refresh(&config, &client.id, &issued.refresh_token).is_none());
     let text = String::from_utf8_lossy(&log().0.lock().unwrap()).to_string();
     assert!(
-        text.lines().any(|l| l.contains("WARN") && l.contains("reset by an admin") && l.contains("root@example.com") && l.contains("ef@example.com")),
+        text.lines().any(|line| {
+            line.contains("WARN") && line.contains("reset by an admin")
+                && line.contains(&format!("admin_id={}", root.id))
+                && line.contains(&format!("user_id={}", target.id))
+                && !line.contains(&root.email) && !line.contains(&target.email)
+        }),
         "the reset was not logged with both accounts"
     );
 }

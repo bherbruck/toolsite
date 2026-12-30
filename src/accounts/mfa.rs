@@ -126,8 +126,8 @@ impl Clock {
 pub struct Settings {
     pub policy: Policy,
     /// `TOOLSITE_MFA_FOR_PROVIDERS=1`: a sign-in through Google, Entra,
-    /// GitHub or OIDC also owes toolsite's code. Off by default, since the
-    /// provider enforces its own second step.
+    /// GitHub or OIDC also owes toolsite's code. Off by default. Enforce MFA at
+    /// the provider when relying on its second step.
     pub for_providers: bool,
     pub clock: Clock,
 }
@@ -332,7 +332,7 @@ fn take_attempt(config: &Config, accounts: &dyn AccountStore, user_id: &str) -> 
 /// codes), under the same per-account limit as sign-in.
 fn accept_from_account(config: &Config, accounts: &dyn AccountStore, user: &User, code: &str, allow_recovery: bool) -> Result<Used, String> {
     let Some(at) = take_attempt(config, accounts, &user.id) else {
-        tracing::warn!(email = %user.email, "two-step code refused: too many wrong codes for this account");
+        tracing::warn!(user_id = %user.id, "two-step code refused: too many wrong codes for this account");
         return Err("Too many wrong codes. Wait 15 minutes, then try again.".into());
     };
     match accept(config, accounts, &user.id, code, Secret::Enabled, allow_recovery) {
@@ -341,7 +341,7 @@ fn accept_from_account(config: &Config, accounts: &dyn AccountStore, user: &User
             Ok(used)
         }
         Ok(None) => {
-            tracing::warn!(email = %user.email, "two-step code refused on the account page: not correct");
+            tracing::warn!(user_id = %user.id, "two-step code refused on the account page: not correct");
             Err("The code is not correct.".into())
         }
         Err(why) => {
@@ -438,11 +438,11 @@ fn enable(config: &Config, accounts: &dyn AccountStore, user_id: &str, keep: Opt
 pub fn confirm_setup(config: &Config, user: &User, code: &str, keep: &str) -> Result<Vec<String>, String> {
     let accounts = store::of(config);
     if accept(config, &*accounts, &user.id, code, Secret::Setup(keep), false)?.is_none() {
-        tracing::warn!(email = %user.email, "two-step setup refused: the code is not correct");
+        tracing::warn!(user_id = %user.id, "two-step setup refused: the code is not correct");
         return Err("The code is not correct. Check the time on your phone, then enter the code the app shows now.".into());
     }
     let codes = enable(config, &*accounts, &user.id, Some(keep))?;
-    tracing::info!(email = %user.email, "two-step sign-in turned on");
+    tracing::info!(user_id = %user.id, "two-step sign-in turned on");
     Ok(codes)
 }
 
@@ -459,7 +459,7 @@ pub fn regenerate_recovery_codes(config: &Config, user: &User, code: &str) -> Re
     }
     accept_from_account(config, &*accounts, user, code, false)?;
     let codes = new_recovery_codes(config, &*accounts, &user.id)?;
-    tracing::info!(email = %user.email, "recovery codes replaced");
+    tracing::info!(user_id = %user.id, "recovery codes replaced");
     Ok(codes)
 }
 
@@ -475,7 +475,7 @@ pub fn turn_off(config: &Config, user: &User, code: &str) -> Result<(), String> 
     }
     accept_from_account(config, &*accounts, user, code, true)?;
     accounts.remove_mfa(&user.id)?;
-    tracing::info!(email = %user.email, "two-step sign-in turned off");
+    tracing::info!(user_id = %user.id, "two-step sign-in turned off");
     Ok(())
 }
 
@@ -607,7 +607,7 @@ fn take_try(accounts: &dyn AccountStore, token: &str, pending: &Pending, what: &
         Some(tries) => Ok(tries),
         None => {
             let _ = accounts.delete_pending(&hash);
-            tracing::warn!(email = %pending.user.email, "{what}: too many codes, the pending sign-in ended");
+            tracing::warn!(user_id = %pending.user.id, "{what}: too many codes, the pending sign-in ended");
             Err(Refusal::Ended)
         }
     }
@@ -615,10 +615,10 @@ fn take_try(accounts: &dyn AccountStore, token: &str, pending: &Pending, what: &
 
 /// A wrong code on the `tries`th try, ending the sign-in on the last.
 fn wrong_code(accounts: &dyn AccountStore, token: &str, pending: &Pending, tries: i64, what: &str) -> Refusal {
-    tracing::warn!(email = %pending.user.email, failures = tries, "{what}: the code is not correct");
+    tracing::warn!(user_id = %pending.user.id, failures = tries, "{what}: the code is not correct");
     if tries >= MAX_FAILURES_PER_PENDING {
         let _ = accounts.delete_pending(&users::hash_token(token));
-        tracing::warn!(email = %pending.user.email, "{what}: too many wrong codes, the pending sign-in ended");
+        tracing::warn!(user_id = %pending.user.id, "{what}: too many wrong codes, the pending sign-in ended");
         return Refusal::Ended;
     }
     Refusal::Wrong(MAX_FAILURES_PER_PENDING - tries)
@@ -637,14 +637,14 @@ pub fn finish_with_code(config: &Config, token: &str, code: &str) -> Result<Fini
     let pending = load_pending(config, accounts, token).filter(|p| p.stage == "code").ok_or(Refusal::Expired)?;
     let tries = take_try(accounts, token, &pending, "two-step sign-in refused")?;
     let Some(at) = take_attempt(config, accounts, &pending.user.id) else {
-        tracing::warn!(email = %pending.user.email, "two-step sign-in refused: too many wrong codes for this account");
+        tracing::warn!(user_id = %pending.user.id, "two-step sign-in refused: too many wrong codes for this account");
         return Err(Refusal::Locked);
     };
     match accept(config, accounts, &pending.user.id, code, Secret::Enabled, true) {
         Ok(Some(used)) => {
             let _ = accounts.release_attempt(&pending.user.id, at);
             tracing::info!(
-                email = %pending.user.email,
+                user_id = %pending.user.id,
                 with = if used == Used::Recovery { "a recovery code" } else { "the authenticator app" },
                 "two-step sign-in finished"
             );
@@ -678,7 +678,7 @@ pub fn finish_setup(config: &Config, token: &str, code: &str) -> Result<Finished
         .map_err(Refusal::Failed)?
         .is_some();
     if !still_ours {
-        tracing::warn!(email = %pending.user.email, "two-step setup refused: another sign-in began setup since");
+        tracing::warn!(user_id = %pending.user.id, "two-step setup refused: another sign-in began setup since");
         let _ = accounts.delete_pending(&users::hash_token(token));
         return Err(Refusal::Expired);
     }
@@ -686,7 +686,7 @@ pub fn finish_setup(config: &Config, token: &str, code: &str) -> Result<Finished
     match accept(config, accounts, &pending.user.id, code, Secret::Setup(token), false).map_err(Refusal::Failed)? {
         Some(_) => {
             let codes = enable(config, accounts, &pending.user.id, None).map_err(Refusal::Failed)?;
-            tracing::info!(email = %pending.user.email, "two-step sign-in turned on at sign-in, as the site requires");
+            tracing::info!(user_id = %pending.user.id, "two-step sign-in turned on at sign-in, as the site requires");
             finish(accounts, config, token, pending, codes)
         }
         None => Err(wrong_code(accounts, token, &pending, tries, "two-step setup refused")),
@@ -746,9 +746,9 @@ pub async fn sign_in(config: &Arc<Config>, user: User, primary: Primary, next: &
         Ok(Ok(Step::Setup(token))) => {
             with_cookies(Redirect::to("/auth/mfa/setup").into_response(), &[pending_cookie_header(config, &token)])
         }
-        Ok(Err(message)) => {
-            tracing::warn!(%message, "sign-in refused after the first proof");
-            (StatusCode::FORBIDDEN, message).into_response()
+        Ok(Err(_)) => {
+            tracing::warn!("sign-in refused after the first proof");
+            (StatusCode::FORBIDDEN, "Sign-in failed. Try again.").into_response()
         }
         Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, "Sign-in failed.").into_response(),
     }
@@ -756,8 +756,8 @@ pub async fn sign_in(config: &Arc<Config>, user: User, primary: Primary, next: &
 
 /// A page saying a sign-in cannot go on, with the way back to the start.
 pub fn ended_page(config: &Config, refusal: &Refusal) -> Response {
-    if let Refusal::Failed(why) = refusal {
-        tracing::warn!(%why, "two-step sign-in failed");
+    if let Refusal::Failed(_) = refusal {
+        tracing::warn!("two-step sign-in failed");
     }
     let markup = crate::ui::form_page(
         "Two-step sign-in",

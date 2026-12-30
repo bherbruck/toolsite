@@ -21,6 +21,7 @@ fn site() -> (TempDir, Arc<Config>) {
     let config = Arc::new(Config {
         base_url: Some(BASE.to_string()),
         apps: Some(AppsDomain::parse("apps.test", Some(BASE), None).unwrap()),
+        default_gate: "public".into(),
         ..Config::local(dir.path().to_path_buf(), TOKEN)
     });
     (dir, config)
@@ -29,7 +30,7 @@ fn site() -> (TempDir, Arc<Config>) {
 /// The same site in path mode, for what must not change there.
 fn path_mode() -> (TempDir, Arc<Config>) {
     let dir = tempfile::tempdir().unwrap();
-    let config = Arc::new(Config { base_url: Some(BASE.to_string()), ..Config::local(dir.path().to_path_buf(), TOKEN) });
+    let config = Arc::new(Config { base_url: Some(BASE.to_string()), default_gate: "public".into(), ..Config::local(dir.path().to_path_buf(), TOKEN) });
     (dir, config)
 }
 
@@ -966,6 +967,7 @@ async fn cookies_from_the_other_mode_open_nothing_after_a_switch() {
     let subdomain = Arc::new(Config {
         base_url: Some(BASE.to_string()),
         apps: Some(AppsDomain::parse("apps.test", Some(BASE), None).unwrap()),
+        default_gate: "public".into(),
         ..Config::local(dir.path().to_path_buf(), TOKEN)
     });
     let host = host_of(&subdomain, "members");
@@ -996,7 +998,7 @@ async fn cookies_from_the_other_mode_open_nothing_after_a_switch() {
 }
 
 fn path_mode_on(dir: &std::path::Path) -> Arc<Config> {
-    Arc::new(Config { base_url: Some(BASE.to_string()), ..Config::local(dir.to_path_buf(), TOKEN) })
+    Arc::new(Config { base_url: Some(BASE.to_string()), default_gate: "public".into(), ..Config::local(dir.to_path_buf(), TOKEN) })
 }
 
 // --- adversarial: the origin rule --------------------------------------------

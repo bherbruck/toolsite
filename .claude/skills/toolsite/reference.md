@@ -208,7 +208,7 @@ A gate decides whether a request arrives:
 | `public` | anyone |
 | `authenticated` | any signed-in account |
 | `restricted` | people given access to that app (`granted` is the old name and still works) |
-| `default` | whatever the site set in `TOOLSITE_DEFAULT_ACCESS` (`public` unless changed) |
+| `default` | whatever the site set in `TOOLSITE_DEFAULT_ACCESS` (`restricted` unless changed) |
 
 An app that names no gate is on `default`. An admin account passes every gate.
 A `[[route]]` applies a gate to a path prefix, longest match winning. A gate
@@ -295,7 +295,7 @@ told no.
 | `TOOLSITE_BASE_URL` | if clients sign in | Where the outside world reaches the server, e.g. `https://host.com`. Turns the OAuth server on and is what upload URLs are built from. Without it, URLs come back relative. |
 | `TOOLSITE_MCP_TOKEN` | if clients don't sign in | Static token for `/mcp` and the CLI. `Authorization: Bearer <token>`; `x-api-key` also accepted. |
 | `TOOLSITE_DATA_DIR` | no (default `/data`) | Where everything is stored. |
-| `TOOLSITE_DEFAULT_ACCESS` | no (default `public`) | The gate an app has until it sets its own: `public`, `authenticated` or `restricted` (`granted` still works). |
+| `TOOLSITE_DEFAULT_ACCESS` | no (default `restricted`) | The gate an app has until it sets its own: `public`, `authenticated` or `restricted` (`granted` still works). |
 | `TOOLSITE_LOGIN_<SLUG>_CLIENT_ID` / `_CLIENT_SECRET` | no | A sign-in provider. Presets `GOOGLE`, `GITHUB`, `MICROSOFT`, `ENTRA` (needs `_TENANT`); any other slug needs `_ISSUER`. Optional `_NAME`, `_ALLOW_DOMAIN`. Redirect URI to register: `https://<host>/auth/callback/<slug>`. |
 | `TOOLSITE_MAX_DB_MB` / `TOOLSITE_MAX_BLOB_MB` | no (default `4096`) | Ceilings on one SQLite file and one stored file, in MB. `0` means none. |
 | `TOOLSITE_BLOB_S3_ENDPOINT`, `_BUCKET`, `_ACCESS_KEY_ID`, `_SECRET_ACCESS_KEY`, `_REGION` | no | Store apps' files in an S3-compatible bucket instead of on the volume. A Railway bucket's unprefixed `ENDPOINT`, `BUCKET`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY`, `REGION` are accepted too. `TOOLSITE_BLOB_S3_PATH_STYLE=1` for path-style buckets. |

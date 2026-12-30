@@ -1831,8 +1831,8 @@ pub async fn reset_mfa(
     let outcome = tokio::task::spawn_blocking(move || crate::accounts::mfa::reset(&worker, &email)).await;
     match outcome {
         Ok(Ok((user_id, was_on))) => {
-            tracing::warn!(admin = %admin.email, email = %form.email, was_on, "two-step sign-in reset by an admin; all sessions of the account ended");
-            crate::platform::account::revoke_clients(&config, &user_id, &form.email, "two-step sign-in reset").await;
+            tracing::warn!(admin_id = %admin.id, user_id = %user_id, was_on, "two-step sign-in reset by an admin; all sessions of the account ended");
+            crate::platform::account::revoke_clients(&config, &user_id, "two-step sign-in reset").await;
             redirect_flash(
                 &back,
                 true,
@@ -2238,7 +2238,7 @@ pub async fn change_active(
     match outcome {
         Ok(Ok(user_id)) => {
             if !active {
-                crate::platform::account::revoke_clients(&config, &user_id, &email, "account disabled").await;
+                crate::platform::account::revoke_clients(&config, &user_id, "account disabled").await;
             }
             redirect_flash(
                 &back,
@@ -2293,7 +2293,7 @@ pub async fn change_platform_role(
         Ok(Ok(user_id)) => {
             tracing::info!(by = %admin.email, %email, is_admin, "platform role changed");
             if !is_admin {
-                crate::platform::account::revoke_clients(&config, &user_id, &email, "account is no longer an admin").await;
+                crate::platform::account::revoke_clients(&config, &user_id, "account is no longer an admin").await;
             }
             redirect_flash(&back, true, format!("{email} is now {}.", if is_admin { "an admin" } else { "a visitor" }))
         }

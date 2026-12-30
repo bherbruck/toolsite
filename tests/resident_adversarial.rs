@@ -47,7 +47,7 @@ async fn site_with(change: impl FnOnce(&mut Residents)) -> Site {
 /// A site at `base_url`, which is what turns on sign-in for MCP clients.
 async fn site_at(base_url: Option<&str>, change: impl FnOnce(&mut Residents)) -> Site {
     let dir = tempfile::tempdir().unwrap();
-    let mut config = Config::local(dir.path().to_path_buf(), "test-token");
+    let mut config = Config { default_gate: "public".into(), ..Config::local(dir.path().to_path_buf(), "test-token") };
     config.base_url = base_url.map(str::to_string);
     let mut residents = Residents::default();
     change(&mut residents);

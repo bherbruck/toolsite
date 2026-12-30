@@ -16,7 +16,7 @@ const HANDLER: &[u8] = include_bytes!("fixtures/handler.wasm");
 
 fn server() -> (TempDir, Arc<Config>) {
     let dir = tempfile::tempdir().unwrap();
-    let config = Arc::new(Config::local(dir.path().to_path_buf(), "test-token"));
+    let config = Arc::new(Config { default_gate: "public".into(), ..Config::local(dir.path().to_path_buf(), "test-token") });
     (dir, config)
 }
 
@@ -104,7 +104,7 @@ async fn a_handle_means_nothing_to_another_call_or_another_app() {
 #[tokio::test]
 async fn the_write_ceiling_stops_a_writer_and_nothing_is_stored() {
     let dir = tempfile::tempdir().unwrap();
-    let mut config = Config::local(dir.path().to_path_buf(), "test-token");
+    let mut config = Config { default_gate: "public".into(), ..Config::local(dir.path().to_path_buf(), "test-token") };
     config.blobs.max_write_bytes = 200 * 1024;
     let config = Arc::new(config);
     publish_handler(&config, "app");
@@ -204,6 +204,7 @@ async fn the_write_ceiling_counts_every_small_append() {
     let dir = tempfile::tempdir().unwrap();
     let config = Arc::new(Config {
         blobs: toolsite::runtime::blobs::Blobs { max_write_bytes: 10, ..toolsite::runtime::blobs::Blobs::local(0) },
+        default_gate: "public".into(),
         ..Config::local(dir.path().to_path_buf(), "test-token")
     });
     publish_handler(&config, "app");

@@ -2,8 +2,11 @@
 target
 **/target
 
-.git
-.env
+**/.git
+**/.env
+**/.env.*
+!**/.env.example
+**/.local
 data
 .claude
 

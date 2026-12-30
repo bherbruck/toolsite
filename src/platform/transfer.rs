@@ -1724,9 +1724,13 @@ mod tests {
     fn every_revocation_stays_revoked_in_a_copy() {
         on_blocking(|| {
             let ((_a, a), b) = (nested(), tempfile::tempdir().unwrap());
-            let original = fixture(&a);
+            // On a public site the app's own restrictions are what must
+            // survive the transfer. A restricted fallback would mask them.
+            let mut original = fixture(&a);
+            original.default_gate = "public".into();
             let revocations = revoke_everything(&original);
-            let copy = side(b.path().to_path_buf(), state::Backend::Files, None, None).unwrap();
+            let mut copy = side(b.path().to_path_buf(), state::Backend::Files, None, None).unwrap();
+            copy.default_gate = original.default_gate.clone();
             let report = export(&original, &copy, &Options::default()).unwrap();
             assert_eq!(report.differences(), 0, "{}", report.table());
             // Each side is asked once: asking spends a recovery code.

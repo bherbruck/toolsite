@@ -27,7 +27,7 @@ use crate::{
 };
 use axum::{
     body::Body,
-    extract::{Request, State},
+    extract::{MatchedPath, Request, State},
     http::{header, Method, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
@@ -77,11 +77,17 @@ fn found(location: &str) -> Response {
     (StatusCode::FOUND, [(header::LOCATION, location.to_string())]).into_response()
 }
 
+/// A path can contain an upload ticket or a preview token. Log the
+/// route template, or a fixed label when there was no match.
+pub(crate) fn route_for_log(request: &Request<Body>) -> &str {
+    request.extensions().get::<MatchedPath>().map_or("<unmatched>", MatchedPath::as_str)
+}
+
 fn not_found(why: &str, request: &Request<Body>, host: Option<&str>) -> Response {
     let header_names: Vec<&str> = request.headers().keys().map(|k| k.as_str()).collect();
     tracing::warn!(
         method = %request.method(),
-        path = %request.uri().path(),
+        path = route_for_log(request),
         host = host.unwrap_or("-"),
         headers = ?header_names,
         "404: {why}"
@@ -111,7 +117,7 @@ pub(crate) async fn route_by_host(State(config): State<Arc<Config>>, mut request
         Ok(host) => host,
         Err(why) => {
             let header_names: Vec<&str> = request.headers().keys().map(|k| k.as_str()).collect();
-            tracing::warn!(path = %request.uri().path(), headers = ?header_names, "400: {why}");
+            tracing::warn!(path = route_for_log(&request), headers = ?header_names, "400: {why}");
             return (StatusCode::BAD_REQUEST, "bad request").into_response();
         }
     };
@@ -174,10 +180,36 @@ fn foreign_write(config: &Config, app: &str, request: &Request<Body>) -> Option<
     tracing::warn!(
         app,
         method = %request.method(),
-        path = %request.uri().path(),
+        path = route_for_log(request),
         origin = ?request.headers().get(header::ORIGIN),
         fetch_site = ?request.headers().get("sec-fetch-site"),
         "403: a request that changes state, from a page on another origin"
     );
     Some((StatusCode::FORBIDDEN, "a page on another origin may not send this request").into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{routing::get, Router};
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn refusal_logs_use_the_route_template_without_the_preview_token() {
+        let app = Router::new().route(
+            "/preview/{token}",
+            get(|request: Request<Body>| async move {
+                assert_eq!(route_for_log(&request), "/preview/{token}");
+            }),
+        );
+        let request = Request::builder().uri("/preview/private?extra=value").body(Body::empty()).unwrap();
+        let response = app.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[test]
+    fn refusal_logs_never_fall_back_to_the_request_path() {
+        let request = Request::builder().uri("/unknown/private").body(Body::empty()).unwrap();
+        assert_eq!(route_for_log(&request), "<unmatched>");
+    }
 }

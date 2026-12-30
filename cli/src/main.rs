@@ -775,7 +775,7 @@ fn deploy(
         }
     }
 
-    let tarball = tar_gz(&project.web_root)?;
+    let tarball = archive_dir(&project.web_root, ArchiveKind::Web)?;
     let query = if project.spa { "?bundle&spa" } else { "?bundle" };
     let response = client
         .put(format!("{upload_url}{query}"))
@@ -805,7 +805,7 @@ fn deploy(
     // Kept by default: a bundle cannot be turned back into what built it, and
     // the next session would otherwise start from the rendered page.
     if keep_source {
-        match project_archive(&dir) {
+        match archive_dir(&dir, ArchiveKind::Source) {
             Ok(archive) => {
                 let mut request = client
                     .put(format!("{upload_url}?source"))
@@ -855,18 +855,18 @@ fn sql_archive(dir: &Path) -> Result<Vec<u8>> {
     Ok(encoder.finish()?)
 }
 
-/// Everything except what a package manager or compiler can restore, at
-/// any depth: a project's handler crate keeps its own `target`, and its
-/// front end its own `node_modules`.
-///
-/// A `dist` is skipped only beside a `package.json`, where a build makes it
-/// again. Without one, for a project with no build step, the dist directory
-/// *is* the source, and dropping it would send back an archive with the app
-/// missing from it.
-fn project_archive(dir: &Path) -> Result<Vec<u8>> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ArchiveKind {
+    Web,
+    Source,
+}
+
+/// Both uploads leave local settings and links on the developer's machine.
+/// A source archive keeps environment templates and omits generated files.
+fn archive_dir(dir: &Path, kind: ArchiveKind) -> Result<Vec<u8>> {
     let mut builder = tar::Builder::new(Vec::new());
     builder.follow_symlinks(false);
-    append_source(&mut builder, dir, Path::new(""))?;
+    append_files(&mut builder, dir, Path::new(""), kind)?;
     let tar = builder.into_inner()?;
 
     let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
@@ -874,15 +874,20 @@ fn project_archive(dir: &Path) -> Result<Vec<u8>> {
     Ok(encoder.finish()?)
 }
 
-fn append_source(builder: &mut tar::Builder<Vec<u8>>, dir: &Path, within: &Path) -> Result<()> {
-    const SKIP: [&str; 3] = ["node_modules", "target", ".git"];
-    let built = dir.join("package.json").is_file();
+fn append_files(builder: &mut tar::Builder<Vec<u8>>, dir: &Path, within: &Path, archive: ArchiveKind) -> Result<()> {
+    // Without a build step, dist may be the only copy of the app.
+    let source = archive == ArchiveKind::Source;
+    let built = source && dir.join("package.json").is_file();
     let mut entries = std::fs::read_dir(dir)?.collect::<std::io::Result<Vec<_>>>()?;
     entries.sort_by_key(|entry| entry.file_name());
     for entry in entries {
         let name = entry.file_name();
         let text = name.to_string_lossy();
-        if SKIP.contains(&text.as_ref()) || (built && text == "dist") {
+        if matches!(text.as_ref(), ".git" | ".local" | ".env")
+            || (text.starts_with(".env.") && !(source && text == ".env.example"))
+            || (source && matches!(text.as_ref(), "node_modules" | "target"))
+            || (built && text == "dist")
+        {
             continue;
         }
         let path = entry.path();
@@ -893,7 +898,7 @@ fn append_source(builder: &mut tar::Builder<Vec<u8>>, dir: &Path, within: &Path)
         let kind = entry.file_type()?;
         if kind.is_dir() {
             builder.append_dir(&inside, &path)?;
-            append_source(builder, &path, &inside)?;
+            append_files(builder, &path, &inside, archive)?;
         } else if kind.is_file() {
             builder.append_path_with_name(&path, &inside)?;
         }
@@ -956,19 +961,6 @@ fn find_upload_url(text: &str) -> Option<String> {
         .map(|word| word.trim_matches(|c| c == '\'' || c == '"'))
         .find(|word| word.contains("/upload/") && word.starts_with("http"))
         .map(str::to_string)
-}
-
-fn tar_gz(root: &Path) -> Result<Vec<u8>> {
-    let mut builder = tar::Builder::new(Vec::new());
-    // A link goes in as a link, which the server leaves out, rather than as
-    // whatever it points at outside the build.
-    builder.follow_symlinks(false);
-    builder.append_dir_all(".", root)?;
-    let tar = builder.into_inner()?;
-
-    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-    std::io::Write::write_all(&mut encoder, &tar)?;
-    Ok(encoder.finish()?)
 }
 
 fn print_pages(text: &str) {
@@ -1075,6 +1067,12 @@ mod tests {
             "web/dist/app.js",
             "web/node_modules/y.js",
             "vendor/.git/HEAD",
+            ".env",
+            ".env.example",
+            "web/.env.local",
+            "web/.env.production",
+            "web/.env.example",
+            "web/.local/config",
             "static/dist/index.html",
         ] {
             let path = root.join(file);
@@ -1082,7 +1080,7 @@ mod tests {
             std::fs::write(&path, file).unwrap();
         }
 
-        let bytes = project_archive(root).unwrap();
+        let bytes = archive_dir(root, ArchiveKind::Source).unwrap();
         let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(&bytes[..]));
         let mut names: Vec<String> = archive
             .entries()
@@ -1096,11 +1094,13 @@ mod tests {
         assert_eq!(
             names,
             [
+                ".env.example",
                 "handler/Cargo.toml",
                 "handler/src/lib.rs",
                 "package.json",
                 "src/App.tsx",
                 "static/dist/index.html",
+                "web/.env.example",
                 "web/package.json",
             ]
         );
@@ -1124,7 +1124,7 @@ mod tests {
         std::os::unix::fs::symlink("..", root.join("src/up")).unwrap();
         std::os::unix::fs::symlink(root, root.join("loop")).unwrap();
 
-        let bytes = project_archive(root).unwrap();
+        let bytes = archive_dir(root, ArchiveKind::Source).unwrap();
         let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(&bytes[..]));
         let mut names = Vec::new();
         for entry in archive.entries().unwrap() {
@@ -1137,9 +1137,8 @@ mod tests {
         names.sort();
         assert_eq!(names, ["src", "src/main.ts"]);
 
-        // The bundle a build makes: a link goes in as a link, never as the
-        // file it points at.
-        let bytes = tar_gz(root).unwrap();
+        // The same rule applies to the web bundle.
+        let bytes = archive_dir(root, ArchiveKind::Web).unwrap();
         let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(&bytes[..]));
         for entry in archive.entries().unwrap() {
             let mut entry = entry.unwrap();
@@ -1151,13 +1150,16 @@ mod tests {
 
     #[test]
     fn a_tarball_round_trips() {
-        let dir = std::env::temp_dir().join("toolsite-cli-tar-test");
-        let _ = std::fs::remove_dir_all(&dir);
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
         std::fs::create_dir_all(dir.join("assets")).unwrap();
         std::fs::write(dir.join("index.html"), "<h1>hi</h1>").unwrap();
         std::fs::write(dir.join("assets/app.js"), "console.log(1)").unwrap();
 
-        let bytes = tar_gz(&dir).unwrap();
+        for file in [".env", ".env.example", "assets/.env.local", "assets/.env.production"] {
+            std::fs::write(dir.join(file), "local").unwrap();
+        }
+        let bytes = archive_dir(dir, ArchiveKind::Web).unwrap();
         let decoder = flate2::read::GzDecoder::new(&bytes[..]);
         let mut archive = tar::Archive::new(decoder);
         let mut names: Vec<String> = archive

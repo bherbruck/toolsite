@@ -24,7 +24,7 @@ pub fn write(root: &Path, name: &str) -> Result<()> {
     std::fs::write(root.join("src/main.tsx"), MAIN_TSX)?;
     std::fs::write(root.join("src/App.tsx"), app_tsx(name))?;
     std::fs::write(root.join("src/index.css"), INDEX_CSS)?;
-    std::fs::write(root.join(".gitignore"), "node_modules/\ndist/\n")?;
+    std::fs::write(root.join(".gitignore"), "node_modules/\ndist/\n.env\n.env.*\n!.env.example\n.local\n")?;
     Ok(())
 }
 
