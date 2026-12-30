@@ -92,6 +92,8 @@ fn strip_hop_headers(headers: &mut HeaderMap) -> Result<bool, ()> {
         "trailer",
         "transfer-encoding",
         "upgrade",
+        "x-toolsite-probe",
+        "x-toolsite-proof",
         TOKEN_HEADER,
     ] {
         headers.remove(name);
@@ -130,6 +132,20 @@ fn prepare(request: &mut Request, target: SocketAddr, token: &str) -> Result<Opt
     } else {
         None
     };
+    // HTTP/2 permits splitting Cookie across multiple fields. RFC 9113
+    // requires combining them with "; " when translating to HTTP/1.1.
+    if request.version() == Version::HTTP_2 && request.headers().get_all(header::COOKIE).iter().count() > 1 {
+        let cookies = request
+            .headers()
+            .get_all(header::COOKIE)
+            .iter()
+            .map(|value| value.to_str().map_err(|_| bad))
+            .collect::<Result<Vec<_>, _>>()?
+            .join("; ");
+        let mut value = HeaderValue::from_str(&cookies).map_err(|_| bad)?;
+        value.set_sensitive(true);
+        request.headers_mut().insert(header::COOKIE, value);
+    }
     let headers = request.headers_mut();
     let untrusted: Vec<_> = headers
         .keys()
@@ -221,6 +237,7 @@ mod tests {
         let mut request = Request::post("https://notes.example.org:9443/p/notes/save?x=a%2Bb")
             .version(Version::HTTP_2)
             .header("cookie", "app=test")
+            .header("cookie", "context=notes")
             .header("authorization", "Bearer example")
             .header("x-forwarded-for", "example")
             .header("x-toolsite-probe", "example")
@@ -237,7 +254,7 @@ mod tests {
         let headers = request.headers();
         assert_eq!(headers.len(), 4);
         assert_eq!(headers[header::HOST], "notes.example.org:9443");
-        assert_eq!(headers[header::COOKIE], "app=test");
+        assert_eq!(headers[header::COOKIE], "app=test; context=notes");
         assert_eq!(headers[header::AUTHORIZATION], "Bearer example");
         assert_eq!(headers[TOKEN_HEADER], "internal");
         assert!(headers[TOKEN_HEADER].is_sensitive());
@@ -307,6 +324,41 @@ mod tests {
         assert!(!response.headers().contains_key("custom"));
         assert!(!response.headers().contains_key(TOKEN_HEADER));
         assert_eq!(to_bytes(response.into_body(), 10).await.unwrap(), "hello");
+    }
+
+    #[tokio::test]
+    async fn the_first_event_arrives_while_the_stream_is_still_open() {
+        let worker = serve(Router::new().fallback(|| async {
+            let event = Ok::<_, std::convert::Infallible>("data: ready\n\n");
+            Body::from_stream(futures_util::stream::iter([event]).chain(futures_util::stream::pending()))
+        }))
+        .await;
+        let request = Request::get("/p/notes/events")
+            .header("host", "notes.example")
+            .body(Body::empty())
+            .unwrap();
+        timeout(Duration::from_secs(5), async {
+            let response = forward(request, worker, "internal").await;
+            let mut events = response.into_body().into_data_stream();
+            assert_eq!(events.next().await.unwrap().unwrap(), "data: ready\n\n");
+        })
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_declined_websocket_stays_an_http_response() {
+        let worker = serve(Router::new().fallback(|| async { (StatusCode::FORBIDDEN, "denied") })).await;
+        let request = Request::get("/p/notes")
+            .header("host", "notes.example")
+            .header("connection", "upgrade")
+            .header("upgrade", "websocket")
+            .body(Body::empty())
+            .unwrap();
+        let response = forward(request, worker, "internal").await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        assert!(!response.headers().contains_key(header::UPGRADE));
+        assert_eq!(to_bytes(response.into_body(), 16).await.unwrap(), "denied");
     }
 
     #[tokio::test]
