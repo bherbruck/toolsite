@@ -31,3 +31,28 @@ To recreate it in the [Railway template editor](https://railway.com/workspace/te
 Leave the config file path empty. The [legacy service config](railway.json) is for older installations. New templates define the settings directly in the editor. Use the variables in a fresh template only. Railway evaluates the key generator separately for each installation.
 
 Choose **Create Template** and copy the share URL. A [deploy button](https://docs.railway.com/templates/publish-and-share#deploy-on-railway-button) can use that URL before a marketplace listing. Test a fresh deployment and confirm that the account, authenticator and first app survive a redeploy before submitting a listing.
+
+## PostgreSQL template
+
+[postgres.template.json](postgres.template.json) is the configuration for a
+new site using both PostgreSQL backends. It defines three services, three
+persistent volumes and one bucket. Each of these can incur Railway charges.
+The smaller [single-service configuration](template.json) remains available.
+
+| Resource | Purpose |
+| --- | --- |
+| Toolsite | One web service on port 8080 with a volume for SQLite apps |
+| PlatformDB | Accounts, permissions and site metadata |
+| AppsDB | A separate PostgreSQL 16 server for apps that opt in |
+| Bucket | Published bundles, handlers and app files |
+
+Only Toolsite gets a public domain. Both databases use Railway private
+networking. The template generates separate passwords and a site key for
+each installation. Save these and configure backups before storing real data.
+
+An app still starts on SQLite unless its author selects PostgreSQL in
+`toolsite.toml` before deploying migrations. See the
+[app setup guide](../../docs/reference.md#postgresql-for-individual-apps)
+and [recovery requirements](../../docs/backup.md#recovering-postgresql-apps).
+Use a new project for a new installation. Existing sites need the
+[platform migration procedure](../../docs/reference.md#postgres-on-railway).

@@ -1,0 +1,148 @@
+{
+  "services": {
+    "b476151b-0304-4cdf-8289-710a27ca6831": {
+      "name": "Toolsite",
+      "icon": "https://raw.githubusercontent.com/bherbruck/toolsite/main/assets/brand/icon.png",
+      "source": {
+        "repo": "https://github.com/bherbruck/toolsite",
+        "branch": "main"
+      },
+      "build": {
+        "builder": "DOCKERFILE",
+        "dockerfilePath": "Dockerfile"
+      },
+      "deploy": {
+        "healthcheckPath": "/healthz",
+        "healthcheckTimeout": 120,
+        "restartPolicyType": "ON_FAILURE",
+        "restartPolicyMaxRetries": 5,
+        "requiredMountPath": "/data"
+      },
+      "networking": {
+        "serviceDomains": {
+          "<hasDomain>": {
+            "port": 8080
+          }
+        }
+      },
+      "volumeMounts": {
+        "b476151b-0304-4cdf-8289-710a27ca6831": {
+          "mountPath": "/data"
+        }
+      },
+      "variables": {
+        "PORT": {
+          "defaultValue": "8080"
+        },
+        "TOOLSITE_BASE_URL": {
+          "defaultValue": "https://${{RAILWAY_PUBLIC_DOMAIN}}"
+        },
+        "TOOLSITE_DATA_DIR": {
+          "defaultValue": "/data"
+        },
+        "TOOLSITE_DEFAULT_ACCESS": {
+          "defaultValue": "restricted"
+        },
+        "TOOLSITE_REQUIRE_MFA": {
+          "defaultValue": "admins"
+        },
+        "TOOLSITE_SECRET_KEY": {
+          "defaultValue": "${{secret(42, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+/\")}}${{secret(1, \"AEIMQUYcgkosw048\")}}=",
+          "description": "Generated once for this installation. Back it up separately from the data volume and keep it on redeploy.",
+          "preserveExisting": true
+        },
+        "TOOLSITE_BLOB_S3_PATH_STYLE": {
+          "defaultValue": "1"
+        },
+        "TOOLSITE_BLOB_S3_ACCESS_KEY_ID": {
+          "defaultValue": "${{Bucket.ACCESS_KEY_ID}}"
+        },
+        "TOOLSITE_BLOB_S3_SECRET_ACCESS_KEY": {
+          "defaultValue": "${{Bucket.SECRET_ACCESS_KEY}}"
+        },
+        "TOOLSITE_BLOB_S3_REGION": {
+          "defaultValue": "${{Bucket.REGION}}"
+        },
+        "TOOLSITE_BLOB_S3_ENDPOINT": {
+          "defaultValue": "${{Bucket.ENDPOINT}}"
+        },
+        "TOOLSITE_BLOB_S3_BUCKET": {
+          "defaultValue": "${{Bucket.BUCKET}}"
+        },
+        "DATABASE_URL": {
+          "defaultValue": "postgres://toolsite:${{PlatformDB.POSTGRES_PASSWORD}}@${{PlatformDB.RAILWAY_PRIVATE_DOMAIN}}:5432/toolsite?sslmode=disable"
+        },
+        "TOOLSITE_APPS_DATABASE_URL": {
+          "defaultValue": "postgres://toolsite_apps:${{AppsDB.POSTGRES_PASSWORD}}@${{AppsDB.RAILWAY_PRIVATE_DOMAIN}}:5432/toolsite_apps?sslmode=disable"
+        }
+      }
+    },
+    "54d28b0c-8fb0-467b-b36b-3cecbb66635d": {
+      "name": "PlatformDB",
+      "source": {
+        "image": "postgres:16"
+      },
+      "volumeMounts": {
+        "54d28b0c-8fb0-467b-b36b-3cecbb66635d": {
+          "mountPath": "/var/lib/postgresql/data"
+        }
+      },
+      "variables": {
+        "POSTGRES_PASSWORD": {
+          "defaultValue": "${{secret(40, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\")}}",
+          "preserveExisting": true
+        },
+        "POSTGRES_USER": {
+          "defaultValue": "toolsite"
+        },
+        "POSTGRES_DB": {
+          "defaultValue": "toolsite"
+        },
+        "PGDATA": {
+          "defaultValue": "/var/lib/postgresql/data/pgdata"
+        }
+      },
+      "deploy": {
+        "requiredMountPath": "/var/lib/postgresql/data",
+        "restartPolicyType": "ON_FAILURE",
+        "restartPolicyMaxRetries": 5
+      }
+    },
+    "78514740-686b-4b54-855c-4f2379bc16ce": {
+      "name": "AppsDB",
+      "source": {
+        "image": "postgres:16"
+      },
+      "volumeMounts": {
+        "78514740-686b-4b54-855c-4f2379bc16ce": {
+          "mountPath": "/var/lib/postgresql/data"
+        }
+      },
+      "variables": {
+        "POSTGRES_PASSWORD": {
+          "defaultValue": "${{secret(40, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\")}}",
+          "preserveExisting": true
+        },
+        "POSTGRES_USER": {
+          "defaultValue": "toolsite_apps"
+        },
+        "POSTGRES_DB": {
+          "defaultValue": "toolsite_apps"
+        },
+        "PGDATA": {
+          "defaultValue": "/var/lib/postgresql/data/pgdata"
+        }
+      },
+      "deploy": {
+        "requiredMountPath": "/var/lib/postgresql/data",
+        "restartPolicyType": "ON_FAILURE",
+        "restartPolicyMaxRetries": 5
+      }
+    }
+  },
+  "buckets": {
+    "6897b3e4-40f3-443c-a27b-33ac7b989def": {
+      "name": "Bucket"
+    }
+  }
+}
