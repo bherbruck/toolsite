@@ -69,7 +69,7 @@ class ChartTest(unittest.TestCase):
             self.assertFalse(pod["automountServiceAccountToken"])
             [container] = pod["containers"]
             self.assertNotIn("nodeSelector", pod)
-            self.assertEqual(container["image"], "ghcr.io/bherbruck/toolsite:v0.2.0")
+            self.assertEqual(container["image"], "ghcr.io/bherbruck/toolsite:v0.2.1")
             settings = env(container)
             self.assertEqual(settings["TOOLSITE_ROLE"], "control,edge" if control else "worker")
             self.assertEqual(settings["PORT"], "8080" if control else "8081")

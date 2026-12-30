@@ -1,7 +1,7 @@
 # Paste into a new Coolify Service. The URL follows the domain assigned to port 8080.
 services:
   toolsite:
-    image: ghcr.io/bherbruck/toolsite:v0.2.0
+    image: ghcr.io/bherbruck/toolsite:v0.2.1
     restart: unless-stopped
     expose:
       - "8080"

@@ -30,14 +30,14 @@ Use verified TLS for both databases. If your bucket needs path-style URLs, add `
    ```sh
    docker run --rm --env-file /secure/toolsite.env \
      -e TOOLSITE_DATA_DIR=/tmp/toolsite \
-     ghcr.io/bherbruck/toolsite:v0.2.0 toolsite user add you@example.com --admin
+     ghcr.io/bherbruck/toolsite:v0.2.1 toolsite user add you@example.com --admin
    ```
 
 3. Open the private setup link it prints. Connect your AI client to `https://tools.example.com/mcp` using your own domain. Apps share the site's browser origin, so give publishing access only to trusted authors.
 
 ### What runs here
 
-The Dockerfile and admin command use the same [prebuilt Linux image](https://github.com/bherbruck/toolsite/releases/tag/v0.2.0). Update both references together.
+The Dockerfile and admin command use the same [prebuilt Linux image](https://github.com/bherbruck/toolsite/releases/tag/v0.2.1). Update both references together.
 
 - Vercel can stop idle instances. Treat `/tmp/toolsite` as scratch space. The HTTP role runs no scheduled jobs, resident apps or extra port listeners.
 - For each app that uses SQL, add the following to `toolsite.toml` before its first migration.

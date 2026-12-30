@@ -3,7 +3,7 @@
     "b476151b-0304-4cdf-8289-710a27ca6831": {
       "name": "Toolsite",
       "source": {
-        "image": "ghcr.io/bherbruck/toolsite:v0.2.0"
+        "image": "ghcr.io/bherbruck/toolsite:v0.2.1"
       },
       "deploy": {
         "healthcheckPath": "/healthz",

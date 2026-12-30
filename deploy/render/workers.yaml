@@ -4,7 +4,7 @@ services:
   name: toolsite
   runtime: image
   image:
-    url: ghcr.io/bherbruck/toolsite:v0.2.0
+    url: ghcr.io/bherbruck/toolsite:v0.2.1
   region: oregon
   plan: standard
   envVars:
@@ -34,7 +34,7 @@ services:
   name: toolsite-workers
   runtime: image
   image:
-    url: ghcr.io/bherbruck/toolsite:v0.2.0
+    url: ghcr.io/bherbruck/toolsite:v0.2.1
   region: oregon
   plan: standard
   envVars:
