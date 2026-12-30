@@ -1,0 +1,60 @@
+name: Railway container
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/railway-image.yml
+      - .dockerignore
+      - Dockerfile
+      - Cargo.toml
+      - Cargo.lock
+      - src/**
+      - migrations/**
+      - wit/**
+      - templates/**
+      - assets/**
+      - examples/**
+      - scripts/smoke-container.sh
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: railway-container
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - name: Build the Linux image for Railway
+        run: |
+          docker buildx build --platform linux/amd64 --load \
+            --cache-from type=gha,scope=railway \
+            --cache-to type=gha,scope=railway,mode=max,ignore-error=true \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.licenses=AGPL-3.0-only" \
+            --tag toolsite:smoke .
+      - name: Verify startup and persistence across restarts
+        run: scripts/smoke-container.sh toolsite:smoke
+      - name: Push the tested image to GHCR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag toolsite:smoke "$image:railway-$GITHUB_SHA"
+          docker push "$image:railway-$GITHUB_SHA"
+          docker tag toolsite:smoke "$image:railway"
+          docker push "$image:railway"
