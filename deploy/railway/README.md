@@ -1,9 +1,11 @@
 # Toolsite on Railway
 
-The [Railway template](https://railway.com/new/template/cpGzTT) creates a fresh
+The [Railway template](https://railway.com/new/template/TrkPi9) creates a fresh
 installation with a public HTTPS address. Review the estimated charges before
 deploying. Wait for **Toolsite**, **PlatformDB** and **AppsDB** to be healthy.
-The first build compiles the server from source.
+Railway pulls the prebuilt image `ghcr.io/bherbruck/toolsite:v0.1.0` from
+[GitHub Container Registry](https://github.com/bherbruck/toolsite/pkgs/container/toolsite).
+The version stays pinned until you change the image tag.
 
 ## First sign-in
 

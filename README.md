@@ -22,7 +22,7 @@ Run Docker and your agent on the same computer.
 
 ### On a server
 
-[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/new/template/cpGzTT)
+[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/new/template/TrkPi9)
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/bherbruck/toolsite)
 
 [Railway](deploy/railway/README.md) creates Toolsite, two private PostgreSQL services and a bucket. [Render](deploy/README.md#render) uses one paid service with persistent storage. Review costs before deploying.
