@@ -390,3 +390,125 @@ impl Edge {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Config, platform::streams::tests::Site, runtime::connections::Hub};
+    use tokio::net::TcpListener;
+
+    async fn pair() -> (Stream, Stream) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let a = tokio::net::TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let (b, _) = listener.accept().await.unwrap();
+        (
+            Stream {
+                socket: a,
+                key: [1; 32],
+            },
+            Stream {
+                socket: b,
+                key: [1; 32],
+            },
+        )
+    }
+
+    #[tokio::test]
+    async fn flood_is_bounded_even_before_a_writer_starts() {
+        let (a, b) = pair().await;
+        let limits = Limits {
+            udp_queued_bytes: 96,
+            ..Default::default()
+        };
+        let (tx, writer, _) = split(a, &limits, true);
+        let (_, _, mut rx) = split(b, &limits, false);
+        let peer = "[fd01::10]:10000".parse().unwrap();
+        for n in 0..2000 {
+            let frame = Frame {
+                flow: 53,
+                peer,
+                bytes: vec![n as u8; 32],
+            };
+            assert_eq!(tx.enqueue(frame, None), n < 3);
+        }
+        assert_eq!(tx.room.available_permits(), 0);
+        let task = tokio::spawn(writer.run());
+        for n in 0..3 {
+            let packet = rx.read().await.unwrap();
+            assert_eq!((packet.peer, packet.flow, packet.bytes), (peer, 53, vec![n; 32]));
+        }
+        assert_eq!(tx.room.available_permits(), 96);
+        drop(tx);
+        task.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn invalid_tag_and_oversize_header_close_the_tunnel() {
+        for len in [0, MAX_MESSAGE_BYTES + 1] {
+            let (mut a, b) = pair().await;
+            let (_, _, mut rx) = split(b, &Limits::default(), false);
+            let mut bytes = [0u8; HEADER + 32];
+            bytes[26..HEADER].copy_from_slice(&(len as u32).to_be_bytes());
+            a.socket.write_all(&bytes).await.unwrap();
+            assert_eq!(rx.read().await.err().unwrap().kind(), io::ErrorKind::InvalidData);
+        }
+    }
+
+    async fn recv(socket: &UdpSocket) -> String {
+        let mut bytes = [0; 256];
+        let size = timeout(Duration::from_secs(90), socket.recv(&mut bytes))
+            .await
+            .unwrap()
+            .unwrap();
+        String::from_utf8(bytes[..size].to_vec()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn two_udp_devices_share_one_tunnel_with_separate_flows_and_a_shared_ip_limit() {
+        let site = Site::new().await;
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = Config::local(dir.path().to_owned(), "edge");
+        config.connections = Arc::new(Hub::new(Limits {
+            per_ip: 2,
+            ..Default::default()
+        }));
+        let edge = AppState {
+            config: Arc::new(config),
+            runtime: site.state.runtime.clone(),
+        };
+        let public = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
+        let link = Link::new(public.clone(), site.open(None).await, &edge.config.connections.limits);
+        let mut ids = Vec::new();
+        let mut devices = Vec::new();
+        for n in 0..3 {
+            let device = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+            device.connect(public.local_addr().unwrap()).await.unwrap();
+            let peer = device.local_addr().unwrap();
+            link.forward(&edge, "chat", peer, b"remote\n".to_vec());
+            if n < 2 {
+                let id = recv(&device).await;
+                assert!(id.starts_with("id:"), "{id}");
+                ids.push(id);
+                assert_eq!(recv(&device).await, format!("{peer}\n"));
+            } else {
+                assert_eq!(link.flows.lock().unwrap().len(), 2);
+                assert!(
+                    timeout(Duration::from_millis(100), device.recv(&mut [0; 32]))
+                        .await
+                        .is_err()
+                );
+            }
+            devices.push(device);
+        }
+        assert_ne!(ids[0], ids[1]);
+        for (n, device) in devices.iter().take(2).enumerate() {
+            let data = format!("device {n}");
+            link.forward(&edge, "chat", device.local_addr().unwrap(), data.clone().into_bytes());
+            assert_eq!(recv(device).await, data);
+        }
+        site.guard.drain().await;
+        timeout(Duration::from_secs(2), link.sender.tx.closed()).await.unwrap();
+    }
+}

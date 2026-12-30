@@ -269,8 +269,34 @@ pub async fn listen_worker(state: AppState, http: SocketAddr) -> io::Result<Work
         stop: stop.clone(),
         task: None,
     };
-    if state.config.stores.role != Role::Worker || state.config.ports.mappings.is_empty() {
+    if state.config.ports.mappings.is_empty() {
         return Ok(guard);
+    }
+    match state.config.stores.role {
+        Role::Edge | Role::ControlEdge => {
+            // Public listeners stop on cluster drain. Keep the gateway alive
+            // for the TCP splices that still hold edge admission slots.
+            let cluster = state.config.stores.cluster.clone().ok_or_else(invalid)?;
+            guard.task = Some(tokio::spawn(async move {
+                stop.cancelled().await;
+                cluster.drain();
+                let config = state.config;
+                let _ = timeout(Duration::from_secs(10), async {
+                    while config
+                        .ports
+                        .mappings
+                        .iter()
+                        .any(|m| config.connections.open(&m.app) > 0)
+                    {
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                    }
+                })
+                .await;
+            }));
+            return Ok(guard);
+        }
+        Role::Worker => {}
+        _ => return Ok(guard),
     }
     let runner = state.config.stores.runner.as_ref().ok_or_else(invalid)?;
     let ip = worker_ip(runner.address.as_deref().ok_or_else(invalid)?).map_err(io::Error::other)?;
@@ -312,3 +338,6 @@ pub async fn listen_worker(state: AppState, http: SocketAddr) -> io::Result<Work
     }));
     Ok(guard)
 }
+
+#[cfg(test)]
+pub(super) mod tests;

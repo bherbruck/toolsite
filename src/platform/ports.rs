@@ -109,7 +109,7 @@ pub async fn admits(config: &Config, app: &str, socket: PortSocket) -> bool {
 /// the owner's promise that the port works.
 pub async fn listen(config: Arc<Config>, runtime: Arc<Runtime>) -> std::io::Result<Vec<SocketAddr>> {
     use crate::state::placement::Role;
-    if matches!(config.stores.role, Role::Worker | Role::Http) {
+    if matches!(config.stores.role, Role::Worker | Role::Http | Role::Control) {
         return Ok(Vec::new());
     }
     let state = AppState { config: config.clone(), runtime };
@@ -121,17 +121,34 @@ pub async fn listen(config: Arc<Config>, runtime: Arc<Runtime>) -> std::io::Resu
             PortProtocol::Tcp => {
                 let listener = tokio::net::TcpListener::bind(addr).await?;
                 bound.push(listener.local_addr()?);
-                tokio::spawn(crate::platform::tcp::serve(state.clone(), listener, app.clone(), socket));
+                serve_until_draining(&config, crate::platform::tcp::serve(state.clone(), listener, app.clone(), socket));
             }
             PortProtocol::Udp => {
                 let udp = tokio::net::UdpSocket::bind(addr).await?;
                 bound.push(udp.local_addr()?);
-                tokio::spawn(crate::platform::udp::serve(state.clone(), udp, app.clone(), socket));
+                serve_until_draining(&config, crate::platform::udp::serve(state.clone(), udp, app.clone(), socket));
             }
         }
         tracing::info!(app = %app, port = %socket, "listening for the app's connections");
     }
     Ok(bound)
+}
+
+// Closing the listeners leaves accepted TCP connections alive until the
+// edge finishes draining. Dropping the UDP listener closes its tunnel.
+fn serve_until_draining(config: &Config, serve: impl Future<Output = ()> + Send + 'static) {
+    let stop = config.stores.cluster.as_ref().map(|cluster| cluster.draining.clone());
+    tokio::spawn(async move {
+        if let Some(stop) = stop {
+            tokio::select! {
+                biased;
+                _ = stop.cancelled() => {},
+                _ = serve => {},
+            }
+        } else {
+            serve.await;
+        }
+    });
 }
 
 #[cfg(test)]
