@@ -1,10 +1,24 @@
 # [![Toolsite. Talk apps into existence.](assets/brand/readme.png)](docs/getting-started.md)
 
-Toolsite is a self-hosted platform for internal apps. Describe an app to your AI assistant and it publishes a working version to Toolsite. Open the link, try it out and ask for changes in the same chat.
+**Give everyone at work a way to build the apps they need.** Tell your AI assistant what you want, open the working app, then ask for changes in the same chat. IT manages sign-in, publishing and access for the whole company in one place. SSO is included.
 
-Your warehouse team can build its own order form without buying another subscription. IT decides who can publish apps and who can use them across the company.
+## On a server
 
-[Try it locally](#on-your-computer) · [Deploy for a team](#on-a-server) · [Connect your AI](#connect-your-ai) · [Documentation](docs/)
+[![Deploy to Railway](assets/brand/deploy/railway.svg)](https://railway.com/new/template/TrkPi9)
+[![Deploy to Render](assets/brand/deploy/render.svg)](https://render.com/deploy?repo=https://github.com/bherbruck/toolsite)
+[![Deploy to Vercel](assets/brand/deploy/vercel.svg)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fbherbruck%2Ftoolsite%2Ftree%2Fmain%2Fdeploy%2Fvercel&env=PORT,TOOLSITE_BASE_URL,TOOLSITE_SECRET_KEY,DATABASE_URL,TOOLSITE_APPS_DATABASE_URL,TOOLSITE_BLOB_S3_ENDPOINT,TOOLSITE_BLOB_S3_BUCKET,TOOLSITE_BLOB_S3_REGION,TOOLSITE_BLOB_S3_ACCESS_KEY_ID,TOOLSITE_BLOB_S3_SECRET_ACCESS_KEY&envDefaults=%7B%22PORT%22%3A%228080%22,%22TOOLSITE_BLOB_S3_REGION%22%3A%22auto%22%7D&envDescription=Use%20a%20stable%20HTTPS%20origin,%20two%20PostgreSQL%20servers%20and%20a%20private%20S3-compatible%20bucket.&envLink=https%3A%2F%2Fgithub.com%2Fbherbruck%2Ftoolsite%2Ftree%2Fmain%2Fdeploy%2Fvercel%23settings)
+
+[![Deploy to Fly.io](assets/brand/deploy/fly.svg)](deploy/README.md#flyio)
+[![Deploy to Coolify](assets/brand/deploy/coolify.svg)](deploy/README.md#coolify)
+[![Deploy to Dokploy](assets/brand/deploy/dokploy.svg)](deploy/README.md#dokploy)
+
+[![Deploy to Kubernetes](assets/brand/deploy/helm.svg)](deploy/README.md#kubernetes)
+[![Deploy to Docker/VPS](assets/brand/deploy/compose.svg)](deploy/README.md#docker-compose)
+[![Download binaries](assets/brand/deploy/downloads.svg)](deploy/README.md#native-downloads)
+
+[Railway](deploy/railway/README.md) sets up PostgreSQL and file storage. [Render](deploy/README.md#render) starts with one persistent disk. [Vercel](deploy/vercel/README.md#deploy) runs HTTP apps and MCP with your own PostgreSQL services and bucket. Check costs before creating services.
+
+[Try it locally](#on-your-computer) · [Ask an agent to set it up](#deploy-with-an-agent) · [Connect your AI](#connect-your-ai) · [All deployment options](deploy/README.md)
 
 ![The Toolsite dashboard with Finance, Operations and Sales projects and six restricted apps](docs/images/apps.png)
 
@@ -20,25 +34,7 @@ Run Docker and your agent on the same computer.
 >
 > Keep it on localhost. Verify the installation and show me how to create my admin account privately. Give me the site and connector URLs.
 
-### On a server
-
-The Railway, Render and Vercel buttons open deployment templates. Review costs before confirming. The other buttons take you to setup instructions or downloads.
-
-[![Deploy to Railway](assets/brand/deploy/railway.svg)](https://railway.com/new/template/TrkPi9)
-[![Deploy to Render](assets/brand/deploy/render.svg)](https://render.com/deploy?repo=https://github.com/bherbruck/toolsite)
-[![Deploy to Vercel](assets/brand/deploy/vercel.svg)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fbherbruck%2Ftoolsite%2Ftree%2Fmain%2Fdeploy%2Fvercel&env=PORT,TOOLSITE_BASE_URL,TOOLSITE_SECRET_KEY,DATABASE_URL,TOOLSITE_APPS_DATABASE_URL,TOOLSITE_BLOB_S3_ENDPOINT,TOOLSITE_BLOB_S3_BUCKET,TOOLSITE_BLOB_S3_REGION,TOOLSITE_BLOB_S3_ACCESS_KEY_ID,TOOLSITE_BLOB_S3_SECRET_ACCESS_KEY&envDefaults=%7B%22PORT%22%3A%228080%22,%22TOOLSITE_BLOB_S3_REGION%22%3A%22auto%22%7D&envDescription=Use%20a%20stable%20HTTPS%20origin,%20two%20PostgreSQL%20servers%20and%20a%20private%20S3-compatible%20bucket.&envLink=https%3A%2F%2Fgithub.com%2Fbherbruck%2Ftoolsite%2Ftree%2Fmain%2Fdeploy%2Fvercel%23settings)
-
-[![Deploy to Fly.io](assets/brand/deploy/fly.svg)](deploy/README.md#flyio)
-[![Deploy to Coolify](assets/brand/deploy/coolify.svg)](deploy/README.md#coolify)
-[![Deploy to Dokploy](assets/brand/deploy/dokploy.svg)](deploy/README.md#dokploy)
-
-[![Deploy to Kubernetes](assets/brand/deploy/helm.svg)](deploy/README.md#kubernetes)
-[![Deploy to Docker/VPS](assets/brand/deploy/compose.svg)](deploy/README.md#docker-compose)
-[![Download binaries](assets/brand/deploy/downloads.svg)](deploy/README.md#native-downloads)
-
-Choose [Railway](deploy/railway/README.md) for separate PostgreSQL databases for Toolsite and your apps, or [Render](deploy/README.md#render) for one service with a persistent disk. [Vercel](deploy/vercel/README.md#deploy) runs HTTP apps and MCP on its beta Container Runtime. Bring two PostgreSQL services and an S3-compatible bucket. Choose a persistent server for SQLite, schedules or resident apps.
-
-To have your agent deploy Toolsite, give it this prompt.
+### Deploy with an agent
 
 > Deploy Toolsite using https://github.com/bherbruck/toolsite/blob/main/docs/agent-setup.md#remote
 >
