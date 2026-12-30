@@ -73,7 +73,8 @@ fn session<T>(
     let end = deadline.map_or(end, |d| d.min(end));
     let timeout = || "PostgreSQL app operation timed out".to_string();
     wait_in_place(async {
-        let (app, mut raw) = tokio::time::timeout_at(end.into(), async {
+        let (_permit, app, mut raw) = tokio::time::timeout_at(end.into(), async {
+            let permit = provider.permit().await?;
             let app = provider.app(id).await?;
             let pool = if scope.is_some() {
                 &app.scoped
@@ -84,7 +85,7 @@ fn session<T>(
                 .get()
                 .await
                 .map_err(|_| "cannot connect to app database".to_string())?;
-            Ok::<_, String>((app, deadpool_postgres::Object::take(raw)))
+            Ok::<_, String>((permit, app, deadpool_postgres::Object::take(raw)))
         })
         .await
         .map_err(|_| timeout())??;
@@ -151,7 +152,7 @@ pub(super) fn batch(
     deadline: Option<Instant>,
 ) -> Result<Vec<u64>, String> {
     session(config, id, identity, scope, deadline, async |tx, _| {
-        sql::batch(tx.client(), statements).await
+        sql::batch(tx.client(), statements, scope.is_some()).await
     })
 }
 

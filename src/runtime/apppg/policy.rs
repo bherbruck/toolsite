@@ -286,3 +286,28 @@ pub async fn regenerate(client: &Client, app: &App, meta: &PageMeta) -> Result<R
     }
     Ok(Regenerated { generated, notes, salt })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn postgres_identifiers_do_not_alias_truncated_or_reserved_views() {
+        assert!(identifier(&"a".repeat(63)).is_ok());
+        assert!(identifier(&"a".repeat(64)).is_err());
+        assert!(view_name("TS_internal").is_err());
+        assert!(view_name("my_notes").is_ok());
+    }
+
+    #[test]
+    fn postgres_predicates_match_identity_calls_but_preserve_literals() {
+        assert_eq!(
+            predicate("owner_id = current_user() AND label = 'current_user()'").unwrap(),
+            "owner_id = toolsite.user_id() AND label = 'current_user()'"
+        );
+        assert_eq!(predicate(" 1 ").unwrap(), "true");
+        assert_eq!(predicate("0").unwrap(), "false");
+        assert!(predicate("").is_err());
+        assert!(predicate("true; false").is_err());
+    }
+}

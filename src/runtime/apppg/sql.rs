@@ -427,7 +427,7 @@ pub async fn script(client: &Client, sql: &str) -> Result<(), String> {
     run_script(client, &parse(sql, false)?).await.map(|_| ())
 }
 
-pub async fn batch(client: &Client, statements: &[Statement]) -> Result<Vec<u64>, String> {
+pub async fn batch(client: &Client, statements: &[Statement], scoped:bool) -> Result<Vec<u64>, String> {
     let mut counts = Vec::with_capacity(statements.len());
     for (i, s) in statements.iter().enumerate() {
         let err = |why: String| format!("statement {}: {why}", i + 1);

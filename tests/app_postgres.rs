@@ -96,6 +96,14 @@ async fn evolve(config: &Config) {
     migrate::store(config, "pad", files("ALTER TABLE notes ADD COLUMN color text DEFAULT 'blue'")).unwrap();
     let (version, steps, _) = migrate::apply(config, "pad").unwrap();
     assert_eq!((version, steps), (2, 1));
+    // A successfully applied file is immutable. Keep the original history
+    // available after checking both a rewrite and a removed migration.
+    let applied = migrate::stored(config, "pad");
+    migrate::store(config, "pad", files("ALTER TABLE notes ADD COLUMN color integer")).unwrap();
+    assert!(migrate::apply(config, "pad").is_err());
+    migrate::store(config, "pad", applied[..1].to_vec()).unwrap();
+    assert!(migrate::apply(config, "pad").is_err());
+    migrate::store(config, "pad", applied).unwrap();
     let columns = db::describe_views(config, "pad", &["my_notes".to_string()]);
     assert_eq!(columns[0].1, vec!["id", "owner_id", "body", "color"]);
 
@@ -104,6 +112,10 @@ async fn evolve(config: &Config) {
     let scope = Scope::of(&catalog::meta(config, "pad").await);
     let bob = user("bob");
     let run = |sql: &str| db::run_scoped(config, "pad", Some(&bob), &scope, sql, &[]);
+    // A failed policy replacement must leave the previous grants and row
+    // predicate intact, even after the regeneration has started.
+    let invalid = ACCESS.replace("owner_id = current_user()", "absent_column = current_user()");
+    assert!(manifest::apply(config, "pad", &invalid).await.is_err());
     assert!(run("DELETE FROM my_notes").is_err());
     assert_eq!(run("SELECT color FROM my_notes").unwrap().rows, vec![vec![json!("blue")]]);
     manifest::apply(config, "pad", "[access]\nviews = []").await.unwrap();

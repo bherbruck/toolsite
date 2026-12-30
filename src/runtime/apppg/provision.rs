@@ -3,7 +3,8 @@
 use crate::{runtime::db::Identity, seal, state};
 use data_encoding::HEXLOWER;
 use deadpool_postgres::{Manager, Pool, Runtime};
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
+use tokio::sync::{Semaphore, SemaphorePermit};
 use tokio_postgres::{CancelToken, Client, Config};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
@@ -13,6 +14,7 @@ const DEDICATED: &str = "TOOLSITE_APPS_DATABASE_URL requires a dedicated, initia
 #[derive(Clone)]
 pub struct Provisioner {
     admin: Pool,
+    sessions: Arc<Semaphore>,
     config: Config,
     tls: MakeRustlsConnect,
     key: [u8; 32],
@@ -129,6 +131,16 @@ impl App {
 }
 
 impl Provisioner {
+    /// Detaching a fresh connection from deadpool releases its pool slot.
+    /// Bound total guest sessions separately and reserve the admin pool for
+    /// provisioning, identity binding and cleanup.
+    pub async fn permit(&self) -> Result<SemaphorePermit<'_>, String> {
+        self.sessions
+            .acquire()
+            .await
+            .map_err(|_| ADMIN_ERROR.into())
+    }
+
     pub async fn new(url: &str, key: &str) -> Result<Self, String> {
         let key = state::strong_key(key)?;
         let (mut config, tls) = state::pg::app_connection(url)?;
@@ -146,11 +158,12 @@ impl Provisioner {
         // CONNECT, TEMP, public schema and large object privileges tightened.
         let row = tx.query_opt(
             "SELECT quote_ident(d.datname),
-                    EXISTS (SELECT FROM pg_namespace WHERE nspname='toolsite' AND nspowner=d.datdba)
+                    EXISTS (SELECT FROM pg_namespace WHERE nspname='toolsite' AND nspowner=d.datdba),
+                    r.rolsuper OR r.rolcreaterole
              FROM pg_database d JOIN pg_roles r ON r.oid=d.datdba
              WHERE d.datname=current_database() AND NOT d.datistemplate
                AND d.datname NOT IN ('postgres','template0','template1')
-               AND r.rolname=session_user AND (r.rolsuper OR r.rolcreaterole)
+               AND r.rolname=session_user
                AND current_setting('server_version_num')::integer >= 150000
                AND NOT EXISTS (SELECT FROM pg_namespace WHERE nspname IN ('state','platform','accounts','oauth'))",
             &[]
@@ -158,6 +171,9 @@ impl Provisioner {
         let database: String = row.get(0);
         let fingerprint = seal::derive(&key, "toolsite app database site key v1");
         if !row.get::<_, bool>(1) {
+            if !row.get::<_, bool>(2) {
+                return Err(DEDICATED.into());
+            }
             let empty: bool = tx
                 .query_one(
                     "SELECT NOT EXISTS (SELECT FROM pg_namespace WHERE nspname !~ '^pg_'
@@ -177,7 +193,8 @@ impl Provisioner {
             tx.batch_execute(&format!(
                 "REVOKE ALL ON DATABASE {database} FROM PUBLIC;
                  REVOKE ALL ON SCHEMA public FROM PUBLIC;
-                 REVOKE EXECUTE ON FUNCTION lo_create(oid),lo_creat(integer),lo_from_bytea(oid,bytea) FROM PUBLIC;
+                 REVOKE EXECUTE ON FUNCTION lo_create(oid),lo_creat(integer),lo_from_bytea(oid,bytea),
+                     lo_import(text),lo_import(text,oid) FROM PUBLIC;
                  CREATE SCHEMA toolsite;
                  REVOKE ALL ON SCHEMA toolsite FROM PUBLIC;
                  CREATE TABLE toolsite.site(singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
@@ -218,6 +235,7 @@ impl Provisioner {
         tx.commit().await.map_err(error)?;
         Ok(Self {
             admin,
+            sessions: Arc::new(Semaphore::new(state::pg::DEFAULT_POOL_SIZE)),
             config,
             tls,
             key,
@@ -310,6 +328,8 @@ impl Provisioner {
               AND has_schema_privilege(r.oid,$1,'USAGE')
               AND has_schema_privilege(r.oid,$1,'CREATE')=(r.rolname::text=$1)
               AND NOT has_function_privilege(r.oid,'lo_create(oid)','EXECUTE')
+              AND NOT has_function_privilege(r.oid,'lo_import(text)','EXECUTE')
+              AND NOT has_function_privilege(r.oid,'lo_import(text,oid)','EXECUTE')
               AND NOT has_function_privilege(r.oid,'lo_creat(integer)','EXECUTE')
               AND NOT has_function_privilege(r.oid,'lo_from_bytea(oid,bytea)','EXECUTE')",
             &[&schema,&scoped_role]

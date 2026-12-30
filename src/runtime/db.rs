@@ -406,8 +406,8 @@ impl Scope {
 /// big one value or one statement may be. A person typing SQL gets an
 /// answer or a refusal, never the server's afternoon.
 pub(crate) const SCOPED_WALL_CLOCK: std::time::Duration = std::time::Duration::from_secs(10);
-const SCOPED_MAX_VALUE_BYTES: i32 = 16 * 1024 * 1024;
-const SCOPED_MAX_SQL_BYTES: i32 = 256 * 1024;
+pub(crate) const SCOPED_MAX_VALUE_BYTES: i32 = 16 * 1024 * 1024;
+pub(crate) const SCOPED_MAX_SQL_BYTES: i32 = 256 * 1024;
 const SCOPED_MAX_COMPOUND: i32 = 50;
 
 /// Runs one statement as `identity`, inside `scope`: the declared views, read
