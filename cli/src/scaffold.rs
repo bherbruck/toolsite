@@ -89,11 +89,11 @@ fn manifest(name: &str, spa: bool, handler: bool) -> String {
         "slug = \"{name}\"\n\
          spa = {spa}\n\
          \n\
-         # public, authenticated, or granted.\n\
-         gate = \"public\"\n\
+         # Leave gate unset to keep existing access or inherit the site and project rules.\n\
+         # gate = \"restricted\"\n\
          \n\
          # Guard part of the app. Longest matching prefix wins.\n\
-         # [[route]]\n# path = \"/admin\"\n# gate = \"granted\"\n\
+         # [[route]]\n# path = \"/admin\"\n# gate = \"restricted\"\n\
          {jobs}"
     )
 }
@@ -194,4 +194,17 @@ fn urlencoding_component(s: &str) -> String {
             _ => format!("%{b:02X}"),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn new_projects_leave_access_to_the_site() {
+        for spa in [false, true] {
+            for handler in [false, true] {
+                let text = super::manifest("demo", spa, handler);
+                assert!(!text.lines().any(|line| line.trim_start().starts_with("gate")));
+            }
+        }
+    }
 }

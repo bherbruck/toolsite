@@ -404,8 +404,8 @@ export TOOLSITE_URL=https://yourdomain.com TOOLSITE_TOKEN=<TOOLSITE_MCP_TOKEN>
 
 | Command | What it does |
 |---|---|
-| `toolsite init <name> [--react] [--spa] [--handler]` | Scaffolds an app with its base path already right. `--react` writes a Vite + React + Tailwind project that builds unmodified; `--handler` adds a wasm handler with its own database. |
-| `toolsite init <name> --example <example>` | Starts from one of the server's example apps, named and with its base path set. `curl <site>/examples` lists them. Needs `--url` or `TOOLSITE_URL`, not a token. |
+| `toolsite init <name> [--react] [--spa] [--handler]` | Scaffolds an app with its base path set. The generated manifest leaves access unchanged. New apps inherit site and project rules. `--react` writes a Vite + React + Tailwind project that builds unmodified; `--handler` adds a wasm handler with its own database. |
+| `toolsite init <name> --example <example>` | Starts from a named example. Review its `toolsite.toml` before publishing since examples can explicitly set public access. `curl <site>/examples` lists them. Needs `--url` or `TOOLSITE_URL`, not a token. |
 | `toolsite deploy [dir] [--slug s]` | Runs the project's build, applies migrations and `toolsite.toml`, uploads the bundle, handler, notes and source, then fetches the page to check it. |
 | `toolsite fetch` | Unpacks the project a previous deploy kept with the app, so a later session carries on. |
 | `toolsite sql <app> "<sql>" [--param v]` | Runs SQL against that app's database. Values are bound. |
