@@ -1,0 +1,18 @@
+# Example for a fresh site. See README.md for the Secret and rollout steps.
+existingSecret: toolsite-storage
+image:
+  tag: railway
+workers:
+  enabled: true
+  pools:
+    default:
+      minReplicas: 1
+      maxReplicas: 4
+    reports:
+      minReplicas: 1
+      maxReplicas: 3
+      targetCPUUtilizationPercentage: 60
+      resources:
+        requests:
+          cpu: "1"
+          memory: 1Gi
