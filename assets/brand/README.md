@@ -8,7 +8,7 @@
 | [Profile image](avatar.png) | 800 × 800, with room for a circular crop |
 | [Wordmark](wordmark.svg) | Outlined lettering for a light background |
 | [Stack](stack.svg) | App, host and data illustration |
-| [Repository banner](readme.png) | 1500 × 460, for the README |
+| [Repository banner](readme.png) | 1500 × 402, for the README |
 | [Social preview](social.png) | 1280 × 640, for GitHub's social preview setting |
 | [Profile header](header.png) | 1500 × 500, with the lower left clear for an avatar |
 

@@ -1,47 +1,64 @@
-# [![Toolsite. Build apps with AI. Host them yourself.](assets/brand/readme.png)](docs/getting-started.md)
+# [![Toolsite. Build apps with AI. Manage them in one place.](assets/brand/readme.png)](docs/getting-started.md)
 
-**Toolsite is a self-hosted app platform for AI assistants.** Point your AI at one URL, ask it to build something, and open the link it sends back. Your apps run on your server, on your domain. You decide who can use them.
+**Build the app you need. Skip another subscription.**
 
-[**Build your first app →**](docs/getting-started.md) · [All deployment options](deploy/README.md) · [Working examples](examples/) · [Full reference](docs/reference.md)
+Toolsite lets the people who do the work build their own internal apps with AI. Your warehouse team can describe how they approve rush orders, open the app their assistant builds, and ask for changes as they use it.
+
+IT runs Toolsite on your infrastructure and manages sign-in, apps, and permissions across the company. When the next team needs a shift planner or a sales dashboard, they can build it on the same site.
+
+[**Try it locally**](#on-your-computer) · [**Deploy for a team**](#on-a-server) · [**Connect your AI**](#connect-your-ai) · [Browse examples](examples/)
+
+![Toolsite's Apps page showing Finance, Operations and Sales projects alongside six restricted apps](docs/images/apps.png)
+
+## Get started with an AI agent
+
+Already have a Toolsite account? [Connect your AI](#connect-your-ai). Otherwise, give one of these prompts to a coding agent with terminal access.
+
+### On your computer
+
+Use this for a trial with Docker and an assistant running on the same computer.
+
+> Set up Toolsite on this computer. Follow the Local steps in docs/agent-setup.md at https://github.com/bherbruck/toolsite. Keep it accessible only from this computer. Check that it works, show me how to create my admin account privately, and give me the site and connector URLs.
+
+### On a server
+
+Choose this for a team or an assistant that connects from the cloud.
+
+> Help me deploy Toolsite using the Remote steps in docs/agent-setup.md at https://github.com/bherbruck/toolsite. Ask which host and domain to use. Check with me before spending money or changing DNS. Set up HTTPS and persistent storage, keep access restricted, and verify the site. Show me how to create my admin account privately and connect my AI.
+
+[Agent setup guide](docs/agent-setup.md) · [Manual setup](docs/getting-started.md#start-a-site) · [All deployment options](deploy/README.md)
 
 [![Docker Compose](assets/brand/deploy/compose.svg)](deploy/README.md#docker-compose) [![Railway](assets/brand/deploy/railway.svg)](deploy/railway/README.md) [![Coolify](assets/brand/deploy/coolify.svg)](deploy/README.md#coolify-and-dokploy) [![Downloads](assets/brand/deploy/downloads.svg)](deploy/README.md#native-downloads)
 
-## From a prompt to a link
+## Connect your AI
 
-**1. Connect your AI.** Sign in to your Toolsite installation and select **Connect AI**. On an empty site the setup guide is already open. Copy the URL into an assistant that supports MCP, the Model Context Protocol.
+Sign in to Toolsite, select **Connect AI**, and copy the URL. Add it as an MCP connector in your assistant and approve access in your browser.
 
-```text
-https://tools.example.com/mcp
-```
+[Claude](docs/getting-started.md#claude) · [Claude Code](docs/getting-started.md#claude-code) · [Codex CLI](docs/getting-started.md#codex-cli) · [ChatGPT](docs/getting-started.md#chatgpt) · [Other clients](docs/getting-started.md#another-mcp-client)
 
-Replace the example host with yours. [Claude](docs/getting-started.md#claude) · [Claude Code](docs/getting-started.md#claude-code) · [Codex CLI](docs/getting-started.md#codex-cli) · [ChatGPT](docs/getting-started.md#chatgpt)
+For a quick first app, [build a coffee calculator in chat](docs/getting-started.md#publish-a-coffee-calculator). For an app with a database and approval rules, try the following with a coding agent that can run build commands.
 
-**2. Ask for a working app.** Try this in a chat with Toolsite enabled.
+## Build an app around your workflow
 
-> Use Toolsite to build a coffee calculator. Let me change the number of cups and the brew ratio, then show grams of coffee and water. Publish it as a new app in a project I can edit, keep the current access rules, and give me the link.
+> Use Toolsite’s Orders example to build an order entry app. Let people save drafts, see totals, and submit orders for approval. Publish it as a new app in a restricted project I can edit. Keep the project’s access rules and send me the link.
 
-**3. Open the link and keep going.** Try changing the cup count. Then ask your assistant to add a cold brew preset and update the same URL. Anyone with access gets the new version when they reload.
+![The included Orders example with sample orders, line items, totals and an approval queue](docs/images/orders.png)
 
-![Toolsite's Apps page with two projects and seven apps, search, and the Connect AI button](docs/images/apps.png)
+Save a draft and submit it. Ask a project manager to give a reviewer the **approver** role in the app. Once you’ve tried the workflow, tell your agent what your team does differently.
 
-## What can you build?
+> Add a rush checkbox. Require a reason for rush orders and put them at the top of the approval queue. Test both kinds of orders and update the same app at the same link.
 
-| Ask for | What Toolsite provides | Example |
-| --- | --- | --- |
-| “Make a report I can send to the team.” | HTML or a built frontend, hosted at a stable URL | [Static report](examples/static-report/) |
-| “Track orders and save edits across devices.” | An app database, migrations and a server-side WebAssembly handler | [Orders](examples/orders/) |
-| “Give everyone a board that updates live.” | WebSockets and app sessions | [Live board](examples/live-board/) |
-| “Let people upload photos and browse them later.” | Per-app file storage and access controls | [Photo gallery](examples/blob-gallery/) |
+Teammates can also connect their assistants to the [Orders app](examples/orders/) through [its own MCP connector](docs/reference.md#app-tools) and ask **“Start an order for ten standard pallets for Northwind Supply. Leave it in draft.”** The app runs that action as the signed-in teammate.
 
-The same server accepts a publish request from the AI and serves the result to people. A small page can go up through MCP alone. An assistant with a shell can build a React bundle or compile a backend and upload it. For larger projects, point the assistant at your site's `/guide` and `/examples`.
+## How IT manages the apps
 
-## Run your own site
+- **One directory.** Organize apps into [projects](docs/reference.md#projects-and-scopes). Give staff **View**, builders **Edit**, and team leads **Manage**. An assistant publishes with its user's permissions.
+- **SSO is included.** Connect [Microsoft Entra, Google, GitHub, or another OpenID Connect provider](docs/reference.md#signing-in-with-a-provider).
+- **Restricted by default.** Review each app's **Access** before sharing. Use [separate app subdomains](docs/reference.md#subdomain-mode) when publishers don't all trust each other. Keep [public demos separate from internal data](docs/isolation.md).
 
-One container includes the MCP server, web host and local storage. Start with [Docker](docs/getting-started.md#start-a-site) or [Railway](deploy/railway/README.md). Find [native binaries, npm and Homebrew instructions](deploy/README.md#native-downloads) for your machine. Already have a site? Skip straight to [connecting an assistant](docs/getting-started.md#connect-your-assistant).
+## What else can you build?
 
-- **Publishing** follows the signed-in account's permissions. Give collaborators **Edit** on the project they work in.
-- **Access** starts restricted on a new site. Apps can inherit a different rule from a project. Review **Access** before sharing a link.
-- **Hosting** can use separate app subdomains. Use [subdomain mode](docs/reference.md#subdomain-mode) when publishers don't all trust each other. Keep public demos and internal data on [separate installations](docs/isolation.md).
+Try a [live team board](examples/live-board/), a [photo library](examples/blob-gallery/), or an [inventory tool](examples/inventory-policies/) that staff use entirely through chat. Apps can serve HTTP routes, run [scheduled jobs](docs/reference.md#scheduled-work), and handle [TCP or UDP traffic](docs/reference.md#tcp-and-udp) on ports the site owner assigns.
 
 ## Documentation
 

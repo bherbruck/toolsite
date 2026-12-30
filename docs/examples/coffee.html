@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coffee calculator</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; padding: 4vw; color: #2b1b15; background: #f7eee0;
+    min-height: 100vh; display: grid; place-items: center; font: 16px/1.4 system-ui,sans-serif }
+  main { display: grid; grid-template-columns: 36% 1fr; width: min(100%,940px); overflow: hidden;
+    border: 2px solid; border-radius: 23px; background: #fffdf7; box-shadow: 5px 6px #2b1b15 }
+  aside { display: grid; place-items: center; background: #ff6932; border-right: 2px solid }
+  svg { width: 92%; max-height: 310px }
+  section { padding: 34px 40px }
+  h1 { font-size: clamp(25px,4vw,42px); letter-spacing: -.06em; margin: 0 0 18px }
+  .row, .step, footer { display: flex; align-items: center }
+  .row { justify-content: space-between; margin: 12px 0; font-weight: 600 }
+  small { font-weight: 450; color: #735f50; margin-left: 6px }
+  button, select, .step { color: inherit; background: transparent; font: inherit; border-radius: 10px }
+  button { cursor: pointer; border: 0; width: 42px; height: 42px; font-size: 22px }
+  button:hover { background: #ffe9d9 }
+  button:disabled { opacity: .4 }
+  select, .step { width: 152px; height: 46px; justify-content: space-between; border: 1.5px solid }
+  select { cursor: pointer; padding: 0 10px }
+  footer { border-top: 1px dashed #b4a493; padding-top: 15px; margin-top: 24px }
+  footer div { flex: 1; display: grid; line-height: 1.25; font-weight: 500 }
+  strong { font-size: 36px; font-variant-numeric: tabular-nums; letter-spacing: -.06em }
+  @media(max-width: 700px) {
+    main { grid-template-columns: 1fr; max-width: 440px }
+    aside { border-right: 0; border-bottom: 2px solid }
+    svg { max-height: 145px }
+    section { padding: 20px }
+    small { display: block; margin: 0 }
+    select, .step { width: 138px }
+    strong { font-size: 28px }
+  }
+</style>
+<main>
+  <aside>
+    <svg viewBox="0 0 300 300" aria-hidden="true" stroke="#2b1b15" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none">
+      <ellipse cx="149" cy="248" rx="108" ry="13" fill="#2b1b15"/>
+      <path fill="#fff6df" d="M212 136C284 96 294 208 209 211L202 189C258 190 264 135 214 158Z"/>
+      <path fill="#fff6df" d="M46 119C46 191 55 247 135 247S224 191 224 119Z"/>
+      <ellipse cx="135" cy="118" rx="89" ry="29" fill="#fff6df"/>
+      <ellipse cx="135" cy="124" rx="72" ry="16" fill="#2b1b15"/>
+      <path stroke="#fff6df" stroke-width="4" d="M84 124Q99 117 122 117M133 117h4"/>
+      <path d="M99 66C80 48 114 48 101 31M136 68C114 47 153 43 137 20M173 66C154 48 188 48 175 31"/>
+      <path d="M111 189q24 33 48 0"/>
+      <path stroke-width="9" d="M102 172v7m66-7v7"/>
+      <path stroke="#ff6932" stroke-width="7" d="M84 191h9m83 0h9"/>
+      <path fill="#ffe980" d="M43 44q1 22 20 24-19 2-20 24-1-22-20-24 19-2 20-24ZM238 45q1 14 14 16-13 2-14 16-1-14-14-16 13-2 14-16Z"/>
+    </svg>
+  </aside>
+  <section>
+    <h1>Coffee calculator</h1>
+    <div class="row">
+      <span>Cups <small>240 ml each</small></span>
+      <div class="step">
+        <button id="less" aria-label="One fewer cup">−</button>
+        <output id="cups" aria-label="Cups">2</output>
+        <button id="more" aria-label="One more cup">+</button>
+      </div>
+    </div>
+    <div class="row">
+      <label for="ratio">Brew ratio</label>
+      <select id="ratio">
+        <option value="16">Classic · 1:16</option>
+        <option value="14">Strong · 1:14</option>
+        <option value="18">Light · 1:18</option>
+        <option value="8">Cold · 1:8</option>
+      </select>
+    </div>
+    <footer aria-live="polite">
+      <div>Ground coffee<strong id="coffee"></strong></div>
+      <div>Water<strong id="water"></strong></div>
+    </footer>
+  </section>
+</main>
+<script>
+  const byId = id => document.getElementById(id);
+  let cups = 2;
+  function brew() {
+    byId('cups').value = cups;
+    byId('less').disabled = cups <= 1;
+    byId('more').disabled = cups >= 24;
+    const water = cups * 240;
+    byId('coffee').textContent = Math.round(water * 10 / byId('ratio').value) / 10 + ' g';
+    byId('water').textContent = water + ' g';
+  }
+  byId('less').onclick = () => { cups--; brew(); };
+  byId('more').onclick = () => { cups++; brew(); };
+  byId('ratio').onchange = brew;
+  brew();
+</script>
+</html>
+<!--
+MIT License
+
+Copyright (c) Toolsite contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+-->

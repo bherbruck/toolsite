@@ -8,7 +8,7 @@ single page without installing a compiler or getting access to your machine.
 - **I have a server and a domain.** [Start a site](#start-a-site).
 - **I use a cloud platform or Kubernetes.** [Choose a deployment](../deploy/README.md).
 - **I want to use Railway.** [Set up a single service with persistent storage](../deploy/railway/README.md).
-- **I want a coding agent to help with setup.** [Give it this brief](#ask-an-agent-to-help-with-setup).
+- **I want a coding agent to help with setup.** [Choose a local or remote setup prompt](../README.md#get-started-with-an-ai-agent).
 
 ## Connect your assistant
 
@@ -101,6 +101,10 @@ Open the original link and try the new preset. If you want to share it, review
 the app's **Access** tab first. New installations default to restricted access.
 Project rules and explicit public settings can change who can open an app.
 
+Here’s one version of the [finished calculator](examples/coffee.html). With two 240 ml cups and a 1 to 16 ratio, it shows 30 g of coffee and 480 g of water. Switching to cold brew doubles the coffee and keeps the water the same.
+
+![Coffee calculator with cup controls, a brew ratio selector and calculated weights](images/coffee.png)
+
 ## Build something with data
 
 An assistant with a shell can use your server's `/guide` and `/examples`
@@ -155,14 +159,9 @@ a profile or changing key storage.
 
 ## Ask an agent to help with setup
 
-Give a coding agent the repository and this brief. Keep control of your host,
-account setup and credentials.
+Choose the [local or remote prompt](../README.md#get-started-with-an-ai-agent) and send it to a coding agent with terminal access. The [setup guide for agents](agent-setup.md) covers installation, storage and how to check the connection.
 
-> Read docs/getting-started.md and docs/reference.md in this checkout. Help me
-> run Toolsite on my server. Check what is installed, ask me for the intended
-> hostname and explain where the data will persist. Show me the plan before
-> changing anything. Leave secrets and first-admin enrollment to me. Once the
-> site is ready, show me the publishing connector URL for my AI client.
+Run the first-admin command privately. The setup link, password and recovery codes should stay out of chat. Then [connect your assistant](#connect-your-assistant).
 
 ## Troubleshooting
 
