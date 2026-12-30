@@ -25,6 +25,7 @@ use tokio::{
 };
 use tokio_postgres::{AsyncMessage, Client};
 
+// Keep the literal LISTEN statement below in sync with this notification channel.
 const CHANNEL: &str = "toolsite_bus_v1";
 const WAIT: Duration = Duration::from_secs(5);
 const QUEUE: usize = 128;
@@ -386,7 +387,7 @@ async fn listen(pg: &Postgres, redis: Option<&redis::Redis>) -> Result<Listener,
         }
     });
     client
-        .batch_execute(&format!("LISTEN {CHANNEL}"))
+        .batch_execute("LISTEN toolsite_bus_v1")
         .await
         .map_err(|_| "could not listen on runner bus")?;
     Ok(Listener {

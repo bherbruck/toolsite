@@ -39,7 +39,7 @@ impl Redis {
         // channel for each site even when several installations share Redis.
         let db = url.path().trim_start_matches('/');
         if (!db.is_empty() && db.parse::<u32>().is_err())
-            || url.query().is_some()
+            || Url::query(&url).is_some()
             || url.fragment().is_some()
         {
             return Err(invalid());
