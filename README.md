@@ -35,7 +35,7 @@ The same server accepts a publish request from the AI and serves the result to p
 
 ## Run your own site
 
-One container includes the MCP server, web host and local storage. Start with [Docker](docs/getting-started.md#start-a-site) or [Railway](docs/reference.md#deploy-it). Already have a site? Skip straight to [connecting an assistant](docs/getting-started.md#connect-your-assistant).
+One container includes the MCP server, web host and local storage. Start with [Docker](docs/getting-started.md#start-a-site) or [Railway](deploy/railway/README.md). Already have a site? Skip straight to [connecting an assistant](docs/getting-started.md#connect-your-assistant).
 
 - **Publishing** follows the signed-in account's permissions. Give collaborators **Edit** on the project they work in.
 - **Access** starts restricted on a new site. Apps can inherit a different rule from a project. Review **Access** before sharing a link.

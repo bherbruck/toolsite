@@ -17,7 +17,8 @@ data, `/data` by default. Everything lives there as plain files; losing it
 loses every app. A site can keep its own state in Postgres instead; see
 Running on Postgres.
 
-**Railway.** Deploy the repository as a service, attach a Volume at `/data`
+**Railway.** Use the [Railway template setup](../deploy/railway/README.md) for a fresh site.
+For manual setup, deploy the repository as a service, attach a Volume at `/data`
 (the Dockerfile has no `VOLUME` line on purpose; Railway's builder rejects
 it), and set:
 
