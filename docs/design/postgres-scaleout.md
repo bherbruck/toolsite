@@ -1,9 +1,11 @@
 # Postgres scale-out: design note
 
-Status: step 1 is built (PRs 1 to 11) and tried in the container (PR 12,
-section 9); steps 2 to 5 are proposals, and step 6, the builder role
-(section 6.5), is a proposal ready to build. Written against `main` at
-`e8bce6d`; the "As built" notes record where the build departed from it.
+Step 1 shipped in PRs 1 to 11 and ran in the trial in section 9.
+[Section 6.2](#62-step-3-per-app-postgres-schemas) describes the optional
+per-app PostgreSQL engine now implemented from step 3. Steps 2, 4, 5 and
+6 remain proposals. The trial predates per-app PostgreSQL. Run one
+Toolsite process. For setup, see
+[PostgreSQL for individual apps](../reference.md#postgresql-for-individual-apps).
 
 The approved plan has six steps:
 
@@ -11,8 +13,8 @@ The approved plan has six steps:
    handlers in the bucket. SQLite and files stay the zero-config default.
 2. A `Bus` for cross-runner publish and send. Resident apps pinned to one
    runner by a lease. The scheduler fires from the runner that holds a lease.
-3. Per-app `[database] engine = "postgres" | "sqlite"`: a schema and a role
-   per app, native row-level security from `[[access.table]]`.
+3. Per-app `[database] engine = "postgres" | "sqlite"`: a schema and two
+   login roles per PostgreSQL app, native row-level security from `[[access.table]]`.
 4. One binary, `TOOLSITE_ROLE=all|control|worker`.
 5. An **edge** role (added by the owner after the first draft): toolsite's
    own reverse proxy in the same binary, the only public entry point.
@@ -29,7 +31,7 @@ step 1 leaves the right hooks and does not need to be redone.
 Terms used here:
 
 - **Runner**: one toolsite process. Today there is exactly one.
-- **File mode**: today's storage, everything under `DATA_DIR`.
+- **File mode**: platform state stored under `DATA_DIR`.
 - **Postgres mode**: `DATABASE_URL` is set.
 - **Bucket**: the S3 bucket that `TOOLSITE_BLOB_S3_*` already configures.
 
@@ -213,7 +215,7 @@ Rules behind the choices:
 | `.repo` | `platform.repo_links (app primary key, link jsonb, disconnected_at)` | Small. PR 8: `link json` only; `disconnected_at` stays inside the link, which `github.rs` reads. A change holds `LOCK_RECORDS` for the app |
 | `.tools` | `platform.app_tools (app primary key, tools jsonb)` | Small. PR 8: `json` |
 | `.icon`, `.source`, `.html`, bundle files, `handler.wasm` | Bucket objects under `.toolsite/content/` (section 2.3), with the generation in `platform.pages` | Bytes, possibly large |
-| `<app>/data.db` | Stays on the volume in step 1. Moves to a Postgres schema in step 3 for apps on the `postgres` engine | SQLite needs a local file. See question 1 |
+| `<app>/data.db` | SQLite stays on the volume. New apps may select a PostgreSQL schema before the first database operation | SQLite needs a local file. See question 1 |
 | Blobs, local backend | Refused: Postgres mode requires the bucket | A volume-local blob store cannot be shared |
 | Blobs, S3 backend | Unchanged: bucket `<app>/<key>` | Already shared |
 | `.trash/` | A removal moves the slug's `platform.pages` rows into `platform.removed_pages` (PR 6, so the primary key stays the slug and a republished app starts empty), plus `platform.trash (id, slug, at, permissions jsonb)`; objects move to `.toolsite/trash/<id>/` | Nothing destroys data; the rows and objects stay restorable |
@@ -327,7 +329,7 @@ exists, so nobody writes to the old files by accident after cutover. The
 message names `DATABASE_URL` and `toolsite export-to-files`.
 
 Each runner writes a `state.runners` row and refreshes `heartbeat_at` every
-10 s. Until step 3 lands, app databases are SQLite files on one volume. A
+10 s. SQLite app databases remain files on one volume. A
 runner that finds another live runner in the table (heartbeat younger than
 30 s) and has any SQLite app logs an error and refuses app traffic for those
 apps. This turns a silent split brain into a loud refusal.
@@ -813,36 +815,71 @@ with `select ... for update skip locked`.
 
 ### 6.2 Step 3: per-app Postgres schemas
 
-**`runtime::appdb::AppDb`** is the seam: `query`, `query_scoped`, `batch`,
-`batch_scoped`, `apply_migrations(files)`, `apply_access(policies) ->
-generated`, `describe_views`, `snapshot() -> path` (for `/export`),
-`size_bytes`. The SQLite implementation is today's `db.rs`, `access.rs` and
-`migrate.rs`. The WIT `db` interface does not change; the meta gains
-`engine`, fixed once the app holds data.
+The implementation lives in `runtime::apppg`. The existing `db`, `access`
+and `migrate` entry points select a backend using `PageMeta.postgres_id`.
+The handler WIT interface stays the same. SQLite is the default. An app
+can select PostgreSQL in its manifest before any SQLite file exists.
+The CLI sends the manifest first. Existing apps keep their database choice
+when later manifests omit it. There is no automatic data conversion.
 
-Recommendation: app schemas live in a **separate database** on the same
-server (`TOOLSITE_APPS_DATABASE_URL`, default the same server with database
-`toolsite_apps`). Reasons: `NOTIFY` and advisory locks are per database, so
-an app role cannot touch the platform's bus or locks; the catalog an app can
-read (`pg_class`, `pg_namespace`) then shows other apps' table names but
-never platform tables.
+**Trust boundary.** Use a dedicated PostgreSQL 15+ server for one site's
+trusted app authors. `TOOLSITE_APPS_DATABASE_URL` selects an initially
+empty database there. It has no default and works independently of the
+platform's `DATABASE_URL`. Configure the site key in `TOOLSITE_SECRET_KEY`
+even when the catalog is on disk. App authors can create database objects
+and run SQL as their app's owner. PostgreSQL system catalogs expose object
+names across schemas, roles span the cluster, and workloads share disk,
+memory, CPU and connection slots. A schema cannot isolate hostile tenants.
 
-| SQLite rule today | Postgres mechanism |
-|---|---|
-| One file per app (`db_path`) | Schema `app_<slug>`, owned by login role `app_<slug>`. Separate login role per app; never `SET ROLE` from a shared role, because guest SQL could `RESET ROLE` |
-| `deny_escapes`: no `ATTACH`, `DETACH`, `PRAGMA` | `revoke all on schema public from public`; no `usage` on other schemas; no `create` on the database; app roles are not superuser and are members of no role |
-| `max_page_count` size ceiling | `size_bytes` measured after writes (cached) and on a timer; over the ceiling, the platform revokes `insert` and `update` on the schema until it shrinks. `lo_create` and `lo_import` revoked from `public` so large objects cannot bypass it |
-| `interrupt_at` and `busy_until` deadline | `statement_timeout` as a role default, plus the host's real guard: the cancel token fires at the guest's deadline. `SET statement_timeout = 0` in guest SQL therefore does not help it |
-| Row cap and `truncated` | Rows read from a portal and stopped at the cap |
-| `current_user()`, `current_email()`, `current_role()` | `current_user` is a reserved word in Postgres. Functions `toolsite.user_id()`, `toolsite.email()`, `toolsite.role()`, `security definer`, reading the GUC `toolsite.identity`. A GUC can be set by any session with `SET`, so the value carries an HMAC (key in a table only the platform role can read), bound to `pg_backend_pid()` and an expiry. A forged or replayed value reads as NULL |
-| Scoped authorizer: declared views, salted inner names, platform triggers | Native RLS: `enable` and `force row level security` on policy tables, policies written against `toolsite.user_id()`. A second login role `app_<slug>_scoped` gets only the declared views and tables. Views are created with `security_invoker = true` (Postgres 15 or newer is required), else a view would read base tables as its owner and pass RLS |
-| `DENIED_FUNCTIONS` (`readfile`, `load_extension`, ...) | Not reachable without superuser or `pg_read_server_files`; `create extension` denied; `COPY ... PROGRAM` denied |
-| Batch in one transaction, no `begin` inside | Host-held transaction; the host checks transaction status after each statement and fails the batch if guest SQL ended it |
-| Read-only BI | Login role `app_<slug>_read` with `select` on the schema, issued from `/admin/exports` like an export token |
+**Provisioning.** The database owner provisions roles and holds the
+private `toolsite` schema. Initialization limits public privileges on the
+database, the public schema and large-object functions. A random app ID
+lives in the Toolsite catalog. The site key, database namespace and app
+ID determine an opaque `ts_app_…` schema and login names. The owner login
+can create objects in its app schema. A second login with the `_scoped`
+suffix gets explicit grants. Neither login gets role membership.
+Provisioning stores both role OIDs in `toolsite.apps` and verifies them on
+reopen. Only the first engine selection provisions a new schema. A missing
+registry entry on a later call fails the operation.
 
-Pools: one small pool per app role (2 connections, idle timeout 60 s),
-created on first use, so hundreds of apps do not hold hundreds of idle
-connections.
+**Connections and identity.** A semaphore allows 16 guest sessions per
+runner and the provisioning pool has four slots. Each operation uses a
+fresh physical login. The host binds a caller through a private row in
+`toolsite.identities` keyed by backend PID, authenticated login and a
+random connection nonce. The SQL functions `toolsite.user_id()`,
+`toolsite.email()` and `toolsite.role()` return text or NULL. The SQL
+adapter translates the corresponding Toolsite calls `current_user()`,
+`current_email()` and `current_role()`. The host clears the binding and
+closes the login after the operation. Transaction pooling would break
+the physical connection requirement.
+
+**Migrations and access.** The host runs pending SQL files, updates the
+version, filename and checksum in `__toolsite_migrations`, and regenerates
+access in one transaction. A change to an applied file fails validation.
+Each declared ordinary table gets forced row-level security, a policy for
+the app owner, a scoped permission policy and a restrictive row filter.
+The filter applies to existing and proposed rows. A trigger fills NULL
+owner values on scoped inserts when requested. Generated aliases and
+declared read-only views use `security_invoker` and `security_barrier`.
+Invoker views require access to their dependencies. The scoped login
+can query a declared base table directly with the same row policies,
+so use separate tables for confidential columns. See
+[PostgreSQL row policies](../reference.md#postgresql-row-policies).
+
+**Operational limits.** Each operation has a host-held transaction and
+a deadline of up to 60 seconds, or 10 seconds for scoped calls. The host
+sets statement and lock timeouts and requests cancellation on timeout.
+The size check compares total table and materialized view storage before
+and after each operation, including indexes. Growth over the configured
+limit rolls back. Physical disk use can still increase after a rollback.
+The service needs its own capacity monitoring.
+
+**Lifecycle.** PostgreSQL apps have no SQLite snapshot export or dedicated
+BI login. Deleting an app retains the schema and roles. The recovery unit
+includes the original site key, Toolsite catalog and apps cluster with its
+role IDs and private registry. See [recovery](../backup.md#recovering-postgresql-apps).
+The integration test in `tests/app_postgres.rs` exercises this engine
+against a disposable PostgreSQL database.
 
 ### 6.3 Step 4: control and worker roles
 
@@ -1179,9 +1216,9 @@ store and the state migration ladder as they stand.
 | Session and MFA races | Two runners accept one TOTP code or one recovery code | Conditional updates (already) | Concurrent `accept` with one code on Postgres: one success |
 | Leases | Two holders after a pause or a lost connection | Epoch fencing; holders stop before expiry when renewal fails; a forward-only claim in `job_turns` | A test pauses a holder past its TTL: the second holder takes over, the first's writes with the old epoch are refused; two schedulers on one database fire each turn once |
 | Bus (`NOTIFY`) | Any role in the database can `NOTIFY` any channel | Apps in a separate database; every payload carries an HMAC; unknown or bad payloads are dropped and logged at `warn` | A forged `NOTIFY` with a valid shape and no HMAC changes nothing |
-| Per-app roles (step 3) | Cross-schema reads, `RESET ROLE`, forged identity, `SET statement_timeout = 0`, `pg_sleep`, large objects, `security definer` functions | Section 6.2 | One adversarial file `tests/pg_app_adversarial.rs`: each escape tried as guest SQL and refused, in the style of `rls_adversarial.rs` |
-| Catalog visibility | App A sees app B's table names in `pg_class` | Accepted for step 3, stated in the README; a database per app is the fix if names are sensitive (question 2) | A test records exactly what is visible, so a change is noticed |
-| Connection exhaustion | One app holds every connection | Per-app pool of 2; the host ends every transaction at the end of a call | Many concurrent calls of one app leave other apps served |
+| Per-app roles (step 3) | Data access beyond the app or caller | Separate logins, host-bound identity and scoped row policies in section 6.2 | `tests/app_postgres.rs` checks separate schemas, caller-specific reads and writes, and grant revocation |
+| Catalog visibility | App A sees app B's table names in `pg_class` | Use the shared apps server only for trusted authors | Plan separate deployments where object names are private |
+| Connection exhaustion | One app holds every connection | Host-wide session semaphore and deadlines | Per-app fairness remains open |
 | `DATABASE_URL` leaks | Password in logs or error pages | Never logged; errors redacted | A test fails a connect on purpose and checks the logged text for the password |
 | Bucket prefix | An app names `.toolsite/...` through a blob key | `blobs::valid_key` refuses a leading `.` | A forged key `.toolsite/content/x/files/index.html` is refused by `put`, `get`, `list` and `upload-url` |
 | Migration command | Symlinks or odd names in `DATA_DIR` pull in other files | No symlink following; slug and asset-path rules | A symlink to `/etc/passwd` placed in an app directory is skipped and reported |
@@ -1374,7 +1411,7 @@ S3="-e TOOLSITE_BLOB_S3_ENDPOINT=http://trial12-minio:9000 -e TOOLSITE_BLOB_S3_B
   any of them, so a volume shared between runners would not help (and
   Railway mounts a volume on one service with one active deployment). A
   site whose apps use their databases runs **one** runner, on that volume,
-  until step 3 moves app data to Postgres. Runners with an empty volume
+  including after adding PostgreSQL apps. In the trial, runners with an empty volume
   serve everything else: sign-in, MCP, admin, pages and bundles (from the
   bucket), handlers that do not open their database, settings, tokens,
   apps' files, jobs.
@@ -1388,16 +1425,13 @@ S3="-e TOOLSITE_BLOB_S3_ENDPOINT=http://trial12-minio:9000 -e TOOLSITE_BLOB_S3_B
 
 ## Questions for the owner
 
-1. **SQLite apps on a multi-runner site.** Until step 3, app data is SQLite
+1. **SQLite apps on a future multi-runner site.** SQLite data stays
    on one volume. Should existing SQLite apps (a) stay on a single "home"
    runner with a lease, other runners forwarding to it (the same mechanism as
    resident apps), or (b) be required to move to the `postgres` engine before
    a site adds runners?
-2. **Apps database.** Is a second database on the same Postgres server
-   acceptable for app schemas (it isolates NOTIFY, advisory locks and the
-   platform catalog), and does the Railway Postgres let toolsite `create
-   database` and `create role`? Is table-name visibility between apps
-   acceptable, or is a database per app needed?
+2. **Apps database.** Should a future release support a dedicated server
+   per app for sites where app authors cannot share catalog visibility?
 3. **Secret key.** Is it acceptable that a Postgres site refuses to start
    without `TOOLSITE_SECRET_KEY`, so the key is never in the database?
 4. **Limits across runners.** Should socket limits (`per_app`, `per_person`,
