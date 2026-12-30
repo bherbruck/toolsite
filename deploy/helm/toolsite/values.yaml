@@ -1,0 +1,11 @@
+baseUrl: ""
+image:
+  repository: ghcr.io/bherbruck/toolsite
+  # Defaults to the chart's app version, prefixed with v.
+  tag: ""
+storage:
+  size: 5Gi
+  storageClass: ""
+  existingClaim: ""
+# Optional Secret providing the TOOLSITE_SECRET_KEY key. Keep it across upgrades.
+existingSecret: ""

@@ -1,0 +1,24 @@
+# Set TOOLSITE_BASE_URL to your public HTTPS origin, without a trailing slash.
+services:
+  - type: web
+    name: toolsite
+    runtime: docker
+    plan: standard
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    autoDeployTrigger: "off"
+    numInstances: 1
+    disk:
+      name: toolsite-data
+      mountPath: /data
+      sizeGB: 5
+    envVars:
+      - key: TOOLSITE_BASE_URL
+        sync: false
+      - key: TOOLSITE_DATA_DIR
+        value: /data
+      - key: TOOLSITE_DEFAULT_ACCESS
+        value: restricted
+      - key: TOOLSITE_REQUIRE_MFA
+        value: admins

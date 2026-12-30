@@ -1,0 +1,17 @@
+# Coolify and Dokploy route their own HTTPS proxy to toolsite:8080.
+services:
+  toolsite:
+    image: ${TOOLSITE_IMAGE:-ghcr.io/bherbruck/toolsite:latest}
+    restart: unless-stopped
+    expose:
+      - "8080"
+    environment:
+      TOOLSITE_BASE_URL: ${TOOLSITE_BASE_URL:?Enter the HTTPS origin assigned by the proxy}
+      TOOLSITE_DATA_DIR: /data
+      TOOLSITE_DEFAULT_ACCESS: restricted
+      TOOLSITE_REQUIRE_MFA: admins
+      TOOLSITE_SECRET_KEY: ${TOOLSITE_SECRET_KEY:-}
+    volumes:
+      - toolsite-data:/data
+volumes:
+  toolsite-data:

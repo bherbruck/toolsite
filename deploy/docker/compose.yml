@@ -1,0 +1,23 @@
+# Prebuilt image for a host with a local reverse proxy.
+services:
+  toolsite:
+    image: ${TOOLSITE_IMAGE:-ghcr.io/bherbruck/toolsite:latest}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${PORT:-8080}:8080"
+    environment:
+      TOOLSITE_BASE_URL: ${TOOLSITE_BASE_URL:?Set the public HTTPS URL for this site}
+      TOOLSITE_DATA_DIR: /data
+      TOOLSITE_DEFAULT_ACCESS: restricted
+      TOOLSITE_REQUIRE_MFA: admins
+      TOOLSITE_SECRET_KEY: ${TOOLSITE_SECRET_KEY:-}
+    volumes:
+      - toolsite-data:/data
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8080; printf 'GET /healthz HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3; read -r line <&3; [[ $$line == *' 200 '* ]]"]
+      interval: 20s
+      timeout: 4s
+      retries: 5
+      start_period: 10s
+volumes:
+  toolsite-data:

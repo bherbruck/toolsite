@@ -1,0 +1,33 @@
+# Pass the unique Fly app name with --app. Use the same region as the volume.
+primary_region = "ord"
+
+[build]
+  image = "ghcr.io/bherbruck/toolsite:latest"
+
+[env]
+  PORT = "8080"
+  TOOLSITE_DATA_DIR = "/data"
+  TOOLSITE_DEFAULT_ACCESS = "restricted"
+  TOOLSITE_REQUIRE_MFA = "admins"
+
+[[mounts]]
+  source = "toolsite_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/healthz"
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "20s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "1gb"
