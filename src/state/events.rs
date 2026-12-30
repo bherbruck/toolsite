@@ -2,9 +2,8 @@
 //! removed. The store that records the change does not reach the sockets
 //! and instances it affects; it says so here, and whoever holds them acts.
 //!
-//! Step 1 has one runner, so the sink is in-process (`runtime::events`) and
-//! does what `write_meta` used to do itself. Step 2 swaps it for the bus,
-//! and every runner closes its own share.
+//! `runtime::events` applies the change locally. On PostgreSQL it also
+//! notifies the other runners so each can close its own connections.
 
 /// One app's change, as the sink hears it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

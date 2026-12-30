@@ -100,8 +100,20 @@ impl Bus {
             let _ = self.events.send(event.clone());
         }
         if let Some(tx) = &self.outgoing {
-            tx.try_send(event)
+            // Keep room for app retractions and replies even when socket
+            // traffic alone would fill the whole queue.
+            let permit = tx
+                .try_reserve()
                 .map_err(|_| "runner event queue unavailable")?;
+            if tx.capacity() < 16
+                && matches!(
+                    &event,
+                    Event::TopicPublish { .. } | Event::ConnectionOp { .. }
+                )
+            {
+                return Err("runner event queue busy".into());
+            }
+            permit.send(event);
         }
         Ok(())
     }
@@ -406,6 +418,9 @@ async fn follow(
         };
         let Some(packet) = packet else {
             tracing::warn!("runner listener disconnected; reconnecting");
+            if let Some(config) = site.upgrade() {
+                config.connections.disconnect_all();
+            }
             drop(listener);
             loop {
                 if site.strong_count() == 0 {
@@ -527,6 +542,31 @@ mod tests {
         assert!(keys.verify(&packet.replace("!digest", "!other")).is_none());
         assert!(Keys::new(&[7; 32]).verify(&packet).is_none());
         assert!(keys.verify("unsigned").is_none());
+    }
+
+    #[test]
+    fn socket_backpressure_leaves_space_for_app_retraction() {
+        let (tx, _rx) = mpsc::channel(16);
+        let bus = Bus {
+            outgoing: Some(tx),
+            ..Bus::memory()
+        };
+        assert!(
+            bus.publish(Event::TopicPublish {
+                app: "board".into(),
+                topic: "items".into(),
+                message: Message::Text("busy".into()),
+            })
+            .is_err()
+        );
+        bus.publish(Event::AppChanged {
+            app: "board".into(),
+            generation: None,
+            hidden: true,
+            removed: false,
+            stop: false,
+        })
+        .unwrap();
     }
 
     #[tokio::test]

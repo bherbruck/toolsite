@@ -80,9 +80,8 @@ impl Config {
         self.base_url.is_some()
     }
 
-    /// Where a hidden or removed app's change goes: this process's sockets
-    /// and resident instances. Built from this config's own registries, so
-    /// every copy of it reaches the same ones.
+    /// Apply the change to this process's sockets and residents, then
+    /// notify the other runners through the shared connection hub.
     pub fn app_events(&self) -> crate::runtime::events::Local {
         crate::runtime::events::Local { connections: self.connections.clone(), residents: self.residents.clone() }
     }

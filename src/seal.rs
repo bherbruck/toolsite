@@ -115,7 +115,7 @@ pub(crate) fn seal_with(key: &[u8; 32], value: &str) -> Result<String, String> {
     let mut nonce = [0u8; 24];
     rand::rng().fill_bytes(&mut nonce);
     let sealed = cipher
-        .encrypt(XNonce::from_slice(&nonce), value.as_bytes())
+        .encrypt(&XNonce::from(nonce), value.as_bytes())
         .map_err(|_| "could not encrypt".to_string())?;
 
     let mut stored = nonce.to_vec();
@@ -137,7 +137,7 @@ pub fn open_with(key: &[u8; 32], stored: &str) -> Option<String> {
     }
     let (nonce, sealed) = raw.split_at(24);
     let cipher = XChaCha20Poly1305::new(&(*key).into());
-    let plain = cipher.decrypt(XNonce::from_slice(nonce), sealed).ok()?;
+    let plain = cipher.decrypt(<&XNonce>::try_from(nonce).ok()?, sealed).ok()?;
     String::from_utf8(plain).ok()
 }
 
