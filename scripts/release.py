@@ -39,6 +39,31 @@ def archive_name(product, target):
     return f"toolsite-{product}-{version()}-{target}.{extension}"
 
 
+def npm_name(target):
+    return f"toolsite-npm-{version()}-{target}.tgz"
+
+
+def package_npm(stage, target, name):
+    system, arch = target.split("-")
+    manifest = {
+        "name": "toolsite-cli",
+        "version": version()[1:],
+        "private": True,
+        "license": "AGPL-3.0-only",
+        "os": [{"macos": "darwin", "windows": "win32"}.get(system, system)],
+        "cpu": ["x64" if arch == "amd64" else arch],
+        "bin": {"toolsite": "./toolsite.cjs"},
+    }
+    (stage / "package.json").write_text(json.dumps(manifest))
+    shutil.copyfile(ROOT / "deploy/npm/toolsite.cjs", stage / "toolsite.cjs")
+    with tarfile.open(DIST / npm_name(target), "w:gz") as archive:
+        for file in (*NOTICES, "package.json", "toolsite.cjs", name):
+            with (stage / file).open("rb") as stream:
+                info = archive.gettarinfo(fileobj=stream, arcname=f"package/{file}")
+                info.mode = 0o755 if file in (name, "toolsite.cjs") else 0o644
+                archive.addfile(info, stream)
+
+
 def package(product, target):
     system = {"darwin": "macos"}.get(platform.system().lower(), platform.system().lower())
     machine = platform.machine().lower()
@@ -82,6 +107,7 @@ def package(product, target):
                            env={**os.environ, "TOOLSITE_DATA_DIR": str(stage / "data"),
                                 "DATABASE_URL": ""})
         else:
+            package_npm(stage, target, name)
             subprocess.run([exe, "init", "demo", "--handler"], cwd=extracted, check=True)
             if (extracted / "demo/TOOLSITE-MIT.txt").read_bytes() != (ROOT / "LICENSE-MIT").read_bytes():
                 raise SystemExit("Starter license missing")
@@ -119,6 +145,7 @@ def finish(repo):
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
         raise SystemExit("Expected GitHub owner/repository")
     expected = {archive_name(product, target) for product, targets in TARGETS.items() for target in targets}
+    expected.update(npm_name(target) for target in TARGETS["cli"])
     expected.update(("toolsite-server.spdx.json", "toolsite-cli.spdx.json", "compose.yml",
                      f"toolsite-{version()[1:]}.tgz"))
     found = {p.name for p in DIST.iterdir() if p.is_file() and p.stat().st_size}

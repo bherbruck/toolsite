@@ -41,6 +41,11 @@ jobs:
       - run: cargo +stable test --release --locked --manifest-path cli/Cargo.toml
       - run: cargo +stable build --release --locked --manifest-path cli/Cargo.toml
       - run: python scripts/release.py package cli ${{ matrix.target }}
+      - name: Exercise the npm package
+        shell: bash
+        run: |
+          npm install --prefix npm-check --offline --no-audit --no-fund --ignore-scripts ./dist/toolsite-npm-*.tgz
+          ./npm-check/node_modules/.bin/toolsite --version
       - name: Build and exercise the server
         if: runner.os != 'Windows'
         run: |

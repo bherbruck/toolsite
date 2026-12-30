@@ -22,6 +22,8 @@ class ReleaseTests(unittest.TestCase):
                 (self.dist / release.archive_name(product, target)).write_text(target)
             (self.dist / f"toolsite-{product}.spdx.json").write_text(
                 json.dumps({"spdxVersion": "SPDX-2.3", "packages": [{"name": "clap"}]}))
+        for target in release.TARGETS["cli"]:
+            (self.dist / release.npm_name(target)).write_text(target)
         (self.dist / "compose.yml").write_text("test")
         (self.dist / f"toolsite-{release.version()[1:]}.tgz").write_text("test")
 
@@ -48,7 +50,7 @@ class ReleaseTests(unittest.TestCase):
     def test_download_integrity(self):
         release.finish("example/site")
         sums = (self.dist / "SHA256SUMS").read_text().splitlines()
-        self.assertEqual(len(sums), 14)
+        self.assertEqual(len(sums), 19)
         formula = (self.dist / "toolsite.rb").read_text()
         for line in sums:
             checksum, filename = line.split()
