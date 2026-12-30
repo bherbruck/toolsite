@@ -5087,7 +5087,17 @@ async fn every_tool_on_both_hosts_carries_a_title_and_says_whether_it_reads_or_w
         if path == "/mcp" {
             assert_eq!(read_only("list_pages"), Some(true));
             assert_eq!(read_only("remove_page"), Some(false));
-            assert_eq!(tools.iter().find(|t| t["name"] == "remove_page").unwrap()["annotations"]["destructiveHint"], true);
+            // Hints cover every action, even when a tool also supports listing.
+            let hints = |name: &str| &tools.iter().find(|t| t["name"] == name).unwrap()["annotations"];
+            for name in ["remove_page", "projects", "app_settings", "app_jobs", "call_app_tool", "set_access", "set_visibility", "set_icon", "pin_app"] {
+                assert_eq!(hints(name)["destructiveHint"], true, "{name}");
+            }
+            for name in ["app_jobs", "call_app_tool", "app_settings"] {
+                assert_eq!(hints(name)["idempotentHint"], false, "{name}");
+            }
+            for name in ["app_jobs", "call_app_tool"] {
+                assert_eq!(hints(name)["openWorldHint"], true, "{name}");
+            }
             // No tool talks about setting GitHub up: agents read that as the
             // person's job and told people to go and get accounts.
             let listed = serde_json::to_string(&tools).unwrap();
@@ -5098,6 +5108,47 @@ async fn every_tool_on_both_hosts_carries_a_title_and_says_whether_it_reads_or_w
             assert_eq!(read_only("query"), Some(false));
         }
     }
+}
+
+#[tokio::test]
+async fn connector_walkthrough_preserves_the_project_gate_and_source_when_an_editor_adds_notes() {
+    use serde_json::{json, Value};
+    use toolsite::content::store::{effective_gate, set_folder_gate};
+
+    async fn call(mcp: &mut Mcp, tool: &str, args: Value) -> String {
+        let (error, output) = mcp.call(tool, args).await;
+        assert!(!error, "{tool}: {output}");
+        output
+    }
+
+    let (_dir, config) = scoped_site();
+    folder(&config, "", "Operations").await;
+    set_folder_gate(&config, "Operations", Some("restricted")).await.unwrap();
+    account(&config, "ed@example.com", "correct horse");
+    scope(&config, "ed@example.com", "Operations", "editor");
+    let token = mcp_token_for(&config, "ed@example.com", "correct horse").await;
+    let mut mcp = Mcp::open(&config, &token).await;
+    let html = include_str!("../docs/examples/coffee.html");
+    call(&mut mcp, "push_page", json!({"slug":"coffee", "html":html, "project":"Operations"})).await;
+
+    let projects = call(&mut mcp, "projects", json!({"action":"list"})).await;
+    assert!(projects.contains("Operations") && projects.contains("editor"), "{projects}");
+    let pages: Value = serde_json::from_str(&call(&mut mcp, "list_pages", json!({})).await).unwrap();
+    assert_eq!(pages[0]["title"], "Coffee calculator");
+    assert!(pages[0]["url"].as_str().unwrap().contains("/coffee"));
+    assert_eq!(effective_gate(&config, "coffee", "/").await.gate, "restricted");
+
+    let page = json!({"slug":"coffee"});
+    let original = call(&mut mcp, "pull_page", page.clone()).await;
+    assert_eq!(original, html);
+    let updated = original.replace("<h1>Coffee calculator</h1>", "<h1>Operations coffee calculator</h1>");
+    assert_ne!(original, updated);
+    call(&mut mcp, "push_page", json!({"slug":"coffee", "html":updated})).await;
+    let note = "One cup is 240 ml.";
+    call(&mut mcp, "app_notes", json!({"slug":"coffee", "notes":note})).await;
+    assert_eq!(call(&mut mcp, "app_notes", page.clone()).await, note);
+    assert_eq!(call(&mut mcp, "pull_page", page).await, updated);
+    assert_eq!(effective_gate(&config, "coffee", "/").await.gate, "restricted");
 }
 
 #[tokio::test]

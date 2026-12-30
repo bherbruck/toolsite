@@ -886,7 +886,7 @@ impl PageHost {
     // rule that decides who may act there.
     #[tool(
         description = "Run projects: groups of apps, nested like folders, where access is given once and applies to everything inside. 'list' shows the projects you can see and what you hold at each. 'create' needs admin at the parent. 'move' puts an existing app in another project and needs admin where it is and where it goes; the project must exist. 'rename' changes a project's name and needs admin at its parent; 'move_project' moves a project under another and needs admin at the project, where it is and where it goes. Both carry the apps, the access and the lock along, and the old path keeps working as a link. 'remove' takes away an empty project (admin at its parent); a project with anything inside is refused. 'access' sets the general access the apps inside get when they set none (admin there): an app's own setting wins, else the nearest project above with one, else the site default; under a locked project only the locked project's applies. 'permissions' lists who holds viewer, editor or admin at a project, set there or above (needs admin there). 'grant' and 'revoke' change that (admin there; you cannot give more than you hold). The same rules as the app browser at /browse/<path>.",
-        annotations(title = "Projects", read_only_hint = false, destructive_hint = false, idempotent_hint = false, open_world_hint = false)
+        annotations(title = "Projects", read_only_hint = false, destructive_hint = true, idempotent_hint = false, open_world_hint = false)
     )]
     pub(crate) async fn projects(
         &self,
@@ -1510,7 +1510,7 @@ impl PageHost {
 
     #[tool(
         description = "Call a tool an app offers. The app's own handler runs it as you, with your access and the app's own rules, so it can only do what the app allows you to do. app_tools lists what each app offers and its input.",
-        annotations(title = "Call app tool", read_only_hint = false, destructive_hint = false, idempotent_hint = false, open_world_hint = false)
+        annotations(title = "Call app tool", read_only_hint = false, destructive_hint = true, idempotent_hint = false, open_world_hint = true)
     )]
     pub(crate) async fn call_app_tool(
         &self,
@@ -1554,7 +1554,7 @@ impl PageHost {
 
     #[tool(
         description = "Pin or unpin an app's tools for your account. A pinned app's tools are listed on this connector as typed tools named <app>__<tool>; every other app's tools stay reachable through call_app_tool.",
-        annotations(title = "Pin app tools", read_only_hint = false, destructive_hint = false, idempotent_hint = true, open_world_hint = false)
+        annotations(title = "Pin app tools", read_only_hint = false, destructive_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     pub(crate) async fn pin_app(
         &self,
@@ -1754,7 +1754,7 @@ impl PageHost {
 
     #[tool(
         description = "Schedule an app's handler to run on its own — refreshing a cache, pulling from an API, tidying a table. A job is a cron expression and a path, and firing it calls the same handler a request would, with the same sandbox and limits. Give run_now to trigger one immediately (needs Manage; a job already running runs once more when it finishes), or no name to list them with when each last started and finished, how long it took, and whether it is running.",
-        annotations(title = "Scheduled jobs", read_only_hint = false, destructive_hint = false, idempotent_hint = true, open_world_hint = false)
+        annotations(title = "Scheduled jobs", read_only_hint = false, destructive_hint = true, idempotent_hint = false, open_world_hint = true)
     )]
     pub(crate) async fn app_jobs(
         &self,
@@ -1844,7 +1844,7 @@ impl PageHost {
 
     #[tool(
         description = "Manage app settings. For credentials, direct a manager to the app's Secrets tab or pass link: true to create a temporary write-only entry link. Keep secret values out of chat. This tool lists names only. Give a name and value to set, a name alone to remove, neither to list.",
-        annotations(title = "App settings", read_only_hint = false, destructive_hint = false, idempotent_hint = true, open_world_hint = false)
+        annotations(title = "App settings", read_only_hint = false, destructive_hint = true, idempotent_hint = false, open_world_hint = false)
     )]
     pub(crate) async fn app_settings(
         &self,
@@ -1970,7 +1970,7 @@ impl PageHost {
 
     #[tool(
         description = "Give or take away one account's access to one app. Only matters for apps whose access is 'restricted'.",
-        annotations(title = "Grant or revoke access", read_only_hint = false, destructive_hint = false, idempotent_hint = true, open_world_hint = false)
+        annotations(title = "Grant or revoke access", read_only_hint = false, destructive_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     pub(crate) async fn set_access(
         &self,
@@ -2160,7 +2160,7 @@ impl PageHost {
 
     #[tool(
         description = "Take a page down or restore it, and control whether it appears on the site index. Nothing is ever deleted, so this is the safe way to retract a page published by mistake.",
-        annotations(title = "Set visibility and access", read_only_hint = false, destructive_hint = false, idempotent_hint = true, open_world_hint = false)
+        annotations(title = "Set visibility and access", read_only_hint = false, destructive_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn set_visibility(
         &self,
@@ -2272,7 +2272,7 @@ impl PageHost {
 
     #[tool(
         description = "Set the icon shown next to a page on the site index: an emoji, inline SVG, or data: URI. Pages without one get a generated icon, so this is optional.",
-        annotations(title = "Set an icon", read_only_hint = false, destructive_hint = false, idempotent_hint = true, open_world_hint = false)
+        annotations(title = "Set an icon", read_only_hint = false, destructive_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn set_icon(
         &self,
