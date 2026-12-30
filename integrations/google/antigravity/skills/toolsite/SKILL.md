@@ -17,7 +17,7 @@ If you lack the necessary tools, guide the user through one step at a time. Have
 
 Check whether the client already offers Toolsite publishing tools. Otherwise, have the user sign in to their own Toolsite site, open Apps, choose Connect AI and click Copy URL. The publishing address ends in /mcp. Use the installation they trust. Never use toolsite.ai as the server or invent an address.
 
-Have them enter the URL directly in the Antigravity plugin settings or another Streamable HTTP MCP client with OAuth. Have them check the site and account before consenting in their browser. If this chat only has the skill, explain that it can plan an app and guide setup. Offer https://github.com/bherbruck/toolsite/tree/main/integrations/google for Antigravity and https://docs.toolsite.ai/getting-started/ for other clients.
+Have them enter the URL directly in the custom MCP server dialog in Antigravity or another Streamable HTTP MCP client with OAuth. Have them check the site and account before consenting in their browser. If this chat only has the skill, explain that it can plan an app and guide setup. Offer https://github.com/bherbruck/toolsite/tree/main/integrations/google for Antigravity and https://docs.toolsite.ai/getting-started/ for other clients.
 
 ## Build an app
 

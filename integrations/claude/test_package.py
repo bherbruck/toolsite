@@ -25,10 +25,13 @@ class ClaudePackageTest(unittest.TestCase):
             text=True,
         )
 
-    def test_general_download_is_current_and_has_no_connector(self):
+    def test_build_is_reproducible_and_has_no_connector(self):
         result = self.package("--output", str(self.output))
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.output.read_bytes(), (HERE / "toolsite.zip").read_bytes())
+        first = self.output.read_bytes()
+        result = self.package("--output", str(self.output))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.output.read_bytes(), first)
         with ZipFile(self.output) as archive:
             self.assertNotIn(".mcp.json", archive.namelist())
             manifest = json.loads(archive.read(".claude-plugin/plugin.json"))

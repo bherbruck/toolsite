@@ -19,7 +19,6 @@ class ChatGPTPlugin(unittest.TestCase):
     def test_setup_only(self):
         package.build(self.path)
         first = self.path.read_bytes()
-        self.assertEqual(first, (package.HERE / "toolsite.zip").read_bytes())
         package.build(self.path)
         self.assertEqual(first, self.path.read_bytes())
         with ZipFile(self.path) as archive:

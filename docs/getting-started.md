@@ -24,7 +24,7 @@ Streamable HTTP and OAuth, so you sign in through a browser. Replace
 `tools.example.com` below with **your installation's hostname**. The product
 domain `toolsite.ai` isn't a shared publishing server.
 
-[Download an assistant plugin](plugins.md) or connect directly below. The assistant needs permission to use tools that make changes.
+Choose your assistant below. Publishing requires permission to use tools that make changes.
 
 ### Claude
 
@@ -66,8 +66,7 @@ Publishing needs a workspace that permits write actions.
 
 ### Gemini and Antigravity
 
-Use the [Gemini setup skill](plugins.md#gemini) to get a site running.
-Install the [Antigravity plugin](plugins.md#antigravity) to connect your site and publish.
+In [Antigravity](plugins.md#antigravity), open **Plugins → Installed → MCP Servers → Add MCP Server → Custom**. Paste the URL, leave OAuth on **Automatic**, then choose **Add** and **Authenticate**. Use this path if Gemini doesn’t offer custom MCP servers.
 
 ### Another MCP client
 

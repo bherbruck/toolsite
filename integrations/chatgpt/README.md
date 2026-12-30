@@ -38,54 +38,6 @@ no projects. Once you've checked the result, try the
   On versions with **Settings → Apps**, look for developer mode and create
   a custom app with the same URL and OAuth.
 
-## Install the setup skill on desktop
+## Directory submission
 
-This Toolsite-maintained package uses OpenAI's local marketplace format.
-The default download includes a guided setup skill. It has no connection to
-anyone's installation. To publish, connect your own site as above or use a
-site-specific package below.
-
-1. Extract the marketplace ZIP to its own folder. Keep the hidden
-   `.agents` folder alongside `plugins`.
-2. In a desktop client with local marketplace support, use the extracted
-   directory as your project root. Alternatively, register the marketplace
-   with the Codex CLI from inside that directory using
-   `codex plugin marketplace add .`.
-3. Restart ChatGPT desktop, open **Plugins** and install **Toolsite** from
-   **toolsite-local**. Select it with `@` and ask “Help me set up Toolsite
-   for my team.”
-
-For a terminal-only install in Codex, run these commands inside the
-extracted folder.
-
-```sh
-codex plugin marketplace add .
-codex plugin add toolsite@toolsite-local
-codex plugin list
-```
-
-The ZIP is for desktop local marketplaces. For ChatGPT web, use the custom
-server steps above. This package has no public OpenAI directory listing.
-
-## Package for a team
-
-From the Toolsite repository root, use Python 3.9+ with no dependencies.
-The first command builds the public setup download. The second bundles your
-own Streamable HTTP connector. Replace the example URL before running it.
-
-```sh
-python3 integrations/chatgpt/package.py dist/toolsite-chatgpt.zip
-python3 integrations/chatgpt/package.py dist/team.zip --site https://tools.example.com/mcp
-```
-
-Share the team ZIP only with the intended users. It contains the server URL.
-The client discovers OAuth through Toolsite's metadata and each user signs in
-individually. To inspect the portable plugin on its own, add `--plugin-only`
-to omit the marketplace wrapper. Run the tests with
-`python3 -B -m unittest discover -s integrations/chatgpt`.
-
-See OpenAI's [plugin quickstart](https://developers.openai.com/plugins/quickstart/),
-[custom MCP guide](https://developers.openai.com/api/docs/guides/custom-mcp-server/)
-and [local marketplace instructions](https://developers.openai.com/plugins/build/plugins/#install-a-local-plugin-manually).
-Public distribution with a different server URL for each customer requires
-[plugin template access](https://developers.openai.com/plugins/build/plugins/#package-plugin-templates).
+Toolsite needs a [plugin template](https://developers.openai.com/plugins/build/plugins/#package-plugin-templates) so each installation can supply its own HTTPS endpoint and OAuth settings. OpenAI restricts templates to trusted developers with an established relationship. Confirm eligibility and supported host patterns before using the [publisher portal](https://platform.openai.com/plugins).

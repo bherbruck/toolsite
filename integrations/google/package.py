@@ -1,4 +1,4 @@
-"""Rebuild the Antigravity download or check it against its sources."""
+"""Build or validate the Antigravity integration for development."""
 
 import argparse
 from io import BytesIO
@@ -7,7 +7,7 @@ from zipfile import ZipFile, ZipInfo
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-DOWNLOAD = HERE / "toolsite.zip"
+OUTPUT = HERE / "toolsite.zip"
 FILES = {
     "LICENSE": ROOT / "LICENSE",
     "APPLICATION-EXCEPTION.md": ROOT / "APPLICATION-EXCEPTION.md",
@@ -30,11 +30,12 @@ def build():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true", help="Fail on a stale download")
+    parser.add_argument("--check", action="store_true", help="Check the build without writing it")
     args = parser.parse_args()
     data = build()
     if args.check:
-        if not DOWNLOAD.is_file() or data != DOWNLOAD.read_bytes():
-            parser.error("Rebuild the download with python3 integrations/google/package.py")
+        with ZipFile(BytesIO(data)) as archive:
+            if archive.testzip() or data != build():
+                parser.error("Invalid or inconsistent archive")
     else:
-        DOWNLOAD.write_bytes(data)
+        OUTPUT.write_bytes(data)

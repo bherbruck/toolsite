@@ -17,6 +17,13 @@ test('documents link to rendered pages, GitHub files and local assets', async t 
   const docs = await loadDocs(output);
   const byPath = new Map(docs.map(doc => [doc.path, doc]));
   assert.equal(byPath.size, docs.length);
+  const connect = byPath.get('/plugins/').markdown;
+  assert.match(connect, /Connect AI → Copy URL/);
+  assert.match(connect, /Add custom MCP server/);
+  assert.match(connect, /Add custom connector/);
+  for (const path of ['/plugins/', '/getting-started/']) {
+    assert.doesNotMatch(byPath.get(path).markdown, /toolsite\.zip|\/integrations\/|download[^\n]*plugin/i);
+  }
   const setup = byPath.get('/agent-setup/').markdown;
   assert.ok(setup.includes('https://docs.toolsite.ai/getting-started/#connect-your-assistant'));
   assert.ok(setup.includes('https://github.com/bherbruck/toolsite/blob/main/deploy/docker/compose.yml'));

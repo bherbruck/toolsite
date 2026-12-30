@@ -1,4 +1,4 @@
-import { cp, mkdir, writeFile } from "node:fs/promises";
+import { cp, mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadDocs } from "./content.mjs";
@@ -53,18 +53,13 @@ await writeFile(join(www,"index.html"),page({
   description:"Build internal apps in a conversation with your AI assistant. Give everyone at work one place to find them, with sign-in and permissions managed by IT.",
   body:landing({docsUrl,repo,arrow})
 }));
-// Only publish the reviewed, site-neutral archives. Team builds can contain private hostnames.
-for (const client of ["chatgpt", "claude", "google"]) {
-  const folder = join(www, "integrations", client);
-  await mkdir(folder, {recursive:true});
-  await cp(join(root, "../integrations", client, "toolsite.zip"), join(folder, "toolsite.zip"));
-}
-await cp(join(root, "../integrations/google/antigravity/skills/toolsite/SKILL.md"), join(www, "integrations/google/SKILL.md"));
+// Incremental builds may still have retired installer files from a previous build.
+await rm(join(www, "integrations"), {recursive:true, force:true});
 const guides = await loadDocs(docs);
 const setup = guides.find(g => g.source === 'docs/agent-setup.md');
 await writeFile(join(www, 'start.md'), setup.markdown);
 const groups = [
-  ["Start here",["/","Overview"],["/getting-started/","Build your first app"],["/agent-setup/","Set up with an agent"],["/plugins/","Assistant plugins"]],
+  ["Start here",["/","Overview"],["/getting-started/","Build your first app"],["/agent-setup/","Set up with an agent"],["/plugins/","Connect your assistant"]],
   ["Deploy",["/deploy/","Choose a platform"],["/deploy/railway/","Railway"],["/deploy/vercel/","Vercel"],["/deploy/helm/","Kubernetes"],["/deploy/workers/","Worker pools"]],
   ["Run a site",["/builders/","Server-side builds"],["/isolation/","App isolation"],["/backup/","Backups"],["/monitoring/","Monitoring"],["/releases/","Releases"]],
   ["Develop",["/reference/","Full reference"]]
