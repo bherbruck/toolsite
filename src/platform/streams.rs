@@ -51,12 +51,18 @@ fn invalid() -> io::Error {
 }
 
 fn now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
 }
 
 fn stream_addr(http: SocketAddr) -> io::Result<SocketAddr> {
     let port = http.port().checked_add(1).ok_or_else(|| {
-        io::Error::new(io::ErrorKind::InvalidInput, "worker streams need TOOLSITE_INTERNAL_PORT below 65535")
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "worker streams need TOOLSITE_INTERNAL_PORT below 65535",
+        )
     })?;
     Ok(SocketAddr::new(http.ip(), port))
 }
@@ -72,11 +78,23 @@ pub(super) fn mac(key: &[u8; 32], fields: &[&[u8]]) -> Hmac<Sha256> {
 }
 
 fn key(state: &AppState) -> io::Result<&[u8; 32]> {
-    state.config.stores.cluster.as_ref().map(|cluster| &cluster.key).ok_or_else(invalid)
+    state
+        .config
+        .stores
+        .cluster
+        .as_ref()
+        .map(|cluster| &cluster.key)
+        .ok_or_else(invalid)
 }
 
 fn runner_id(state: &AppState) -> io::Result<&str> {
-    state.config.stores.runner.as_ref().map(|r| r.id.as_str()).ok_or_else(invalid)
+    state
+        .config
+        .stores
+        .runner
+        .as_ref()
+        .map(|r| r.id.as_str())
+        .ok_or_else(invalid)
 }
 
 // Both sides contribute a fresh nonce. The worker proves its identity
@@ -90,7 +108,9 @@ async fn dial(mut socket: TcpStream, key: &[u8; 32], request: &Preamble) -> io::
     let mut tag = [0; 32];
     socket.read_exact(&mut server).await?;
     socket.read_exact(&mut tag).await?;
-    mac(key, &[b"worker", &client, &server, request.worker.as_bytes()]).verify_slice(&tag).map_err(|_| invalid())?;
+    mac(key, &[b"worker", &client, &server, request.worker.as_bytes()])
+        .verify_slice(&tag)
+        .map_err(|_| invalid())?;
     let session = mac(key, &[b"session", &client, &server]).finalize().into_bytes().into();
     let data = serde_json::to_vec(request).map_err(|_| invalid())?;
     if data.len() > MAX_PREAMBLE {
@@ -98,10 +118,14 @@ async fn dial(mut socket: TcpStream, key: &[u8; 32], request: &Preamble) -> io::
     }
     socket.write_u16(data.len() as u16).await?;
     socket.write_all(&data).await?;
-    socket.write_all(&mac(&session, &[b"edge", &data]).finalize().into_bytes()).await?;
+    socket
+        .write_all(&mac(&session, &[b"edge", &data]).finalize().into_bytes())
+        .await?;
     let status = socket.read_u8().await?;
     socket.read_exact(&mut tag).await?;
-    mac(&session, &[b"status", &data, &[status]]).verify_slice(&tag).map_err(|_| invalid())?;
+    mac(&session, &[b"status", &data, &[status]])
+        .verify_slice(&tag)
+        .map_err(|_| invalid())?;
     match status {
         ACCEPT => Ok(Some(Stream { socket, key: session })),
         RESELECT => Ok(None),
@@ -118,7 +142,9 @@ pub(super) async fn connect(
     peer: Option<SocketAddr>,
 ) -> io::Result<Stream> {
     for _ in 0..2 {
-        let (worker, http) = timeout(HANDSHAKE, workers::stream_target(state, app)).await?.map_err(io::Error::other)?;
+        let (worker, http) = timeout(HANDSHAKE, workers::stream_target(state, app))
+            .await?
+            .map_err(io::Error::other)?;
         let target = stream_addr(http)?;
         let socket = timeout(Duration::from_secs(2), TcpStream::connect(target)).await??;
         let request = Preamble {
@@ -133,7 +159,10 @@ pub(super) async fn connect(
             return Ok(stream);
         }
     }
-    Err(io::Error::new(io::ErrorKind::ConnectionRefused, "worker declined placement"))
+    Err(io::Error::new(
+        io::ErrorKind::ConnectionRefused,
+        "worker declined placement",
+    ))
 }
 
 async fn authenticate(mut socket: TcpStream, key: &[u8; 32], worker: &str) -> io::Result<(Stream, Preamble, Vec<u8>)> {
@@ -142,7 +171,13 @@ async fn authenticate(mut socket: TcpStream, key: &[u8; 32], worker: &str) -> io
     socket.read_exact(&mut client).await?;
     let server: [u8; 32] = rand::random();
     socket.write_all(&server).await?;
-    socket.write_all(&mac(key, &[b"worker", &client, &server, worker.as_bytes()]).finalize().into_bytes()).await?;
+    socket
+        .write_all(
+            &mac(key, &[b"worker", &client, &server, worker.as_bytes()])
+                .finalize()
+                .into_bytes(),
+        )
+        .await?;
     let session = mac(key, &[b"session", &client, &server]).finalize().into_bytes().into();
     let len = socket.read_u16().await? as usize;
     if len > MAX_PREAMBLE {
@@ -152,7 +187,9 @@ async fn authenticate(mut socket: TcpStream, key: &[u8; 32], worker: &str) -> io
     socket.read_exact(&mut data).await?;
     let mut tag = [0; 32];
     socket.read_exact(&mut tag).await?;
-    mac(&session, &[b"edge", &data]).verify_slice(&tag).map_err(|_| invalid())?;
+    mac(&session, &[b"edge", &data])
+        .verify_slice(&tag)
+        .map_err(|_| invalid())?;
     let request: Preamble = serde_json::from_slice(&data).map_err(|_| invalid())?;
     if request.sent.abs_diff(now()) > 30
         || request.worker != worker
@@ -166,10 +203,18 @@ async fn authenticate(mut socket: TcpStream, key: &[u8; 32], worker: &str) -> io
 
 async fn confirm(stream: &mut Stream, data: &[u8], status: u8) -> io::Result<()> {
     stream.socket.write_u8(status).await?;
-    stream.socket.write_all(&mac(&stream.key, &[b"status", data, &[status]]).finalize().into_bytes()).await
+    stream
+        .socket
+        .write_all(&mac(&stream.key, &[b"status", data, &[status]]).finalize().into_bytes())
+        .await
 }
 
-async fn handle(state: AppState, socket: TcpStream, permit: OwnedSemaphorePermit, stop: CancellationToken) -> io::Result<()> {
+async fn handle(
+    state: AppState,
+    socket: TcpStream,
+    permit: OwnedSemaphorePermit,
+    stop: CancellationToken,
+) -> io::Result<()> {
     let handshake = async {
         let (mut stream, request, data) = authenticate(socket, key(&state)?, runner_id(&state)?).await?;
         let allowed = ports::admits(&state.config, &request.app, request.port).await
@@ -220,7 +265,10 @@ impl Drop for WorkerStreams {
 /// stream port is bound here, never the individual public app ports.
 pub async fn listen_worker(state: AppState, http: SocketAddr) -> io::Result<WorkerStreams> {
     let stop = CancellationToken::new();
-    let mut guard = WorkerStreams { stop: stop.clone(), task: None };
+    let mut guard = WorkerStreams {
+        stop: stop.clone(),
+        task: None,
+    };
     if state.config.stores.role != Role::Worker || state.config.ports.mappings.is_empty() {
         return Ok(guard);
     }
@@ -259,7 +307,8 @@ pub async fn listen_worker(state: AppState, http: SocketAddr) -> io::Result<Work
         // Dropping the JoinSet after this grace period closes remaining streams.
         let _ = timeout(Duration::from_secs(10), async {
             while tasks.join_next().await.is_some() {}
-        }).await;
+        })
+        .await;
     }));
     Ok(guard)
 }

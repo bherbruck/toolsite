@@ -21,6 +21,9 @@
 //! its replies flowing; one spoofed datagram buys a few hundred bytes, not a
 //! stream. Replies past the cap are dropped.
 
+mod tunnel;
+pub(super) use tunnel::serve_worker;
+
 use crate::{
     content::store::PortSocket,
     platform::connections::{self, Door, Incoming, Refusal, Transport},
@@ -54,7 +57,29 @@ const MAX_REPLY_CREDIT: usize = REPLY_RATIO * MAX_MESSAGE_BYTES;
 const MAX_TRACKED: usize = 65_536;
 
 /// Each remote address's open connection, by the queue its datagrams go to.
-type Peers = Arc<Mutex<HashMap<SocketAddr, mpsc::Sender<Vec<u8>>>>>;
+type Peers = Arc<Mutex<HashMap<(SocketAddr, u64), mpsc::Sender<Vec<u8>>>>>;
+
+#[derive(Clone)]
+enum Reply {
+    Socket(Arc<UdpSocket>),
+    Tunnel(tunnel::Reply),
+}
+
+impl Reply {
+    async fn closed(&self) {
+        match self {
+            Self::Socket(_) => std::future::pending().await,
+            Self::Tunnel(tx) => tx.closed().await,
+        }
+    }
+
+    async fn send(&self, bytes: Vec<u8>, peer: SocketAddr) {
+        match self {
+            Self::Socket(socket) => { let _ = socket.send_to(&bytes, peer).await; }
+            Self::Tunnel(tx) => tx.send(bytes, peer),
+        }
+    }
+}
 
 /// One remote's datagrams, waiting for its connection. Whatever is still in
 /// it when it goes is taken off the port's count of bytes waiting.
@@ -109,10 +134,9 @@ struct Rate {
 /// Takes datagrams on one mapped port until the process ends.
 pub async fn serve(state: AppState, socket: UdpSocket, app: String, port: PortSocket) {
     let socket = Arc::new(socket);
-    let peers: Peers = Arc::default();
-    let waiting = Arc::new(AtomicUsize::new(0));
-    let limits = &state.config.connections.limits;
-    let (most_waiting, most_remotes) = (limits.udp_queued_bytes, limits.raw_per_app);
+    let remotes = Remotes::default();
+    let mut edge = (state.config.stores.role != crate::state::placement::Role::All)
+        .then(tunnel::Edge::default);
     let mut rates: HashMap<IpAddr, Rate> = HashMap::new();
     let mut last_sweep = Instant::now();
     let mut last_warning: Option<Instant> = None;
@@ -165,33 +189,57 @@ pub async fn serve(state: AppState, socket: UdpSocket, app: String, port: PortSo
         rate.seen += 1;
 
         let datagram = buffer[..read].to_vec();
+        if let Some(edge) = &mut edge {
+            edge.forward(&state, &socket, &app, port, from, datagram).await;
+        } else if let Err(why) = remotes.receive(&state, Reply::Socket(socket.clone()), &app, port, from, datagram).await {
+            warn(why);
+        }
+    }
+}
+
+#[derive(Default)]
+struct Remotes {
+    peers: Peers,
+    waiting: Arc<AtomicUsize>,
+}
+
+impl Remotes {
+    /// Local ports and worker tunnels use the same admission, connection,
+    /// reply credit, idle timeout and byte accounting.
+    async fn receive(
+        &self,
+        state: &AppState,
+        socket: Reply,
+        app: &str,
+        port: PortSocket,
+        from: SocketAddr,
+        datagram: Vec<u8>,
+    ) -> Result<(), &'static str> {
+        let flow = match &socket {
+            Reply::Socket(_) => 0,
+            Reply::Tunnel(tx) => tx.flow,
+        };
+        let limits = &state.config.connections.limits;
         let (known, remotes) = {
-            let peers = peers.lock().unwrap();
-            (peers.get(&from).cloned(), peers.len())
+            let peers = self.peers.lock().unwrap();
+            (peers.get(&(from, flow)).cloned(), peers.len())
         };
         let datagram = match known {
-            Some(tx) => match enqueue(&tx, &waiting, most_waiting, datagram) {
-                Ok(()) => continue,
-                Err(mpsc::error::TrySendError::Full(_)) => {
-                    warn("the app is behind on this address");
-                    continue;
-                }
-                // Its connection just ended; this datagram opens a new one.
+            Some(tx) => match enqueue(&tx, &self.waiting, limits.udp_queued_bytes, datagram) {
+                Ok(()) => return Ok(()),
+                Err(mpsc::error::TrySendError::Full(_)) => return Err("the app is behind on this address"),
                 Err(mpsc::error::TrySendError::Closed(datagram)) => datagram,
             },
             None => datagram,
         };
-        // Checked here, before anything is spent on the remote: each one
-        // holds a queue and a task, and forged addresses cost nothing.
-        if remotes >= most_remotes {
-            warn("the app holds its most remotes on this port");
-            continue;
+        if remotes >= limits.raw_per_app {
+            return Err("the app holds its most remotes on this port");
         }
-        if waiting.load(Ordering::Relaxed) + datagram.len() > most_waiting {
-            warn("the app is behind on this port");
-            continue;
+        if self.waiting.load(Ordering::Relaxed) + datagram.len() > limits.udp_queued_bytes {
+            return Err("the app is behind on this port");
         }
-        open_peer(&state, &socket, &peers, &waiting, &app, port, from, datagram).await;
+        open_peer(state, socket, &self.peers, &self.waiting, app, port, (from, flow), datagram).await;
+        Ok(())
     }
 }
 
@@ -199,12 +247,12 @@ pub async fn serve(state: AppState, socket: UdpSocket, app: String, port: PortSo
 #[allow(clippy::too_many_arguments)]
 async fn open_peer(
     state: &AppState,
-    socket: &Arc<UdpSocket>,
+    socket: Reply,
     peers: &Peers,
     waiting: &Arc<AtomicUsize>,
     app: &str,
     port: PortSocket,
-    from: SocketAddr,
+    (from, flow): (SocketAddr, u64),
     first: Vec<u8>,
 ) {
     if !crate::platform::ports::admits(&state.config, app, port).await {
@@ -215,9 +263,9 @@ async fn open_peer(
     let queue = Queue { rx, waiting: waiting.clone() };
     let credit = REPLY_ALLOWANCE + REPLY_RATIO * first.len();
     let _ = enqueue(&tx, waiting, usize::MAX, first);
-    peers.lock().unwrap().insert(from, tx.clone());
+    peers.lock().unwrap().insert((from, flow), tx.clone());
 
-    let (state, socket, peers, app) = (state.clone(), socket.clone(), peers.clone(), app.to_string());
+    let (state, peers, app) = (state.clone(), peers.clone(), app.to_string());
     tokio::spawn(async move {
         let info = ConnectInfo {
             socket: port.to_string(),
@@ -256,14 +304,14 @@ async fn open_peer(
         // Only this connection's own entry: a newer one for the same
         // address may already have taken its place.
         let mut peers = peers.lock().unwrap();
-        if peers.get(&from).is_some_and(|current| current.same_channel(&tx)) {
-            peers.remove(&from);
+        if peers.get(&(from, flow)).is_some_and(|current| current.same_channel(&tx)) {
+            peers.remove(&(from, flow));
         }
     });
 }
 
 struct UdpTransport {
-    socket: Arc<UdpSocket>,
+    socket: Reply,
     peer: SocketAddr,
     queue: Queue,
     idle: Duration,
@@ -287,7 +335,11 @@ impl UdpTransport {
 impl Transport for UdpTransport {
     async fn recv(&mut self) -> Incoming {
         let deadline = tokio::time::Instant::from_std(self.last_heard + self.idle);
-        match tokio::time::timeout_at(deadline, self.queue.recv()).await {
+        let packet = tokio::select! {
+            _ = self.socket.closed() => Ok(None),
+            result = tokio::time::timeout_at(deadline, self.queue.recv()) => result,
+        };
+        match packet {
             Ok(Some(datagram)) => {
                 self.last_heard = Instant::now();
                 if std::mem::replace(&mut self.counted_first, true) {
@@ -323,7 +375,7 @@ impl Transport for UdpTransport {
         self.credit -= bytes.len();
         // A reply the network refuses is lost as any datagram may be; it
         // does not end the connection.
-        let _ = self.socket.send_to(&bytes, self.peer).await;
+        self.socket.send(bytes, self.peer).await;
         Ok(())
     }
 
