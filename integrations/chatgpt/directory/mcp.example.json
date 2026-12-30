@@ -1,0 +1,25 @@
+{
+  "mcpServers": {
+    "toolsite": {
+      "type": "streamable-http",
+      "url": "https://tools.example.com/mcp",
+      "extensions": {
+        "com.openai": {
+          "urlTemplates": [
+            "https://{site}.{domain}.{tld}/mcp",
+            "https://{domain}.{tld}/mcp"
+          ],
+          "templateHelpUrls": {
+            "serverUrlGuide": "https://docs.toolsite.ai/plugins/"
+          },
+          "auth": {
+            "type": "oauth",
+            "client": {
+              "mode": "dcr"
+            }
+          }
+        }
+      }
+    }
+  }
+}

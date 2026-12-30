@@ -41,3 +41,5 @@ no projects. Once you've checked the result, try the
 ## Directory submission
 
 Toolsite needs a [plugin template](https://developers.openai.com/plugins/build/plugins/#package-plugin-templates) so each installation can supply its own HTTPS endpoint and OAuth settings. OpenAI restricts templates to trusted developers with an established relationship. Confirm eligibility and supported host patterns before using the [publisher portal](https://platform.openai.com/plugins).
+
+[Template request, listing fields and reviewer walkthrough](directory/README.md)

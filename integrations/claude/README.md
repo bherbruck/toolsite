@@ -14,3 +14,5 @@ Try **“Use Toolsite to build a coffee calculator in my Operations project. Sho
 ## Directory submission
 
 Use the [developer portal](https://claude.ai/directory/manage) to submit an MCP connector. A [per-customer URL pattern](https://claude.com/docs/connectors/building/authentication#servers-with-per-customer-urls) supports OAuth dynamic registration and requires a Verified listing before publication. Confirm which customer-owned hosts Anthropic will accept.
+
+[Listing draft, screenshots and tool checks](directory/README.md)

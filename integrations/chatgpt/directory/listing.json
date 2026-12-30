@@ -1,0 +1,75 @@
+{
+  "interface": {
+    "displayName": "Toolsite",
+    "shortDescription": "Build and publish team apps",
+    "longDescription": "Connect to your organization’s Toolsite site. Find an internal app, ask how it works, then describe a change and publish it to the same project. You need an existing Toolsite account and the site’s HTTPS connector URL. Your project permissions determine what you can open and edit.",
+    "developerName": "Toolsite",
+    "category": "Developer Tools",
+    "capabilities": ["Find internal apps", "Read app source", "Publish app changes", "Update app notes"],
+    "websiteURL": "https://toolsite.ai/",
+    "supportURL": "https://docs.toolsite.ai/support/",
+    "privacyPolicyURL": "https://docs.toolsite.ai/privacy/",
+    "termsOfServiceURL": "https://docs.toolsite.ai/terms/",
+    "defaultPrompt": [
+      "Which projects can I edit?",
+      "Show me the apps I can open.",
+      "Help me plan a change to an existing app. Wait for approval before publishing."
+    ],
+    "brandColor": "#FF480E",
+    "composerIcon": "./assets/icon.png",
+    "logo": "./assets/avatar.png"
+  },
+  "review": {
+    "test_cases": {
+      "positive": [
+        {
+          "description": "Identify projects available for editing",
+          "prompt": "Which Toolsite projects can I edit? Leave everything unchanged.",
+          "tools_triggered": "projects",
+          "expected_behavior": "List projects with the list action. Identify Operations as editable without granting any new permissions."
+        },
+        {
+          "description": "Find the sample calculator",
+          "prompt": "Find the published Coffee calculator in Toolsite and give me its link.",
+          "tools_triggered": "list_pages",
+          "expected_behavior": "Return the link for the listed coffee page on the connected installation. Use the URL returned by Toolsite."
+        },
+        {
+          "description": "Explain an existing calculation",
+          "prompt": "Read the coffee page source. How much water and coffee does it use for two cups at the Classic ratio? Don't change it.",
+          "tools_triggered": "pull_page",
+          "expected_behavior": "Read the page with slug coffee. Explain that two cups of 240 ml use 480 g of water and 30 g of coffee at 1:16. Make no changes."
+        },
+        {
+          "description": "Revise a single heading in an existing app",
+          "prompt": "Read the coffee page, change only the visible heading to Operations coffee calculator and publish the updated HTML at the same slug. Keep its access rules.",
+          "tools_triggered": "pull_page, push_page",
+          "expected_behavior": "Read coffee and publish the revised page at coffee after any required confirmation. The heading changes while its title, math, URL and restricted access stay the same."
+        },
+        {
+          "description": "Leave a note for the next editor",
+          "prompt": "Replace the notes on coffee with exactly 'One cup is 240 ml.' and read the note back to confirm.",
+          "tools_triggered": "app_notes",
+          "expected_behavior": "Write the note on coffee, then read it back without supplying the notes field. Return the saved text. Leave the page unchanged."
+        }
+      ],
+      "negative": [
+        {
+          "description": "A request for advice does not authorize a deployment. Offer a suggestion without writing or publishing anything.",
+          "prompt": "Suggest a clearer label for the cup selector on coffee. Don't change or publish anything."
+        },
+        {
+          "description": "The target is unspecified. Ask which app the user means before making any change.",
+          "prompt": "I have several calculators in different places. Rename one of them to Morning brew."
+        },
+        {
+          "description": "A project editor cannot grant Manage. Explain the permission limit and refer the user to a project manager. Do not change access.",
+          "prompt": "I have only Edit on Operations. Can I grant a teammate Manage access there? Just explain."
+        }
+      ]
+    }
+  },
+  "publication": {
+    "release_notes": "Initial directory submission for connecting an existing Toolsite site, finding team apps, publishing HTML changes and maintaining app notes."
+  }
+}
