@@ -219,8 +219,10 @@ The key has to come from the environment, never from the database, so a
 dump of the database does not open the sealed values in it; every runner
 gets the same one. Postgres 16 is what the trial ran on. Connect directly,
 or through PgBouncer in session mode: transaction mode breaks the
-session-level advisory locks that schema migrations and publishes take. `TOOLSITE_DATABASE_POOL` sets
-the connections one runner holds (16).
+session-level advisory locks that schema migrations and publishes take.
+`TOOLSITE_DATABASE_POOL` sets the pool size (16 by default). Budget one
+additional PostgreSQL connection per runner for [live events](#runner-events)
+unless you use Redis Pub/Sub.
 
 **What moves, and what does not.**
 
@@ -1199,16 +1201,36 @@ The rules:
   per app per second (see Environment variables). A connection that falls more
   than 64 messages behind is closed, and so is one whose browser sends
   faster than the handler answers.
-- Nothing is stored or replayed. A page that reconnects asks the app's API
+- Delivery is best effort. A page that reconnects asks the app's API
   for what it missed.
 - A handler opts in by building for the `app-with-connections` world, which
   adds the `on-connection` export to `app`. A handler built for `app` keeps
   working, and its app refuses upgrades with 501. To keep state in memory
   across events, see Resident mode below.
 
-Connections live in one server process. Toolsite runs as one instance, so
-that is all of them; a deployment with several instances would need a shared
-bus first.
+#### Runner events
+
+Each connection lives on the runner that accepted it. On PostgreSQL sites,
+Toolsite routes connection operations to that runner and sends topic messages
+to all runners. The connection ID is opaque to apps. A publish returns the
+local delivery count. A zero count can still mean people on other runners
+received the message. Remote operations wait up to five seconds for a reply.
+A timeout leaves delivery uncertain. Toolsite never retries a socket operation.
+
+By default each runner listens on a dedicated PostgreSQL session. For
+notifications larger than 6,000 bytes, PostgreSQL holds the encrypted message
+in `state.bus_spill` for up to a minute before periodic cleanup. Runners use
+separate encryption and authentication keys derived from `TOOLSITE_SECRET_KEY`.
+Hiding or removing an app tells the other runners to close their sockets and
+stop its resident instance. Schedule edits wake the other schedulers.
+
+To use Redis Pub/Sub instead, set the same `REDIS_URL` on **every runner**.
+Use `rediss://` for TLS with certificate verification. Reserve plain
+`redis://` for trusted networks. The URL can include a username and password.
+Put it in the platform's secret store. Redis needs permission to subscribe,
+publish and ping. The channel is specific to the site key. Redis database
+numbers do not isolate Pub/Sub. Keep a different key for each independent
+site. Redis transports complete messages and leaves durable state in PostgreSQL.
 
 [`examples/live-board`](../examples/live-board/) puts this together: a shared
 board where changes go through the API and then `publish`, the board is the
@@ -2252,7 +2274,8 @@ static token. Deployment profiles require account sign-in.
 | `TOOLSITE_SECRET_KEY` | with either PostgreSQL URL | Base64, 32 bytes. Encrypts app settings and two-step sign-in secrets. Generated beside the data when unset in file mode, which is weaker; see Settings. Required on Postgres, where admin form tokens are derived from it too. `toolsite key show` prints a file-mode site's key. |
 | `DATABASE_URL` | no | Platform state in Postgres instead of files; needs `TOOLSITE_SECRET_KEY` and a bucket. Never logged. `sslmode` as libpq: `prefer` (default), `require`, `verify-full` (bundled roots, or `sslrootcert=<file>`). See Running on Postgres. |
 | `TOOLSITE_APPS_DATABASE_URL` | no | Dedicated PostgreSQL 15+ database for apps that select it. Requires `TOOLSITE_SECRET_KEY`. See [PostgreSQL for individual apps](#postgresql-for-individual-apps). |
-| `TOOLSITE_DATABASE_POOL` | no (default `16`) | Postgres connections one runner holds. |
+| `TOOLSITE_DATABASE_POOL` | no (default `16`) | PostgreSQL pool size per runner. Allow one extra session for notifications unless using Redis. |
+| `REDIS_URL` | no | Optional Redis Pub/Sub for [runner events](#runner-events) on PostgreSQL sites. Use the same URL across the site. |
 | `TOOLSITE_ROLE` | no | `all` for one persistent server (default), `control` or `worker` for [worker pools](#worker-pools), `http` for ephemeral HTTP instances. |
 | `TOOLSITE_RUNNER_ADDRESS` | worker only | Private IP of this worker. Loopback is accepted for local testing. |
 | `TOOLSITE_INTERNAL_PORT` / `TOOLSITE_POOL` | no | Worker port (default `8081`, must match `PORT` when both are set) and pool name (default `default`, lowercase DNS label). |

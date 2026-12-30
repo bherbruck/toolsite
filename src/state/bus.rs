@@ -2,6 +2,7 @@
 //! operations wait for that holder's result, while topic delivery returns
 //! the local count immediately. A timeout never causes an operation to be
 //! sent a second time. The file backend keeps using the in-process Hub.
+mod redis;
 use super::{Backend, pg::Postgres};
 use crate::{
     Config,
@@ -285,9 +286,17 @@ impl Keys {
         id: &str,
         sequence: u64,
         event: Event,
+        redis: Option<&redis::Redis>,
+        publisher: &mut redis::Publisher,
     ) -> Result<(), String> {
         let json = serde_json::to_string(&event).map_err(|_| "serialization failed")?;
         let sealed = seal::seal_with(&self.encryption, &json)?;
+        if let Some(redis) = redis {
+            return publisher
+                .send(redis, &self.sign(id, sequence, &sealed))
+                .await
+                .map_err(|_| "Redis publish failed".to_string());
+        }
         let client = pg.pool.get().await.map_err(|_| "no database connection")?;
         let packet = if sealed.len() > 6000 {
             let digest = HEXLOWER.encode(&Sha256::digest(sealed.as_bytes()));
@@ -333,11 +342,21 @@ impl Keys {
 }
 
 struct Listener {
-    client: Client,
+    client: Option<Client>,
     notifications: mpsc::Receiver<String>,
 }
 
-async fn listen(pg: &Postgres) -> Result<Listener, String> {
+async fn listen(pg: &Postgres, redis: Option<&redis::Redis>) -> Result<Listener, String> {
+    if let Some(redis) = redis {
+        let notifications = redis
+            .subscribe()
+            .await
+            .map_err(|_| "could not subscribe to Redis runner channel")?;
+        return Ok(Listener {
+            client: None,
+            notifications,
+        });
+    }
     let (config, tls) = &pg.listener;
     let (client, mut connection) = config
         .connect(tls.clone())
@@ -359,12 +378,18 @@ async fn listen(pg: &Postgres) -> Result<Listener, String> {
         .await
         .map_err(|_| "could not listen on runner bus")?;
     Ok(Listener {
-        client,
+        client: Some(client),
         notifications,
     })
 }
 
-async fn follow(site: Weak<Config>, pg: Arc<Postgres>, keys: Arc<Keys>, mut listener: Listener) {
+async fn follow(
+    site: Weak<Config>,
+    pg: Arc<Postgres>,
+    keys: Arc<Keys>,
+    redis: Option<Arc<redis::Redis>>,
+    mut listener: Listener,
+) {
     let mut seen = HashMap::<String, (u64, u64)>::new();
     let mut maintenance = tokio::time::interval(Duration::from_secs(15));
     loop {
@@ -373,7 +398,8 @@ async fn follow(site: Weak<Config>, pg: Arc<Postgres>, keys: Arc<Keys>, mut list
             _ = maintenance.tick() => {
                 if site.strong_count() == 0 { return; }
                 seen.retain(|_, (_, at)| now().saturating_sub(*at) <= MAX_AGE * 2);
-                let clean = listener.client.execute("DELETE FROM state.bus_spill WHERE expires_at <= now()", &[]);
+                let Some(client) = &listener.client else { continue };
+                let clean = client.execute("DELETE FROM state.bus_spill WHERE expires_at <= now()", &[]);
                 if matches!(timeout(WAIT, clean).await, Ok(Ok(_))) { continue; }
                 None
             }
@@ -386,7 +412,7 @@ async fn follow(site: Weak<Config>, pg: Arc<Postgres>, keys: Arc<Keys>, mut list
                     return;
                 }
                 sleep(Duration::from_secs(1)).await;
-                if let Ok(Ok(new)) = timeout(WAIT, listen(&pg)).await {
+                if let Ok(Ok(new)) = timeout(WAIT, listen(&pg, redis.as_deref())).await {
                     listener = new;
                     break;
                 }
@@ -420,7 +446,7 @@ async fn follow(site: Weak<Config>, pg: Arc<Postgres>, keys: Arc<Keys>, mut list
     }
 }
 
-/// Establish LISTEN before advertising this runner. The connection driver
+/// Establish the subscription before advertising this runner. The connection driver
 /// runs independently of the ordered sender and never takes a pool slot.
 pub async fn start(site: &Arc<Config>) -> Result<(), String> {
     let Backend::Postgres(pg) = &site.stores.backend else {
@@ -435,7 +461,17 @@ pub async fn start(site: &Arc<Config>) -> Result<(), String> {
             .as_ref()
             .ok_or("missing runner event key")?,
     ));
-    let listener = timeout(Duration::from_secs(15), listen(pg))
+    let redis = match std::env::var("REDIS_URL") {
+        Err(std::env::VarError::NotPresent) => None,
+        Ok(value) if value.trim().is_empty() => None,
+        Ok(value) => Some(Arc::new(
+            redis::Redis::parse(value.trim(), &keys.auth).map_err(
+                |_| "REDIS_URL must be a redis:// or rediss:// URL without a query or fragment",
+            )?,
+        )),
+        Err(_) => return Err("REDIS_URL must be a valid URL".into()),
+    };
+    let listener = timeout(Duration::from_secs(15), listen(pg, redis.as_deref()))
         .await
         .map_err(|_| "runner bus startup timed out")??;
     let (tx, mut rx) = mpsc::channel(QUEUE);
@@ -453,15 +489,21 @@ pub async fn start(site: &Arc<Config>) -> Result<(), String> {
         Arc::downgrade(site),
         pg.clone(),
         keys.clone(),
+        redis.clone(),
         listener,
     ));
     let pg = pg.clone();
     tokio::spawn(async move {
         let mut sequence = 0;
+        let mut publisher = redis::Publisher::default();
         while let Some(event) = rx.recv().await {
             sequence += 1;
             if !matches!(
-                timeout(WAIT, keys.send(&pg, &id, sequence, event)).await,
+                timeout(
+                    WAIT,
+                    keys.send(&pg, &id, sequence, event, redis.as_deref(), &mut publisher)
+                )
+                .await,
                 Ok(Ok(()))
             ) {
                 tracing::warn!("runner notification failed");
@@ -492,9 +534,12 @@ mod tests {
         let bus = Bus::memory();
         let mut first = bus.subscribe();
         let mut second = bus.subscribe();
-        bus.publish(Event::JobsChanged { app: "jobs".into() }).unwrap();
+        bus.publish(Event::JobsChanged { app: "jobs".into() })
+            .unwrap();
         for subscriber in [&mut first, &mut second] {
-            assert!(matches!(subscriber.try_recv(), Ok(Event::JobsChanged { app }) if app == "jobs"));
+            assert!(
+                matches!(subscriber.try_recv(), Ok(Event::JobsChanged { app }) if app == "jobs")
+            );
             assert!(subscriber.try_recv().is_err());
         }
     }

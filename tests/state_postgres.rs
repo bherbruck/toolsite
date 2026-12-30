@@ -280,7 +280,11 @@ async fn postgres_bus_routes_app_scoped_messages_and_invalidates_live_sockets() 
     assert_eq!(frames.try_recv().unwrap(), Outgoing::Message(Message::Text("direct".into())));
     assert!(frames.try_recv().is_err());
     let spill: i64 = client.query_one("SELECT count(*) FROM state.bus_spill", &[]).await.unwrap().get(0);
-    assert!(spill > 0);
+    if std::env::var("REDIS_URL").unwrap_or_default().trim().is_empty() {
+        assert!(spill > 0);
+    } else {
+        assert_eq!(spill, 0, "Redis should transport the entire message");
+    }
 
     catalog::update_meta(&a, "board", |meta| { meta.hidden = true; Ok(()) }).await.unwrap();
     assert_eq!(timeout(Duration::from_secs(5), frames.recv()).await.unwrap(), Some(Outgoing::Close));
