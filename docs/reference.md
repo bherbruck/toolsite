@@ -1040,7 +1040,7 @@ started, and an app declares at most 100.
 
 ### Manage app secrets
 
-The Secrets tab is available in builds from `main` after the v0.2.0 release candidate. Older versions have a **Settings** tab with entry links.
+The Secrets tab is part of v0.2.0. On v0.1.0, use **Settings** to create an entry link.
 
 Open **App settings**, choose the app, then select **Secrets**. You need
 **Manage** access. The list shows names and masks every value.
