@@ -71,6 +71,7 @@ pub(crate) struct UploadQuery {
     pub(crate) handler: Option<String>,
     /// The project the bundle was built from, kept private.
     pub(crate) source: Option<String>,
+    pub(crate) build: Option<String>,
     /// toolsite.toml: what the app needs, rather than a list of commands.
     pub(crate) manifest: Option<String>,
     /// A gzipped tar of migrations/*.sql — the app's own schema.
@@ -122,6 +123,7 @@ pub enum UploadKind {
     Bundle { spa: bool },
     Handler,
     Source,
+    Build,
     Manifest,
     Migrations,
     Blob(String),
@@ -131,8 +133,8 @@ pub enum UploadKind {
 /// route sits outside the bearer middleware — an agent can upload a file
 /// without ever being handed the server's real token.
 pub(crate) async fn store_upload(
-    config: &Config,
-    runtime: &Runtime,
+    config: &std::sync::Arc<Config>,
+    runtime: &std::sync::Arc<Runtime>,
     ticket: &str,
     sub: Option<String>,
     kind: UploadKind,
@@ -160,8 +162,8 @@ pub(crate) async fn store_upload(
 /// the store itself and the first-publish stamp are one rule.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn store_for_publisher(
-    config: &Config,
-    runtime: &Runtime,
+    config: &std::sync::Arc<Config>,
+    runtime: &std::sync::Arc<Runtime>,
     slug: String,
     kind: UploadKind,
     body: Bytes,
@@ -181,33 +183,21 @@ pub(crate) async fn store_for_publisher(
     // only when the ticket was minted.
     let app = slug.split('/').next().unwrap_or(&slug).to_string();
     if let Some(user_id) = &user {
-        // A new app is judged by the folder it is about to land in.
-        let folder = if crate::content::store::app_exists(config, &app).await {
-            crate::content::store::app_folder(config, &app).await
-        } else {
-            project.clone().unwrap_or_default()
-        };
-        let path = if folder.is_empty() { app.clone() } else { format!("{folder}/{app}") };
-        let (check, who, in_folder, which) = (config.clone_for_task(), user_id.clone(), folder, app.clone());
-        let held = tokio::task::spawn_blocking(move || {
-            crate::accounts::users::user_by_id(&check, &who)
-                .and_then(|user| {
-                    let locks = crate::content::store::locked_prefixes_blocking(&check);
-                    crate::accounts::users::app_scope(&check, &user, &in_folder, &which, &locks)
-                })
-        })
-        .await
-        .ok()
-        .flatten();
-        if !held.is_some_and(|held| held >= crate::accounts::users::Scope::Editor) {
-            tracing::warn!(app = %app, path = %path, "upload refused: the account no longer has editor access");
-            return (
-                StatusCode::FORBIDDEN,
-                format!("the account behind this upload needs editor access at {path}\n"),
-            )
-                .into_response();
+        if let Err(response) = check_publish_scope(config, user_id, &app, project.as_deref()).await {
+            return response;
         }
     }
+    let pending = if matches!(kind, UploadKind::Build) {
+        use super::builder::{Origin, reserve};
+        match reserve(config, runtime, &slug, Origin::Publisher(user.clone())).await {
+            Ok(slot) => Some((slot, body.clone(), meta.clone())),
+            Err(e) => return (StatusCode::CONFLICT, format!("{e}\n")).into_response(),
+        }
+    } else {
+        None
+    };
+    let kind = if pending.is_some() { UploadKind::Source } else { kind };
+
 
     let is_new = !crate::content::store::app_exists(config, &app).await;
     if is_new {
@@ -218,7 +208,7 @@ pub(crate) async fn store_for_publisher(
     // the repository: the reply says so, every time.
     let changes_the_app = !matches!(kind, UploadKind::Source | UploadKind::Blob(_));
     let is_source = matches!(kind, UploadKind::Source);
-    let response = store_for_slug(config, runtime, slug, kind, body, meta).await;
+    let mut response = store_for_slug(config, runtime, slug, kind, body, meta).await;
     if response.status().is_success() {
         if is_new {
             forget_stale_access(config, &app, project.as_deref()).await;
@@ -238,7 +228,7 @@ pub(crate) async fn store_for_publisher(
                         "toolsite now keeps {app}'s history; every source upload from here on is saved in it. \
                          Say what changed with &message=... Nothing else to do.\n"
                     );
-                    return with_note(response, &note).await;
+                    response = with_note(response, &note).await;
                 }
                 Some(Err(why)) => {
                     tracing::warn!(app = %app, %why, "source stored but no repository made");
@@ -246,8 +236,42 @@ pub(crate) async fn store_for_publisher(
                 None => {}
             }
         }
+        if let Some((slot, source, meta)) = pending {
+            return slot.submit(source, meta).await;
+        }
     }
     response
+}
+
+/// Rechecked by asynchronous builds before publishing each artifact.
+pub(crate) async fn check_publish_scope(config: &Config, user_id: &str, app: &str, project: Option<&str>) -> Result<(), Response> {
+    // A new app is judged by the folder it is about to land in.
+    let folder = if crate::content::store::app_exists(config, app).await {
+        crate::content::store::app_folder(config, app).await
+    } else {
+        project.unwrap_or_default().to_owned()
+    };
+    let path = if folder.is_empty() { app.to_owned() } else { format!("{folder}/{app}") };
+    let (check, who, in_folder, which) = (config.clone_for_task(), user_id.to_owned(), folder, app.to_owned());
+    let held = tokio::task::spawn_blocking(move || {
+        crate::accounts::users::user_by_id(&check, &who)
+            .and_then(|user| {
+                let locks = crate::content::store::locked_prefixes_blocking(&check);
+                crate::accounts::users::app_scope(&check, &user, &in_folder, &which, &locks)
+            })
+    })
+    .await
+    .ok()
+    .flatten();
+    if !held.is_some_and(|held| held >= crate::accounts::users::Scope::Editor) {
+        tracing::warn!(app = %app, path = %path, "upload refused: the account no longer has editor access");
+        return Err((
+            StatusCode::FORBIDDEN,
+            format!("the account behind this upload needs editor access at {path}\n"),
+        )
+            .into_response());
+    }
+    Ok(())
 }
 
 /// The reply with a line added to its text body.
@@ -375,6 +399,9 @@ pub(crate) async fn store_for_slug(
     body: Bytes,
     meta: SourceMeta,
 ) -> Response {
+    if matches!(kind, UploadKind::Build) {
+        return (StatusCode::BAD_REQUEST, "use ?source&build on the app root\n").into_response();
+    }
     if body.is_empty() {
         return (StatusCode::BAD_REQUEST, "body is empty\n").into_response();
     }
@@ -710,14 +737,19 @@ pub(crate) async fn upload_sub(
 /// reporting: an unknown flag used to fall through to "publish the body as a
 /// page", so probing for a flag that does not exist would overwrite the app's
 /// front page with whatever was being probed.
-pub(crate) const KNOWN_FLAGS: [&str; 9] = [
-    "icon", "bundle", "spa", "handler", "source", "manifest", "blob", "message", "commit",
+pub(crate) const KNOWN_FLAGS: [&str; 10] = [
+    "icon", "bundle", "spa", "handler", "source", "manifest", "blob", "message", "commit", "build",
 ];
 
 pub(crate) fn unknown_flags(uri: &axum::http::Uri) -> Vec<String> {
     let Some(query) = uri.query() else {
         return Vec::new();
     };
+    let flags: Vec<_> = query.split('&').map(|v| v.split('=').next().unwrap_or_default()).collect();
+    if flags.contains(&"build") && (!flags.contains(&"source")
+        || flags.iter().any(|flag| !matches!(*flag, "source" | "build" | "message" | "commit"))) {
+        return vec!["use ?source&build on its own".into()];
+    }
     query
         .split('&')
         .filter(|pair| !pair.is_empty())
@@ -751,7 +783,9 @@ fn refuse_unknown_flags(uri: &axum::http::Uri) -> Option<Response> {
 }
 
 pub(crate) fn upload_kind(query: &UploadQuery) -> UploadKind {
-    if let Some(key) = &query.blob {
+    if query.build.is_some() {
+        UploadKind::Build
+    } else if let Some(key) = &query.blob {
         UploadKind::Blob(key.clone())
     } else if query.migrations.is_some() {
         UploadKind::Migrations

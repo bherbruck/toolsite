@@ -68,17 +68,17 @@ pub fn deploy_url(config: &Config, app: &str) -> String {
 
 // --- the endpoint ---------------------------------------------------------
 
-async fn admitted(state: &AppState, app: &str, headers: &HeaderMap) -> Result<(), Response> {
+async fn admitted(state: &AppState, app: &str, headers: &HeaderMap) -> Result<String, Response> {
     if !valid_app(app) {
         return Err((StatusCode::NOT_FOUND, "not found\n").into_response());
     }
     let presented = crate::platform::bearer::presented_token(headers).map(str::to_string);
     let authorized = match &presented {
-        Some(token) => authorize(&state.config, app, token).await,
-        None => false,
+        Some(token) => tokens::check(&state.config, app, Kind::Deploy, token).await,
+        None => None,
     };
-    if authorized {
-        return Ok(());
+    if let Some(token) = authorized {
+        return Ok(token.id);
     }
     // One wording whether the app, the token or both are wrong, so a token
     // cannot be used to learn which apps exist.
@@ -113,15 +113,29 @@ pub(crate) async fn deploy_root(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    if let Err(response) = admitted(&state, &app, &headers).await {
-        return response;
-    }
+    let token_id = match admitted(&state, &app, &headers).await {
+        Ok(id) => id,
+        Err(response) => return response,
+    };
     if let Some(response) = refuse_unknown(&uri) {
         return response;
     }
     tracing::info!(app = %app, bytes = body.len(), "deploy by token");
     // A pipeline's source came from the repository; it is never pushed back.
     let meta = upload::SourceMeta::from_request(&query, &headers, false);
+    if query.build.is_some() {
+        use super::builder::{Origin, reserve};
+        let slot = match reserve(&state.config, &state.runtime, &app, Origin::Deploy(token_id)).await {
+            Ok(slot) => slot,
+            Err(e) => return (StatusCode::CONFLICT, format!("{e}\n")).into_response(),
+        };
+        let response = upload::store_for_slug(&state.config, &state.runtime, app, upload::UploadKind::Source,
+            body.clone(), upload::SourceMeta::default()).await;
+        if !response.status().is_success() {
+            return response;
+        }
+        return slot.submit(body, meta).await;
+    }
     upload::store_for_slug(&state.config, &state.runtime, app, upload::upload_kind(&query), body, meta).await
 }
 

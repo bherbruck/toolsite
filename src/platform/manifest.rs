@@ -37,12 +37,20 @@ pub struct Placement {
     pub pool: String,
 }
 
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Build {
+    #[serde(default)]
+    pub env: std::collections::BTreeMap<String, String>,
+}
+
 /// Unknown keys are refused rather than ignored. `[[jobs]]` instead of
 /// `[[job]]` used to parse cleanly and schedule nothing, which is the worst
 /// kind of failure: the deploy says it worked.
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
+    pub build: Option<Build>,
     pub runtime: Option<Placement>,
     pub database: Option<Database>,
     /// Named here only so a manifest reads completely; the upload ticket
@@ -475,9 +483,6 @@ async fn apply_inner(config: &Config, runtime: Option<&Runtime>, app: &str, toml
         meta.resident = resident;
     }
 
-    if super::workers::local_only(&meta) && super::workers::pool_for(&meta) != "default" {
-        return Err("resident, socket and port apps run on control and cannot select a named worker pool".into());
-    }
     if config.stores.role == super::workers::Role::Http && (!manifest.jobs.is_empty() || meta.resident.is_some() || !meta.ports.is_empty()) {
         return Err("jobs, resident apps and dedicated ports require a persistent Toolsite server".into());
     }
@@ -637,6 +642,7 @@ async fn apply_inner(config: &Config, runtime: Option<&Runtime>, app: &str, toml
         // The instance running now was started with the old settings, or
         // should not run at all.
         config.residents.stop(app);
+        crate::state::bus::app_changed(config, app, None, true);
     }
 
     if let Some(icon) = manifest.icon {
