@@ -2,27 +2,19 @@
   "services": {
     "b476151b-0304-4cdf-8289-710a27ca6831": {
       "name": "Toolsite",
-      "icon": "https://raw.githubusercontent.com/bherbruck/toolsite/main/assets/brand/icon.png",
       "source": {
         "repo": "https://github.com/bherbruck/toolsite",
-        "branch": "main"
-      },
-      "build": {
-        "builder": "DOCKERFILE",
-        "dockerfilePath": "Dockerfile"
+        "rootDirectory": null
       },
       "deploy": {
         "healthcheckPath": "/healthz",
-        "healthcheckTimeout": 120,
-        "restartPolicyType": "ON_FAILURE",
         "restartPolicyMaxRetries": 5,
-        "requiredMountPath": "/data"
+        "restartPolicyType": "ON_FAILURE",
+        "startCommand": null
       },
       "networking": {
         "serviceDomains": {
-          "<hasDomain>": {
-            "port": 8080
-          }
+          "<hasDomain>": {}
         }
       },
       "volumeMounts": {
@@ -31,49 +23,45 @@
         }
       },
       "variables": {
-        "PORT": {
-          "defaultValue": "8080"
+        "DATABASE_URL": {
+          "defaultValue": "postgres://postgres:${{PlatformDB.POSTGRES_PASSWORD}}@${{PlatformDB.RAILWAY_PRIVATE_DOMAIN}}:5432/${{PlatformDB.POSTGRES_DB}}?sslmode=disable",
+          "isOptional": false
+        },
+        "TOOLSITE_APPS_DATABASE_URL": {
+          "defaultValue": "postgres://postgres:${{AppsDB.POSTGRES_PASSWORD}}@${{AppsDB.RAILWAY_PRIVATE_DOMAIN}}:5432/${{AppsDB.POSTGRES_DB}}?sslmode=disable",
+          "isOptional": false
         },
         "TOOLSITE_BASE_URL": {
-          "defaultValue": "https://${{RAILWAY_PUBLIC_DOMAIN}}"
+          "defaultValue": "https://${{RAILWAY_PUBLIC_DOMAIN}}",
+          "isOptional": false
+        },
+        "TOOLSITE_BLOB_S3_ACCESS_KEY_ID": {
+          "defaultValue": "${{Bucket.ACCESS_KEY_ID}}",
+          "isOptional": false
+        },
+        "TOOLSITE_BLOB_S3_BUCKET": {
+          "defaultValue": "${{Bucket.BUCKET}}",
+          "isOptional": false
+        },
+        "TOOLSITE_BLOB_S3_ENDPOINT": {
+          "defaultValue": "${{Bucket.ENDPOINT}}",
+          "isOptional": false
+        },
+        "TOOLSITE_BLOB_S3_REGION": {
+          "defaultValue": "${{Bucket.REGION}}",
+          "isOptional": false
+        },
+        "TOOLSITE_BLOB_S3_SECRET_ACCESS_KEY": {
+          "defaultValue": "${{Bucket.SECRET_ACCESS_KEY}}",
+          "isOptional": false
         },
         "TOOLSITE_DATA_DIR": {
-          "defaultValue": "/data"
-        },
-        "TOOLSITE_DEFAULT_ACCESS": {
-          "defaultValue": "restricted"
-        },
-        "TOOLSITE_REQUIRE_MFA": {
-          "defaultValue": "admins"
+          "defaultValue": "${{RAILWAY_VOLUME_MOUNT_PATH}}",
+          "isOptional": false
         },
         "TOOLSITE_SECRET_KEY": {
           "defaultValue": "${{secret(42, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+/\")}}${{secret(1, \"AEIMQUYcgkosw048\")}}=",
-          "description": "Generated once for this installation. Back it up separately from the data volume and keep it on redeploy.",
-          "preserveExisting": true
-        },
-        "TOOLSITE_BLOB_S3_PATH_STYLE": {
-          "defaultValue": "1"
-        },
-        "TOOLSITE_BLOB_S3_ACCESS_KEY_ID": {
-          "defaultValue": "${{Bucket.ACCESS_KEY_ID}}"
-        },
-        "TOOLSITE_BLOB_S3_SECRET_ACCESS_KEY": {
-          "defaultValue": "${{Bucket.SECRET_ACCESS_KEY}}"
-        },
-        "TOOLSITE_BLOB_S3_REGION": {
-          "defaultValue": "${{Bucket.REGION}}"
-        },
-        "TOOLSITE_BLOB_S3_ENDPOINT": {
-          "defaultValue": "${{Bucket.ENDPOINT}}"
-        },
-        "TOOLSITE_BLOB_S3_BUCKET": {
-          "defaultValue": "${{Bucket.BUCKET}}"
-        },
-        "DATABASE_URL": {
-          "defaultValue": "postgres://toolsite:${{PlatformDB.POSTGRES_PASSWORD}}@${{PlatformDB.RAILWAY_PRIVATE_DOMAIN}}:5432/toolsite?sslmode=disable"
-        },
-        "TOOLSITE_APPS_DATABASE_URL": {
-          "defaultValue": "postgres://toolsite_apps:${{AppsDB.POSTGRES_PASSWORD}}@${{AppsDB.RAILWAY_PRIVATE_DOMAIN}}:5432/toolsite_apps?sslmode=disable"
+          "isOptional": false
         }
       }
     },
@@ -88,24 +76,24 @@
         }
       },
       "variables": {
-        "POSTGRES_PASSWORD": {
-          "defaultValue": "${{secret(40, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\")}}",
-          "preserveExisting": true
-        },
-        "POSTGRES_USER": {
-          "defaultValue": "toolsite"
+        "PGDATA": {
+          "defaultValue": "${{RAILWAY_VOLUME_MOUNT_PATH}}/pgdata",
+          "isOptional": false
         },
         "POSTGRES_DB": {
-          "defaultValue": "toolsite"
+          "defaultValue": "${{RAILWAY_SERVICE_NAME}}",
+          "isOptional": false
         },
-        "PGDATA": {
-          "defaultValue": "/var/lib/postgresql/data/pgdata"
+        "POSTGRES_PASSWORD": {
+          "defaultValue": "${{secret(40, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\")}}",
+          "isOptional": false
         }
       },
       "deploy": {
-        "requiredMountPath": "/var/lib/postgresql/data",
+        "healthcheckPath": null,
+        "restartPolicyMaxRetries": 10,
         "restartPolicyType": "ON_FAILURE",
-        "restartPolicyMaxRetries": 5
+        "startCommand": null
       }
     },
     "78514740-686b-4b54-855c-4f2379bc16ce": {
@@ -119,24 +107,24 @@
         }
       },
       "variables": {
-        "POSTGRES_PASSWORD": {
-          "defaultValue": "${{secret(40, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\")}}",
-          "preserveExisting": true
-        },
-        "POSTGRES_USER": {
-          "defaultValue": "toolsite_apps"
+        "PGDATA": {
+          "defaultValue": "${{RAILWAY_VOLUME_MOUNT_PATH}}/pgdata",
+          "isOptional": false
         },
         "POSTGRES_DB": {
-          "defaultValue": "toolsite_apps"
+          "defaultValue": "${{RAILWAY_SERVICE_NAME}}",
+          "isOptional": false
         },
-        "PGDATA": {
-          "defaultValue": "/var/lib/postgresql/data/pgdata"
+        "POSTGRES_PASSWORD": {
+          "defaultValue": "${{secret(40, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\")}}",
+          "isOptional": false
         }
       },
       "deploy": {
-        "requiredMountPath": "/var/lib/postgresql/data",
+        "healthcheckPath": null,
+        "restartPolicyMaxRetries": 10,
         "restartPolicyType": "ON_FAILURE",
-        "restartPolicyMaxRetries": 5
+        "startCommand": null
       }
     }
   },
