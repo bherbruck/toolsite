@@ -66,7 +66,7 @@ impl Cluster {
             return Err("worker discovery requires PostgreSQL".into());
         };
         let client = pg.pool.get().await.map_err(|e| e.to_string())?;
-        let rows = client
+        let rows: Vec<tokio_postgres::Row> = client
             .query(
                 "SELECT id, address, internal_port FROM state.runners
              WHERE roles = ARRAY['worker']::text[] AND pool = $1 AND address IS NOT NULL

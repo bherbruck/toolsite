@@ -155,14 +155,14 @@ impl Runner {
     }
 
     async fn retire(&self, pool: &Pool, draining: bool) {
-        let sql = if draining {
-            "update state.runners set draining = true where id = $1"
-        } else {
-            "delete from state.runners where id = $1"
-        };
         let change = async {
             let client = pool.get().await.map_err(|e| e.to_string())?;
-            client.execute(sql, &[&self.id]).await.map_err(|e| e.to_string())
+            if draining {
+                client.execute("update state.runners set draining = true where id = $1", &[&self.id]).await
+            } else {
+                client.execute("delete from state.runners where id = $1", &[&self.id]).await
+            }
+            .map_err(|e| e.to_string())
         };
         match tokio::time::timeout(Duration::from_secs(3), change).await {
             Ok(Ok(_)) if draining => tracing::info!(runner = %self.id, "draining requests"),

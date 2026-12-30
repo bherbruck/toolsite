@@ -238,3 +238,56 @@ pub(super) async fn run_job(state: &AppState, app: &str, name: &str) -> Result<S
         .and_then(|b| String::from_utf8(b.to_vec()).ok());
     Ok(result.unwrap_or_else(|| "failed: invalid worker response".into()))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::{Backend, Stores, runners::Runner};
+    use std::sync::Arc;
+
+    #[test]
+    fn credentials_bind_the_worker_origin_method_and_target_and_expire() {
+        let runner = Arc::new(Runner::new(Role::Worker.labels(), "default", None, 8081));
+        let stores = Stores::new(
+            Backend::Files,
+            Some(runner),
+            Some("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="),
+        )
+        .unwrap();
+        let cluster = stores.cluster.unwrap();
+        let req = |method, host, path| {
+            Request::builder()
+                .method(method)
+                .uri(path)
+                .header(header::HOST, host)
+                .body(Body::empty())
+                .unwrap()
+        };
+        let original = req("GET", "site.test", "/p/demo/?id=1");
+        let signed = |time: String| {
+            format!(
+                "{time}.{}",
+                sign(request_mac(&cluster, "w1", &time, &original).unwrap())
+            )
+        };
+        let token = signed(now().to_string());
+        assert!(authorized(&cluster, "w1", &original, &token));
+        assert!(!authorized(&cluster, "w2", &original, &token));
+        assert!(!authorized(
+            &cluster,
+            "w1",
+            &original,
+            &signed((now() - 60).to_string())
+        ));
+        for other in [
+            req("POST", "site.test", "/p/demo/?id=1"),
+            req("GET", "other.test", "/p/demo/?id=1"),
+            req("GET", "site.test", "/p/demo/?id=2"),
+        ] {
+            assert!(!authorized(&cluster, "w1", &other, &token));
+        }
+        let time = now().to_string();
+        let proof = sign(mac(&cluster, &["probe", "w1", &time]));
+        assert!(!authorized(&cluster, "w1", &original, &format!("{time}.{proof}")));
+    }
+}

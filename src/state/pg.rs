@@ -666,7 +666,7 @@ mod tests {
             scanned.push(name);
         }
         scanned.sort();
-        for expected in ["accounts/store/postgres.rs", "content/catalog/postgres.rs", "platform/oauth_store/postgres.rs", "platform/records/postgres.rs", "platform/tokens/postgres.rs", "state/pg.rs", "state/leases.rs", "state/rate.rs", "state/runners.rs", "state/tickets.rs"] {
+        for expected in ["accounts/store/postgres.rs", "content/catalog/postgres.rs", "platform/oauth_store/postgres.rs", "platform/records/postgres.rs", "platform/tokens/postgres.rs", "state/pg.rs", "state/leases.rs", "state/rate.rs", "state/runners.rs", "state/placement.rs", "state/tickets.rs"] {
             assert!(scanned.iter().any(|f| f == expected), "{expected} was not scanned: {scanned:?}");
         }
         assert!(statements > 80, "the scan found only {statements} statements");
