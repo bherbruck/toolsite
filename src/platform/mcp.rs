@@ -1356,13 +1356,16 @@ impl PageHost {
              \nWorking example apps to start from or copy a part of (handler, policies, files, \
              jobs, tools): curl {site}/examples. One renamed for this slug, base path set:\n\
              \n  curl -fsS '{site}/examples/kitchen-sink.tar.gz?slug={slug}' | tar -xz\n\
-             \nServer-side code — a wasm component that gets this app's own SQLite database \
+             \nUpload toolsite.toml before migrations and your handler. SQLite is the default. \
+             For a new PostgreSQL app on a site with app storage enabled, set engine = \"postgres\" \
+             under [database] before running any SQL. Use PostgreSQL syntax in its migrations.\n\
+             \n  curl -f -T toolsite.toml '{upload}?manifest'\n\
+             \nServer-side code — a wasm component that gets this app's own database \
              and nothing else. Start from the scaffold; it vendors the contract and builds \
              as-is:\n\
              \n  curl -s {site}/scaffold/{slug} | tar xz && cd {slug}-handler\n\
              \n  rustup target add wasm32-wasip2\n\
              \n  cargo build --release --target wasm32-wasip2\n\
-             \n  curl -f -T target/wasm32-wasip2/release/*.wasm '{upload}?handler'\n\
              \nThe contract alone is at {site}/wit/toolsite.wit.\n\
              \nThe app's tables come from numbered .sql files, applied once each, in \
              order, before the handler goes live. The scaffold ships the first one; add \
@@ -1370,9 +1373,7 @@ impl PageHost {
              'create table if not exists' in a handler — once the table exists it does \
              nothing, so a later column never arrives:\n\
              \n  tar -czf - -C migrations . | curl -f -T - '{upload}?migrations'\n\
-             \nThe app's settings — its gate, route rules, jobs, icon and allow_http — come \
-             from toolsite.toml:\n\
-             \n  curl -f -T toolsite.toml '{upload}?manifest'\n\
+             \n  curl -f -T target/wasm32-wasip2/release/*.wasm '{upload}?handler'\n\
              \nFiles the app keeps — images, datasets, anything too big or too opaque for \
              a row — are blobs, one namespace per app. Seed one from here (64 MB per PUT; \
              the type comes from the key's extension):\n\
@@ -1481,7 +1482,7 @@ impl PageHost {
     }
 
     #[tool(
-        description = "Run SQL against one app's own SQLite database — create tables, seed or inspect data. Only reachable over MCP, never from a published page, so it is safe for schema work but is not how an app reads its own data at runtime.",
+        description = "Run SQL against one app's database (SQLite by default, PostgreSQL when selected in toolsite.toml) — create tables, seed or inspect data. Only reachable over MCP, never from a published page, so it is safe for schema work but is not how an app reads its own data at runtime.",
         annotations(title = "Run SQL", read_only_hint = false, destructive_hint = true, idempotent_hint = false, open_world_hint = false)
     )]
     pub(crate) async fn run_sql(

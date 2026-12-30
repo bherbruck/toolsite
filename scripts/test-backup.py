@@ -106,7 +106,7 @@ class Recovery(unittest.TestCase):
 
     def test_refuse_unsupported_storage_and_unsafe_paths(self):
         self.command(stopped=False, success=False)
-        for setting in ("DATABASE_URL", "TOOLSITE_DATABASE_URL"):
+        for setting in ("DATABASE_URL", "TOOLSITE_DATABASE_URL", "TOOLSITE_APPS_DATABASE_URL"):
             self.command(env={setting: "private-text"}, success=False)
         self.command(env={"BUCKET": "private-text"}, success=False)
         self.command(dest=self.volume / "child", success=False)

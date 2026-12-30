@@ -13,7 +13,7 @@ use tokio_postgres::{
     types::{Format, FromSql, IsNull, Kind, ToSql, Type, to_sql_checked},
 };
 
-use crate::runtime::db::{SqlOutcome, Statement};
+use crate::runtime::db::{SCOPED_MAX_SQL_BYTES, SCOPED_MAX_VALUE_BYTES, SqlOutcome, Statement};
 
 fn describe(e: tokio_postgres::Error) -> String {
     match e.as_db_error() {
@@ -155,6 +155,7 @@ impl<'a> FromSql<'a> for Cell {
 struct Query {
     sql: String,
     changes: bool,
+    schema_change: bool,
 }
 
 fn word_start(b: u8) -> bool {
@@ -369,6 +370,10 @@ fn parse(sql: &str, bind: bool) -> Result<Vec<Query>, String> {
             queries.push(Query {
                 sql: text,
                 changes: changes.unwrap_or_default(),
+                schema_change: matches!(
+                    words[0].as_str(),
+                    "CREATE" | "ALTER" | "DROP" | "TRUNCATE"
+                ),
             });
         }
         i += 1;
@@ -427,11 +432,35 @@ pub async fn script(client: &Client, sql: &str) -> Result<(), String> {
     run_script(client, &parse(sql, false)?).await.map(|_| ())
 }
 
-pub async fn batch(client: &Client, statements: &[Statement], scoped:bool) -> Result<Vec<u64>, String> {
+fn app_statements(sql: &str, params: &[Value], scoped: bool) -> Result<Vec<Query>, String> {
+    if scoped && sql.len() > SCOPED_MAX_SQL_BYTES as usize {
+        return Err("scoped SQL exceeds length limit".into());
+    }
+    for param in params {
+        match param {
+            Value::Array(_) | Value::Object(_) => return Err("parameters must be scalars".into()),
+            Value::String(s) if scoped && s.len() > SCOPED_MAX_VALUE_BYTES as usize => {
+                return Err("scoped parameter exceeds length limit".into());
+            }
+            _ => (),
+        }
+    }
+    let queries = parse(sql, !params.is_empty())?;
+    if scoped && queries.iter().any(|q| q.schema_change) {
+        return Err("not authorized: scoped SQL may only read and write rows".into());
+    }
+    Ok(queries)
+}
+
+pub async fn batch(
+    client: &Client,
+    statements: &[Statement],
+    scoped: bool,
+) -> Result<Vec<u64>, String> {
     let mut counts = Vec::with_capacity(statements.len());
     for (i, s) in statements.iter().enumerate() {
         let err = |why: String| format!("statement {}: {why}", i + 1);
-        let queries = parse(&s.sql, !s.params.is_empty()).map_err(err)?;
+        let queries = app_statements(&s.sql, &s.params, scoped).map_err(err)?;
         let [query] = &queries[..] else {
             return Err(err("pass one statement at a time".into()));
         };
@@ -447,7 +476,7 @@ pub async fn execute(
     max_rows: usize,
     scripts: bool,
 ) -> Result<SqlOutcome, String> {
-    let queries = parse(sql, !params.is_empty())?;
+    let queries = app_statements(sql, params, !scripts)?;
     let mut out = SqlOutcome {
         columns: Vec::new(),
         rows: Vec::new(),
@@ -482,6 +511,9 @@ pub async fn execute(
         if out.rows.len() >= max_rows {
             out.truncated = true;
             continue;
+        }
+        if !scripts && row.raw_size_bytes() > SCOPED_MAX_VALUE_BYTES as usize {
+            return Err("scoped result row exceeds length limit".into());
         }
         let cells = row
             .columns()
@@ -558,6 +590,16 @@ mod tests {
         ] {
             assert!(parse(sql, false).is_err(), "{sql}");
         }
+    }
+
+    #[test]
+    fn scoped_queries_reject_ddl_and_apply_input_limits() {
+        assert!(app_statements("create table t (id int)", &[], false).is_ok());
+        assert!(app_statements("create table t (id int)", &[], true).is_err());
+        assert!(app_statements("truncate t", &[], true).is_err());
+        let long = format!("select 1{}", " ".repeat(SCOPED_MAX_SQL_BYTES as usize));
+        assert!(app_statements(&long, &[], true).is_err());
+        assert!(app_statements("select $1", &[Value::Array(vec![])], false).is_err());
     }
 
     #[test]

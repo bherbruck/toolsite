@@ -354,9 +354,6 @@ async fn apply_inner(config: &Config, runtime: Option<&Runtime>, app: &str, toml
         }
         _ => {}
     }
-    if let Some(id) = &meta.postgres_id {
-        crate::runtime::apppg::provider(config)?.app(id).await?;
-    }
     let (declares_spa, declares_gate, declares_roles, declares_allow, declares_access) = (
         manifest.spa.is_some(),
         manifest.gate.is_some(),
@@ -507,6 +504,14 @@ async fn apply_inner(config: &Config, runtime: Option<&Runtime>, app: &str, toml
     // Access is declared wholesale too. Policies are checked against the
     // app's own database and realised as views and triggers right away;
     // one whose table does not exist yet waits for the migrations.
+    if let Some(id) = &meta.postgres_id {
+        let provider = crate::runtime::apppg::provider(config)?;
+        if previous_id.is_none() {
+            provider.create(id).await?;
+        } else {
+            provider.app(id).await?;
+        }
+    }
     if let Some(access) = manifest.access {
         let views: Vec<String> = access.views.iter().map(|v| v.trim().to_string()).filter(|v| !v.is_empty()).collect();
         for view in &views {

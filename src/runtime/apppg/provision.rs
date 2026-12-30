@@ -244,7 +244,17 @@ impl Provisioner {
         })
     }
 
+    /// A persisted ID must never silently acquire a new empty schema, even
+    /// when the service is accidentally pointed at a different database.
     pub async fn app(&self, app: &str) -> Result<App, String> {
+        self.resolve(app, false).await
+    }
+
+    pub(crate) async fn create(&self, app: &str) -> Result<App, String> {
+        self.resolve(app, true).await
+    }
+
+    async fn resolve(&self, app: &str, create: bool) -> Result<App, String> {
         // The site salt keeps logins distinct across databases on one cluster.
         // No user-controlled names are interpolated into SQL.
         let id = seal::derive(
@@ -288,6 +298,9 @@ impl Provisioner {
                 return Err("registered app database logins do not match".into());
             }
         } else {
+            if !create {
+                return Err("app schema is missing from TOOLSITE_APPS_DATABASE_URL; verify database and restore before retrying".into());
+            }
             // No IF NOT EXISTS here. Never adopt preexisting roles or schemas.
             let database = &self.database;
             for (role, secret) in [(&schema, &owner_password), (&scoped_role, &scoped_password)] {

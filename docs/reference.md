@@ -201,16 +201,10 @@ INFO toolsite::platform::mcp_log: mcp path=/mcp method=tools/call tool=list_page
 
 ### Running on Postgres
 
-By default everything is files under `TOOLSITE_DATA_DIR`. With
-`DATABASE_URL` set, the site's own state moves to Postgres and its
-published files to the bucket, so the volume stops being the only copy of
-the site and more than one toolsite process ("runner") can share it.
-
-**When to use it.** When you want platform state in a managed database
-with its own backups, or are preparing for several runners. Not for a
-small site that is happy on one volume: files need nothing else and stay
-the default. Today a site whose apps use their databases still runs one
-runner (below), so the gain is where the state lives, not yet scale.
+By default Toolsite stores platform state in files under `TOOLSITE_DATA_DIR`.
+Set `DATABASE_URL` to keep accounts and site metadata in a managed PostgreSQL
+database and published files in a bucket. To choose where an app stores
+its own tables, see [PostgreSQL for individual apps](#postgresql-for-individual-apps).
 
 **What it needs.** All three, or the server refuses to start and says
 which is missing:
@@ -239,6 +233,7 @@ the connections one runner holds (16).
 | Pages, bundles, handlers, icons, sources, the trash | the volume | the bucket, under `.toolsite/` |
 | Apps' files | the volume or the bucket | the bucket |
 | Apps' SQLite databases | the volume | **still the volume** |
+| Apps that select PostgreSQL | dedicated apps server | dedicated apps server |
 
 Nothing about publishing, URLs, tokens or sign-in changes for anyone using
 the site.
@@ -285,31 +280,132 @@ anything of a site. Then serve file mode from `/new/data`, keeping
 `TOOLSITE_SECRET_KEY` and the bucket variables set: apps' files and sealed
 values stay where they are.
 
-**One runner, for now.** Apps' SQLite databases are files on the volume.
-While a second runner is live on the same database, every runner refuses
-to open any app's database (the handler gets an error saying why, an
-export answers 503), since two writers on one SQLite file corrupt it.
-Sharing the volume would not help, and a Railway volume mounts on one
-service with one active deployment anyway. Live connections, resident apps
-and TCP or UDP ports are in one process's memory too. So:
+Keep `TOOLSITE_APPS_DATABASE_URL` configured if any app uses PostgreSQL.
+Neither platform migration command copies those schemas.
 
-- a site whose apps use their databases, sockets or ports runs **one**
-  runner, on the volume, until per-app Postgres schemas (step 3) and a
-  cross-runner bus with leases (step 2) land;
-- extra runners on an empty volume serve everything else: sign-in, MCP,
-  admin, pages and bundles, handlers that do not open their database,
-  settings, tokens, apps' files, and jobs, each turn fired once across all
-  runners;
-- a runner stopped with SIGTERM leaves the registry at once; one killed
-  outright counts as live for up to 30 s, during which the next runner
-  refuses app databases.
+**Run one Toolsite process.** SQLite apps need the volume. When another
+runner is live on the same platform database, Toolsite refuses to open
+SQLite app databases and their exports answer 503. A runner that exits
+unexpectedly can count as live for up to 30 seconds. WebSockets, resident
+apps and TCP or UDP ports also rely on process-local state.
 
 `docker compose --profile postgres up -d` runs this locally with Postgres
 and MinIO beside toolsite; `compose.yml` lists the variables to set.
 `docs/design/postgres-scaleout.md` has the design, the trial and the steps
 still to come.
 
+### PostgreSQL for individual apps
+
+Use this option when a **trusted app author** needs PostgreSQL features such
+as `jsonb`, or you want the database service to back up app data. Most apps
+can use SQLite without configuring anything.
+
+| Setting | What it stores | Required alongside it |
+|---|---|---|
+| `DATABASE_URL` | Toolsite accounts, permissions, app metadata and other platform state | Site key and an S3-compatible bucket |
+| `TOOLSITE_APPS_DATABASE_URL` | Tables for apps that select PostgreSQL | Site key and a dedicated PostgreSQL server |
+
+Either setting works on its own. You can keep accounts and published files
+on disk while one app uses PostgreSQL. You can also keep SQLite apps on
+a site that stores its accounts in PostgreSQL. Keep one Toolsite runner.
+
+#### Configure the server
+
+1. Use a separate PostgreSQL 15+ server for this site's apps. Create an
+   **empty database** such as `toolsite_apps`. Keep platform data and other
+   workloads off this server. PostgreSQL roles span a cluster, and apps
+   share system catalogs and resources. Authors may see other apps' object
+   names. Use a separate deployment for mutually untrusted authors.
+2. Use a direct connection as the database owner with `CREATEROLE`. Toolsite
+   restricts public access to the database, the `public` schema and
+   large-object functions. Check that your provider permits those changes,
+   role creation and direct sign-in by the generated roles. The default
+   `postgres` database and template databases are refused.
+3. Set these variables **on the Toolsite service** and restart it. Use a
+   private address and verified TLS for remote connections. Keep credentials
+   out of the app's files and manifest.
+
+   ```dotenv
+   TOOLSITE_APPS_DATABASE_URL=postgres://provisioner:<password>@apps-db.internal:5432/toolsite_apps?sslmode=verify-full
+   TOOLSITE_SECRET_KEY=<existing site key>
+   ```
+
+   On a new site, generate a key once with `openssl rand -base64 32` and
+   save it in a secret manager. On an existing file-mode site,
+   `toolsite key show` reads its generated key. Keep that key. Toolsite
+   derives app logins from it and checks it when opening the apps database.
+   Use a direct endpoint because identity belongs to a physical connection.
+
+#### Deploy a new app
+
+Choose the engine **before the first migration or SQL call**. Put this
+section in the app's `toolsite.toml` alongside its existing settings.
+
+```toml
+[database]
+engine = "postgres"
+
+[[access.table]]
+table = "notes"
+where = "owner_id = current_user()"
+owner = "owner_id"
+write = true
+```
+
+Create `migrations/001_initial.sql` with PostgreSQL syntax.
+
+```sql
+CREATE TABLE notes (
+    id bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    owner_id text NOT NULL,
+    body text NOT NULL
+);
+```
+
+Run `toolsite deploy`. The CLI sends the manifest before migrations.
+An agent using upload URLs should send `?manifest` first, then
+`?migrations`, then publish the handler. A policy waiting for a new table
+takes effect when the migration creates it. A signed-in caller using
+`db.query-scoped` can now insert into `my_notes` with just a body and read
+their own notes. See [Row-level access](#row-level-access).
+
+Omitting the engine on a new app selects SQLite. Later deploys that omit
+the setting keep the existing engine. Toolsite refuses to switch an app
+with a SQLite file to PostgreSQL or a PostgreSQL app back to SQLite. To
+move existing data, deploy a separate app with migrations for the target
+engine, transfer and verify the rows, then move traffic. If the apps
+database is disabled, PostgreSQL calls fail without creating a local file.
+
+#### SQL and operating limits
+
+- Use the same `db.query`, `db.batch`, scoped variants and `run_sql` APIs.
+  Write PostgreSQL SQL. Use `$1`, `$2` for bound scalar parameters. Toolsite
+  also accepts `?` and `?1` placeholders. Use one style per statement.
+  For generated IDs, use an identity column and `RETURNING id`.
+- Reads, row changes, CTEs and common schema migrations work. Toolsite
+  controls transactions. Leave out `BEGIN`, `COMMIT`, `COPY`, client commands
+  such as `\i`, and extension installation. SQLite-specific functions,
+  pragmas and DDL need rewriting. Decimal, date, timestamp, UUID and JSON
+  results come back as text. Cast unsupported types such as arrays to
+  `text` or use `to_json`. Use `encode(bytes, 'base64')` for binary content.
+- Each operation opens an app login and transaction. Session settings
+  do not persist between calls. The deadline is at most 60 seconds, or
+  10 seconds for scoped SQL. A shorter handler deadline wins. Queries
+  return up to 1,000 rows by default.
+- `TOOLSITE_MAX_DB_MB` defaults to 4096. Toolsite compares table and
+  materialized view sizes, including indexes, before and after the
+  operation. Growth past the limit rolls back the transaction. This check
+  cannot prevent temporary disk use or bound cluster-wide resource use.
+  Monitor capacity and set provider limits.
+- SQLite snapshot exports apply only to SQLite apps. Removing an app
+  retains its PostgreSQL schema and roles. A new app with the same name
+  gets a different database identity. Plan retention and cleanup with the
+  database administrator. Follow [the recovery guide](backup.md#recovering-postgresql-apps)
+  before retiring any data.
+
 ### Postgres on Railway
+
+These steps cover platform state. For apps that select PostgreSQL, provision a separate service using [PostgreSQL for individual apps](#postgresql-for-individual-apps).
 
 1. In the project, **+ New, Database, PostgreSQL**. Add a **Bucket** too if
    the service has none.
