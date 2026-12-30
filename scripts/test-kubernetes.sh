@@ -66,7 +66,9 @@ TOOLSITE_BLOB_S3_PATH_STYLE=1
 EOF
 kubectl create secret generic toolsite-storage --from-env-file=storage.env
 url=http://127.0.0.1:18181
+# Leave room on a single CI node for the extra pod during a rolling update.
 helm install smoke "$repo/deploy/helm/toolsite" -f "$repo/deploy/helm/workers.yaml" \
+  --set-string workers.pools.reports.resources.requests.cpu=250m \
   --set-string baseUrl="$url" --set-string image.tag="$tag" --wait --timeout 4m
 kubectl get hpa smoke-worker-default smoke-worker-reports
 # A throwaway token for this test only. The chart itself uses account sign-in.

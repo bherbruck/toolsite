@@ -8,6 +8,8 @@ Use [workers.yaml](workers.yaml) to run one control pod and two independently sc
 
 Use this mode for a **fresh site** or a site whose platform and app data are already on PostgreSQL. Enabling workers does not copy files or migrate SQLite data. Follow the [platform migration guide](../../docs/reference.md#running-on-postgres) first. Apps that need SQL must [choose PostgreSQL](../../docs/reference.md#postgresql-for-individual-apps) before their first migration. Keep existing SQLite apps on a single server.
 
+Each pool keeps its current replicas ready until a replacement starts. Reserve room for one extra pod per pool being updated at once. For example, the reports pool requests one CPU and 1 GiB of memory per replica. Rolling two replicas needs room for a third alongside the control pod and other pools. If a rollout stalls, check `kubectl describe pod` on the pending pod for scheduling events.
+
 ### Before installing
 
 - Use Kubernetes 1.23 or later, a default StorageClass, a network plugin that enforces NetworkPolicy and a working resource metrics API. Check `kubectl top pods` in a namespace with running pods. Metrics Server is one way to supply that API.
