@@ -1,7 +1,13 @@
-# Recovering a file-mode site
+# Recovering a Toolsite installation
+
+For any site with `TOOLSITE_APPS_DATABASE_URL`, start with
+[Recovering PostgreSQL apps](#recovering-postgresql-apps). The local
+backup script cannot copy or verify those schemas.
+
+## Recovering a file-mode site
 
 Use [scripts/backup.py](../scripts/backup.py) on a stopped, initialized Linux
-site whose state **and blobs** are local files. It requires Python 3.10+
+site whose platform state, app databases and blobs are all local files. It requires Python 3.10+
 with SQLite. It never starts Toolsite, loads `.env`, or calls a service.
 Try the workflow first with synthetic data in a temporary directory.
 
@@ -98,3 +104,49 @@ isolated environment with outbound traffic blocked and no production
 routes. Check a known account, a sealed setting without printing it, an app
 record and a local blob. Account for scheduled jobs and external integrations
 before reconnecting. Keep only one active volume and one set of writers.
+
+## Recovering PostgreSQL apps
+
+Back up the dedicated apps server even when Toolsite itself runs in file
+mode. Neither `scripts/backup.py`, a SQLite snapshot, nor a platform
+migration contains PostgreSQL app rows. Use your PostgreSQL provider's
+cluster backups or physical snapshots and rehearse a restore before relying
+on them.
+
+### What to preserve together
+
+- The full apps cluster, including its roles, ownership, grants, login
+  credentials, `toolsite` schema and all app schemas. The app registry
+  checks PostgreSQL's numeric role IDs. A logical database dump omits
+  cluster roles, and creating roles with matching names on a fresh cluster
+  can give them different IDs. Choose a restore method that preserves IDs.
+- The corresponding **Toolsite catalog**. It maps each app to its database
+  identity. In file mode, keep the full data volume. With `DATABASE_URL`,
+  back up the platform database and bucket too. Include any local SQLite
+  databases and app files. A name or source bundle alone cannot reconnect
+  an app to its data.
+- The original `TOOLSITE_SECRET_KEY` in separate secure storage. It is
+  required to derive the app logins. Also preserve a way to reconnect as
+  the provisioning database owner.
+
+### Rehearse recovery
+
+1. Stop Toolsite and other writers to take coordinated copies, or use a
+   rehearsed point-in-time procedure across the stores. Record the recovery
+   point, Toolsite version and key version.
+2. Restore the cluster, catalog, volume and any bucket to an isolated
+   environment. Check that `TOOLSITE_APPS_DATABASE_URL` points to the
+   **restored database** before starting Toolsite. An empty database can
+   initialize successfully with a different namespace and no app data.
+3. Start one runner with the original site key and matching version.
+   Block production routes and outbound integrations. Confirm a known
+   record, a scoped read as its owner and a read as another account.
+   Check existing migration versions before deploying anything.
+4. If Toolsite reports a key or registered-login mismatch, keep the
+   instance offline. Verify the source cluster, recovery point, role IDs
+   and key version. Avoid recreating roles or editing the registry to
+   force a match.
+
+Removing an app leaves its PostgreSQL schema and roles in the cluster.
+Retain those objects while any recoverable catalog or trash entry refers
+to them. Include them in backup access controls and retention reviews.

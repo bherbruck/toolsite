@@ -223,7 +223,7 @@ async fn apply_inner(config: &Config, runtime: Option<&Runtime>, app: &str, toml
         format!(
             "could not read toolsite.toml: {e}\nKeys it takes: slug, spa, gate, icon, \
              allow_http, roles, [[route]] (path, gate), [[job]] (name, schedule, path), \
-             [access] views, [[access.table]] (table, view, where, owner, write), \
+             [database] engine (sqlite or postgres), [access] views, [[access.table]] (table, view, where, owner, write), \
              [[tool]] (name, title, description, path, read_only, destructive, idempotent, \
              open_world, input, output), [[socket]] (path, or protocol = \"tcp\" | \"udp\" and port), \
              [resident] (enabled, memory_mb, tick_ms), [limits] (request_fuel, request_seconds, \

@@ -35,11 +35,18 @@ const INITIAL: &str = "
 ";
 
 fn user(name: &str) -> Identity {
-    Identity { user_id: name.into(), email: format!("{name}@example.org"), role: Some("member".into()) }
+    Identity {
+        user_id: name.into(),
+        email: format!("{name}@example.org"),
+        role: Some("member".into()),
+    }
 }
 
 fn statement(body: &str) -> Statement {
-    Statement { sql: "INSERT INTO my_notes (body) VALUES (?1)".into(), params: vec![json!(body)] }
+    Statement {
+        sql: "INSERT INTO my_notes (body) VALUES (?1)".into(),
+        params: vec![json!(body)],
+    }
 }
 
 fn migrate_app(config: &Config, app: &str) {
@@ -64,27 +71,51 @@ fn exercise_scope(config: &Config, scope: &Scope) {
     )
     .unwrap();
     assert_eq!(inserted.rows, vec![vec![json!(1), json!("alice"), json!("draft")]]);
-    run(Some(&bob), "INSERT INTO my_notes (body,owner_id) VALUES ('review', NULL)").unwrap();
+    run(
+        Some(&bob),
+        "INSERT INTO my_notes (body,owner_id) VALUES ('review', NULL)",
+    )
+    .unwrap();
     assert_eq!(
-        run(Some(&bob), "SELECT owner_id, current_email(), current_role() FROM my_notes").unwrap().rows,
+        run(
+            Some(&bob),
+            "SELECT owner_id, current_email(), current_role() FROM my_notes"
+        )
+        .unwrap()
+        .rows,
         vec![vec![json!("bob"), json!("bob@example.org"), json!("member")]],
     );
-    assert_eq!(run(Some(&alice), "SELECT body FROM summaries").unwrap().rows, vec![vec![json!("draft")]],);
+    assert_eq!(
+        run(Some(&alice), "SELECT body FROM summaries").unwrap().rows,
+        vec![vec![json!("draft")]],
+    );
     assert!(run(None, "SELECT * FROM my_notes").unwrap().rows.is_empty());
     assert!(run(Some(&alice), "SELECT * FROM settings").is_err());
     assert!(run(Some(&alice), "UPDATE my_notes SET owner_id = 'bob'").is_err());
-    assert_eq!(run(Some(&alice), "DELETE FROM my_notes WHERE body = 'review'").unwrap().rows_affected, 0);
+    assert_eq!(
+        run(Some(&alice), "DELETE FROM my_notes WHERE body = 'review'")
+            .unwrap()
+            .rows_affected,
+        0
+    );
 
     // A duplicate in the second statement rolls the entire batch back.
     let batch = |items: &[Statement]| db::batch_scoped_until(config, "pad", Some(&alice), scope, items, None);
     assert!(batch(&[statement("third"), statement("draft")]).is_err());
     assert_eq!(batch(&[statement("third"), statement("fourth")]).unwrap(), vec![1, 1]);
-    assert_eq!(db::run(config, "pad", "SELECT count(*) FROM notes", &[]).unwrap().rows, vec![vec![json!(4)]],);
+    assert_eq!(
+        db::run(config, "pad", "SELECT count(*) FROM notes", &[]).unwrap().rows,
+        vec![vec![json!(4)]],
+    );
 }
 
 async fn evolve(config: &Config) {
-    let files =
-        |next: &str| vec![("001_initial.sql".into(), INITIAL.into()), ("002_color.sql".into(), next.to_string())];
+    let files = |next: &str| {
+        vec![
+            ("001_initial.sql".into(), INITIAL.into()),
+            ("002_color.sql".into(), next.to_string()),
+        ]
+    };
     // A rejected step must roll back both the new column and the version.
     migrate::store(
         config,
@@ -93,7 +124,12 @@ async fn evolve(config: &Config) {
     )
     .unwrap();
     assert!(migrate::apply(config, "pad").is_err());
-    migrate::store(config, "pad", files("ALTER TABLE notes ADD COLUMN color text DEFAULT 'blue'")).unwrap();
+    migrate::store(
+        config,
+        "pad",
+        files("ALTER TABLE notes ADD COLUMN color text DEFAULT 'blue'"),
+    )
+    .unwrap();
     let (version, steps, _) = migrate::apply(config, "pad").unwrap();
     assert_eq!((version, steps), (2, 1));
     // A successfully applied file is immutable. Keep the original history
@@ -117,12 +153,39 @@ async fn evolve(config: &Config) {
     let invalid = ACCESS.replace("owner_id = current_user()", "absent_column = current_user()");
     assert!(manifest::apply(config, "pad", &invalid).await.is_err());
     assert!(run("DELETE FROM my_notes").is_err());
-    assert_eq!(run("SELECT color FROM my_notes").unwrap().rows, vec![vec![json!("blue")]]);
+    assert_eq!(
+        run("SELECT color FROM my_notes").unwrap().rows,
+        vec![vec![json!("blue")]]
+    );
     manifest::apply(config, "pad", "[access]\nviews = []").await.unwrap();
     // Even a cached Scope cannot keep old database privileges alive.
     assert!(run("SELECT * FROM summaries").is_err());
     assert!(run("SELECT * FROM notes").is_err());
-    assert_eq!(db::run(config, "pad", "SELECT * FROM notes", &[]).unwrap().rows.len(), 4);
+    assert_eq!(
+        db::run(config, "pad", "SELECT * FROM notes", &[]).unwrap().rows.len(),
+        4
+    );
+}
+
+#[tokio::test]
+async fn database_declarations_require_a_known_engine_and_explicit_server_configuration() {
+    let directory = tempfile::tempdir().unwrap();
+    let config = Config::local(directory.path().to_path_buf(), "test");
+    for invalid in [
+        "[database]",
+        "[database]\nengine = 'other'",
+        "[database]\nengine = 'postgres'\nid = 'foo'",
+    ] {
+        assert!(manifest::apply(&config, "pad", invalid).await.is_err());
+    }
+    assert!(
+        manifest::apply(&config, "pad", DATABASE)
+            .await
+            .unwrap_err()
+            .contains("TOOLSITE_APPS_DATABASE_URL")
+    );
+    assert!(catalog::meta(&config, "pad").await.postgres_id.is_none());
+    assert!(!db::db_path(&config, "pad").unwrap().exists());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -146,7 +209,9 @@ async fn postgres_app_storage_lifecycle() {
     db::run(&config, "local", "CREATE TABLE local_data (id integer)", &[]).unwrap();
     assert!(manifest::apply(&config, "local", DATABASE).await.is_err());
 
-    manifest::apply(&config, "pad", &format!("{DATABASE}{ACCESS}")).await.unwrap();
+    manifest::apply(&config, "pad", &format!("{DATABASE}{ACCESS}"))
+        .await
+        .unwrap();
     let meta = catalog::meta(&config, "pad").await;
     let id = meta.postgres_id.unwrap();
     assert!(meta.generated.is_empty());
@@ -159,8 +224,17 @@ async fn postgres_app_storage_lifecycle() {
     migrate_app(&config, "other");
     let other = catalog::meta(&config, "other").await.postgres_id.unwrap();
     assert_ne!(id, other);
-    assert!(db::run(&config, "other", "SELECT * FROM notes", &[]).unwrap().rows.is_empty());
-    assert!(manifest::apply(&config, "pad", "[database]\nengine = \"sqlite\"").await.is_err());
+    assert!(
+        db::run(&config, "other", "SELECT * FROM notes", &[])
+            .unwrap()
+            .rows
+            .is_empty()
+    );
+    assert!(
+        manifest::apply(&config, "pad", "[database]\nengine = \"sqlite\"")
+            .await
+            .is_err()
+    );
 
     // Recreate the provisioner to model a restart. The app must reopen the
     // original schema, including its data, using only persisted metadata.
@@ -169,17 +243,33 @@ async fn postgres_app_storage_lifecycle() {
     assert!(!db::db_path(&config, "pad").unwrap().exists());
     config.app_postgres = Some(Arc::new(Provisioner::new(url.as_str(), KEY).await.unwrap()));
     manifest::apply(&config, "pad", DATABASE).await.unwrap();
-    assert_eq!(catalog::meta(&config, "pad").await.postgres_id.as_deref(), Some(id.as_str()));
+    assert_eq!(
+        catalog::meta(&config, "pad").await.postgres_id.as_deref(),
+        Some(id.as_str())
+    );
     evolve(&config).await;
 
+    assert!(
+        toolsite::platform::export::create(&config, "pad", "report")
+            .await
+            .is_err()
+    );
+    assert!(toolsite::platform::export::snapshot(&config, "pad").is_err());
     let provider = config.app_postgres.as_ref().unwrap();
+    assert!(provider.app("missing").await.is_err());
+    let read = db::run_until(&config, "pad", None, "SELECT id FROM notes ORDER BY id", &[], None, 2).unwrap();
+    assert!(read.truncated);
+    assert_eq!(read.rows.len(), 2);
     let mut roles = Vec::new();
     for identifier in [&id, &other] {
         let app = provider.app(identifier).await.unwrap();
         roles.extend([app.schema.clone(), app.scoped_role.clone()]);
     }
     drop(config);
-    admin.batch_execute(&format!("DROP DATABASE {name} WITH (FORCE)")).await.unwrap();
+    admin
+        .batch_execute(&format!("DROP DATABASE {name} WITH (FORCE)"))
+        .await
+        .unwrap();
     for role in roles {
         assert!(role.starts_with("ts_app_") && role.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'));
         admin.batch_execute(&format!("DROP ROLE {role}")).await.unwrap();

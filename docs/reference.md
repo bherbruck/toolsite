@@ -763,25 +763,25 @@ migrations/002_add_note.sql
 notes: 2 migration(s) stored, 1 applied, now at version 2
 ```
 
-Each runs once, in order, in a transaction, tracked by SQLite's own
-`user_version` on that app's database. **Add a file for the next change
-rather than editing an old one**; a database that already ran it will never
-run it again.
+Toolsite applies pending files once in filename order. **Append a new file
+for every change.** SQLite tracks the version in `user_version`. PostgreSQL
+records each filename and checksum in the app's `__toolsite_migrations`
+table. Keep the complete ordered history. Changing a previously applied
+file or omitting it from a new ladder can fail deployment. PostgreSQL runs
+pending migrations, records their versions and rebuilds access policies in
+one transaction. A failure rolls back that transaction.
 
-This is what `create table if not exists` in a handler cannot do: the table
-already exists, so adding a column silently does nothing and the failure
-arrives later as "no such column" against real rows. A broken migration is
-rolled back whole, so a failed deploy leaves the database as it was.
+Use migrations to add columns to existing tables. A handler that runs
+`CREATE TABLE IF NOT EXISTS` leaves existing tables unchanged.
 
 Without the CLI: `curl -f -T migrations.tar.gz '<upload-url>?migrations'`, or
 `app_migrations(app, files)` over MCP. `toolsite sql` remains for looking
 around and one-off fixes.
 
-The platform never reads what migrations create. Tables, columns and their
-meaning are entirely the app's business; only the ladder is shared. Any one
-database may grow to `TOOLSITE_MAX_DB_MB` (4 GB by default, `0` for no
-ceiling); past that a write fails its own statement instead of filling the
-volume.
+The app owns its tables. The default size ceiling is 4096 MB per app
+(`TOOLSITE_MAX_DB_MB`, `0` disables it). SQLite limits the file size.
+[PostgreSQL for individual apps](#postgresql-for-individual-apps) explains
+the PostgreSQL growth check and how to select the engine.
 
 ## Files
 
@@ -847,13 +847,13 @@ lifecycle rule that aborts incomplete multipart uploads after a day.
 
 ### Heavy analytics: files plus DuckDB in the browser
 
-SQLite is where an app keeps its configuration and metadata. It is not
+An app can keep its configuration and metadata in its database. It is not
 where millions of rows of history should be scanned on every request, and a
 handler has five seconds. For reports, keep the data in files and let the
 browser do the work:
 
 1. **A job writes the data as a file.** Parquet, written with the streaming
-   writer a row group at a time, into the app's files. SQLite keeps one row
+   writer a row group at a time, into the app's files. The app database keeps one row
    per file: key, row count, size, when it was made.
 2. **The page asks the handler for it.** `GET /p/<app>/api/files/<key>`. The
    handler checks who is asking and that the key is one it means to serve,
@@ -997,6 +997,8 @@ Without it one is generated at `.site/secret.key` beside them, which protects
 a stray backup of the database file and no more; the log says so at startup.
 
 ## toolsite.toml
+
+For a new app that needs PostgreSQL, see [the database declaration](#deploy-a-new-app).
 
 An app says what it needs in one file that travels with its source, so
 `toolsite fetch` brings back the intent along with the code and a redeploy
@@ -1891,11 +1893,44 @@ owner = "owner_id"      # optional: filled with current_user() on insert when NU
 write = true            # optional, default false
 ```
 
-From it the platform generates the view `my_orders` (or the `view` you name)
-and, with `write = true`, three `instead of` triggers that carry an insert,
-update or delete through to `orders` and abort when the result would be a row
-the person cannot see. An insert for someone else fails; an update or delete
-of someone else's row changes nothing.
+The platform generates `my_orders` (or the name in `view`). With
+`write = true`, callers can insert, update and delete through it. An insert
+for another owner fails. An update or delete targeting an invisible row
+changes nothing.
+
+### PostgreSQL row policies
+
+Toolsite translates the three calls above to `toolsite.user_id()`,
+`toolsite.email()` and `toolsite.role()`. You can call those functions
+directly in SQL. Keep the parentheses on `current_user()`. PostgreSQL's
+bare `CURRENT_USER` names the database login, which people share.
+
+Declare one policy per ordinary table. Use a PostgreSQL boolean expression
+in `where`. A scoped connection gets a separate login. PostgreSQL checks
+the predicate on both existing rows and new values. A writable policy
+with `owner` fills that column on insert when it is NULL. Unscoped
+`db.query`, migrations and ordinary publisher SQL use the app owner login
+with full app access. Use the scoped APIs for SQL supplied by visitors.
+
+The generated view and hand-written views in `[access].views` use the
+caller's privileges. Hand-written views are read only. **Scoped callers
+can also query the underlying policy tables directly**, with the same row
+rules and write permissions. A view that hides columns cannot make those
+columns private. Keep sensitive columns in a separate, unshared table.
+Any table used by a view or a policy subquery needs its own suitable
+policy. Granting `where = "true"` exposes all its rows to scoped callers.
+Toolsite rejects conflicting custom row policies. Reserve `ts_` names for
+generated views and triggers.
+
+A scoped query accepts a single statement, up to 256 KiB of SQL, with a
+10-second deadline. Keep string parameters and result rows under 16 MiB
+each. PostgreSQL constraint checks can reveal that a value already exists.
+Use owner-specific unique keys when uniqueness should be private per user.
+
+### SQLite row policies
+
+SQLite uses generated views and, for writable policies, three
+`INSTEAD OF` triggers. The following details apply to SQLite.
 
 Scoping by site, team or department reads the attribute from another table:
 
@@ -1947,14 +1982,16 @@ no attach, nothing from the filesystem. One statement may run for ten
 seconds, carry 256 KB of SQL and produce values of up to 16 MB; past that it
 is interrupted. Every refusal reads "not authorized".
 
-Three callers see the boundary:
+### Calling scoped SQL
+
+Three callers use these policies.
 
 - **A regular account's Claude**, connected to `https://yourdomain.com/me/mcp`.
   Any active account can connect; the consent page says what the client may
   do. Two tools: `my_apps` lists the apps the account may open and the views
   each shares, `query(app, sql)` runs one statement as the account. Reads
-  work on every shared view, writes only on a writable one, and the SQL
-  cannot reach anything else in the file. Publishers use `/mcp`. An account without Edit or Manage access
+  work on shared views. PostgreSQL also grants direct access to the
+  corresponding policy tables. Publishers use `/mcp`. An account without Edit or Manage access
   receives a pointer to `/me/mcp`.
 - **The app's own handler**, through `db::query-scoped(sql, params)`, for an
   app that lets its users type SQL. The handler's plain `db::query` stays
@@ -1965,8 +2002,10 @@ Three callers see the boundary:
 
 ## Exporting a database
 
-A reporting tool that pulls SQLite over HTTP can read an
-app's database with a token minted for that app alone:
+The snapshot endpoint supports SQLite apps only. To recover an app that
+uses PostgreSQL, see [the recovery guide](backup.md#recovering-postgresql-apps).
+A reporting tool can fetch a SQLite app's database with a token minted
+for that app alone.
 
 ```
 GET https://yourdomain.com/export/<app>.sqlite
@@ -2064,7 +2103,7 @@ to the browser with one line saying what happened.
 | `ANY /p/<slug>` | gate | The page, a bundle asset, or the app's handler. An app root redirects to `/p/<slug>/` so relative links resolve. |
 | `GET /icon/<slug>` | public | A page's icon, if set. |
 | `PUT /blob/<ticket>` | ticket | A visitor's file, streamed to the app's storage. Minted by the app's handler. |
-| `GET /export/<app>.sqlite` | export token | A snapshot of that app's database, for a reporting tool. |
+| `GET /export/<app>.sqlite` | export token | A snapshot of a SQLite app's database, for a reporting tool. |
 | `GET /auth/login`, `/auth/login/<slug>`, `/auth/callback/<slug>`, `/auth/logout`, `/auth/setup`, `/auth/handoff`, `/auth/me` | public | Visitor sign-in: password, provider, one-time setup link, the app handoff, and who am I. |
 | `GET\|POST /auth/mfa`, `GET\|POST /auth/mfa/setup` | pending sign-in | The two-step code page, and the setup the policy requires before a session. |
 | `POST /account/mfa/...` | session and form token | Turn two-step sign-in on or off, and new recovery codes. |
@@ -2114,7 +2153,7 @@ static token. Deployment profiles require account sign-in.
 | `TOOLSITE_MFA_FOR_PROVIDERS` | no (default off) | Set to `1` to apply Toolsite MFA after provider sign-in. When off, enforce MFA at the provider. Toolsite does not verify the provider's MFA policy. |
 | `TOOLSITE_DEFAULT_ACCESS` | no (default `restricted`) | Site fallback for apps and projects. Accepts `public`, `authenticated` or `restricted` (also `granted`). |
 | `TOOLSITE_SECURITY_PROFILE` | no | Enforce [deployment checks](#deployment-checks) at startup with `internal` or `demo`. |
-| `TOOLSITE_MAX_DB_MB` | no (default `4096`) | Ceiling on any one SQLite file, in MB. `0` means none. SQLite enforces it, so a runaway insert fails its own statement instead of filling the volume. |
+| `TOOLSITE_MAX_DB_MB` | no (default `4096`) | Per-app size in MB. SQLite enforces a file ceiling. PostgreSQL checks growth before commit. `0` disables the limit. |
 | `TOOLSITE_MAX_BLOB_MB` | no (default `4096`) | Ceiling on any one stored file, in MB. `0` means none. |
 | `TOOLSITE_GITHUB_APP_ID` / `TOOLSITE_GITHUB_APP_PRIVATE_KEY` | no | A GitHub App, so an app's source can live in a repository. The key is the PEM, raw or base64. Both or neither. See GitHub. |
 | `TOOLSITE_GITHUB_APP_SLUG` | no | The App's URL name, for the install link on `/admin/github`. |
@@ -2151,8 +2190,9 @@ static token. Deployment profiles require account sign-in.
 | `TOOLSITE_MAX_MEMORY_MB` | no (default `1024`) | The most memory a request or job may ask for. |
 | `TOOLSITE_JOB_STARTS_PER_MINUTE` | no (default `600`) | Jobs one app may start through `jobs.run` in a minute, queued reruns included. |
 | `TOOLSITE_JOBS_RUNNING_PER_APP` | no (default `4`) | Jobs of one app that may run at once, however they were started. A scheduled turn past it is skipped and recorded; `jobs.run` and Run now are refused. |
-| `TOOLSITE_SECRET_KEY` | with `DATABASE_URL` | Base64, 32 bytes. Encrypts app settings and two-step sign-in secrets. Generated beside the data when unset in file mode, which is weaker; see Settings. Required on Postgres, where admin form tokens are derived from it too. `toolsite key show` prints a file-mode site's key. |
+| `TOOLSITE_SECRET_KEY` | with either PostgreSQL URL | Base64, 32 bytes. Encrypts app settings and two-step sign-in secrets. Generated beside the data when unset in file mode, which is weaker; see Settings. Required on Postgres, where admin form tokens are derived from it too. `toolsite key show` prints a file-mode site's key. |
 | `DATABASE_URL` | no | Platform state in Postgres instead of files; needs `TOOLSITE_SECRET_KEY` and a bucket. Never logged. `sslmode` as libpq: `prefer` (default), `require`, `verify-full` (bundled roots, or `sslrootcert=<file>`). See Running on Postgres. |
+| `TOOLSITE_APPS_DATABASE_URL` | no | Dedicated PostgreSQL 15+ database for apps that select it. Requires `TOOLSITE_SECRET_KEY`. See [PostgreSQL for individual apps](#postgresql-for-individual-apps). |
 | `TOOLSITE_DATABASE_POOL` | no (default `16`) | Postgres connections one runner holds. |
 | `TOOLSITE_RUNNER_ADDRESS` / `TOOLSITE_INTERNAL_PORT` / `TOOLSITE_POOL` | no | Where other runners reach this one (on Railway, its private address), the port (default `8081`) and its worker pool (default `default`). Recorded in the runner registry for routing that comes later; nothing reads them yet. |
 | `PORT` | no (default `8080`) | Port to listen on. Unprefixed because platforms inject it. |
@@ -2168,8 +2208,7 @@ single-user OAuth shim that signing in replaces; the secret is still accepted
 as a bearer token, so a connector made under it keeps working until you
 reconnect it, after which both can go.
 
-Every app gets a SQLite database; there is nothing to switch on. `db.query`
-and `run_sql` always work. Files work the same way; a bucket is optional.
+New apps default to SQLite. A bucket is optional for file-mode sites.
 
 ## On disk
 
@@ -2183,7 +2222,7 @@ myapp/index.html          app root               -> /p/myapp/
 myapp/about.html          a page of the app      -> /p/myapp/about
 myapp/assets/main.js      a bundle asset         -> /p/myapp/assets/main.js
 myapp/handler.wasm        its server-side code   (runs, never served)
-myapp/data.db             its SQLite database    (never served)
+myapp/data.db             SQLite apps only       (never served)
 myapp/.blobs/data/<key>   a stored file          (only through its handler)
 myapp.notes, .secrets, .jobs, .migrations, .source, .exports
                           sidecars               (never served)

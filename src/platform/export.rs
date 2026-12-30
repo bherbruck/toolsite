@@ -37,6 +37,9 @@ pub fn valid_app(app: &str) -> bool {
 /// Mints a token for `app`. The plain token is returned exactly once, here;
 /// after this only its hash exists.
 pub async fn create(config: &Config, app: &str, label: &str) -> Result<(ExportToken, String), String> {
+    if valid_app(app) && crate::content::catalog::of(config).meta(app).await?.postgres_id.is_some() {
+        return Err("SQLite export tokens are unavailable for PostgreSQL apps".into());
+    }
     tokens::create(config, app, Kind::Export, label, "what will hold the token").await
 }
 
