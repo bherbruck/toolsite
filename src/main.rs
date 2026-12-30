@@ -172,7 +172,7 @@ async fn main() -> anyhow::Result<()> {
     if let Some(Command::User { command }) = cli.command {
         let stores = toolsite::state::Stores::new(backend, None, settings.secret_key.as_deref())
             .unwrap_or_else(|why| refuse(&why));
-        let base_url = read(&["TOOLSITE_BASE_URL", "PUBLIC_BASE_URL"]);
+        let base_url = read(security::BASE_URL_VARS);
         // Account calls block their thread, and on Postgres they wait on
         // this runtime, which refuses to be waited on from its own worker.
         return tokio::task::spawn_blocking(move || run_user_command(command, data_dir, base_url, stores)).await?;

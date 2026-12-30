@@ -7,6 +7,10 @@ use toolsite::{
     state,
 };
 
+// Use the same origin for OAuth and the admin links printed by the CLI.
+// Render assigns its HTTPS URL only after the Blueprint creates the service.
+pub const BASE_URL_VARS: &[&str] = &["TOOLSITE_BASE_URL", "PUBLIC_BASE_URL", "RENDER_EXTERNAL_URL"];
+
 pub struct Security {
     pub base_url: Option<String>,
     pub valid_tokens: Vec<String>,
@@ -41,7 +45,7 @@ impl Security {
         }
 
         // Preserve bare hosts and quotes pasted from a deployment dashboard.
-        let base_url = read(&["TOOLSITE_BASE_URL", "PUBLIC_BASE_URL"])
+        let base_url = read(BASE_URL_VARS)
             .map(|s| s.trim().trim_matches('"').trim_end_matches('/').to_string())
             .filter(|s| !s.is_empty())
             .map(|s| if s.contains("://") { s } else { format!("https://{s}") });

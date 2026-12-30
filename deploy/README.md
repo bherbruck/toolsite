@@ -12,7 +12,7 @@ Run **one server with a persistent volume**. Toolsite keeps accounts, apps and t
 | Kubernetes | [Helm chart](#kubernetes) |
 | Linux, macOS or Windows | [Server and CLI downloads](#native-downloads) |
 
-For a new installation, choose one public HTTPS origin such as `https://tools.example.com`. Use it without a trailing slash for `TOOLSITE_BASE_URL`. Your assistant must be able to reach it. Apps inherit restricted access by default. These quick starts share one browser origin, so give publishing rights only to trusted people. See [separate app origins](../docs/reference.md#subdomain-mode) before inviting untrusted publishers.
+For a new installation, choose one public HTTPS origin such as `https://tools.example.com`. Use it without a trailing slash for `TOOLSITE_BASE_URL`. The Render Blueprint picks up its assigned origin automatically. Your assistant must be able to reach it. Apps inherit restricted access by default. These quick starts share one browser origin, so give publishing rights only to trusted people. See [separate app origins](../docs/reference.md#subdomain-mode) before inviting untrusted publishers.
 
 ## Docker Compose
 
@@ -53,7 +53,11 @@ Run the [admin command](#first-sign-in) in that shell. Keep the base URL on futu
 
 ## Render
 
-Create a **Blueprint** from this repository. Set **Blueprint Path** to `deploy/render/render.yaml`. The [Blueprint](render/render.yaml) builds the root Dockerfile and selects a paid Standard web service with a 5 GB disk. Review pricing first. Enter the HTTPS origin for `TOOLSITE_BASE_URL` when prompted. If the assigned hostname differs, update the variable and redeploy before creating an account. Use the web service's Shell for the [admin command](#first-sign-in).
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/bherbruck/toolsite)
+
+The [Blueprint](../render.yaml) uses a paid Standard web service and a 5 GB disk at `/data`. Review the price before confirming. Render assigns an HTTPS address automatically. For a custom domain, set `TOOLSITE_BASE_URL` to its HTTPS origin and restart the service.
+
+Once the service is healthy, open **Shell** in the Render dashboard and [create the first admin](#first-sign-in). Keep the disk attached on redeploys. Render won't pull new versions automatically.
 
 ## Kubernetes
 

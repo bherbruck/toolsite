@@ -1,4 +1,4 @@
-# Set TOOLSITE_BASE_URL to your public HTTPS origin, without a trailing slash.
+# Render supplies RENDER_EXTERNAL_URL. Set TOOLSITE_BASE_URL only for a custom domain.
 services:
   - type: web
     name: toolsite
@@ -14,8 +14,6 @@ services:
       mountPath: /data
       sizeGB: 5
     envVars:
-      - key: TOOLSITE_BASE_URL
-        sync: false
       - key: TOOLSITE_DATA_DIR
         value: /data
       - key: TOOLSITE_DEFAULT_ACCESS

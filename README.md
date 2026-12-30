@@ -22,7 +22,11 @@ Run Docker and your agent on the same computer.
 
 ### On a server
 
-Choose this for a team or an assistant that connects from the cloud.
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/bherbruck/toolsite)
+
+[Render setup](deploy/README.md#render) uses a paid service with persistent storage. Review the cost before confirming.
+
+For [Railway](deploy/railway/README.md) or another host, give your agent this prompt.
 
 > Deploy Toolsite using https://github.com/bherbruck/toolsite/blob/main/docs/agent-setup.md#remote
 >

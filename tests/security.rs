@@ -111,3 +111,32 @@ fn provider_mfa_guidance_tracks_the_effective_policy_in_both_profiles() {
         }
     }
 }
+
+#[test]
+fn render_uses_the_assigned_origin_unless_the_operator_configures_one() {
+    let assigned = "https://toolsite-example.onrender.com";
+    for (name, origin) in [
+        ("TOOLSITE_BASE_URL", "https://staff.example.org"),
+        ("PUBLIC_BASE_URL", "https://legacy.example.org"),
+        ("RENDER_EXTERNAL_URL", assigned),
+    ] {
+        let configured = || {
+            let (dir, mut cmd) = deployment();
+            cmd.env_remove("TOOLSITE_BASE_URL")
+                .env("RENDER_EXTERNAL_URL", assigned)
+                .env(name, origin);
+            (dir, cmd)
+        };
+        let (_check_dir, mut check) = configured();
+        assert!(check.arg("check-security").output().unwrap().status.success());
+
+        let (_dir, mut cmd) = configured();
+        let out = cmd
+            .args(["user", "add", "admin@example.org", "--admin"])
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        let prefix = format!("{origin}/auth/setup?");
+        assert!([out.stdout, out.stderr].iter().any(|s| String::from_utf8_lossy(s).contains(&prefix)));
+    }
+}

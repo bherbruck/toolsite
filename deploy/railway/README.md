@@ -1,31 +1,33 @@
 # Toolsite on Railway
 
-Run one Toolsite container with a persistent volume. Connect your AI assistant over MCP and ask it to build and publish an app. Apps start restricted. Only give publishing access to people you trust, since apps share the site's browser origin on a generated Railway domain.
+Toolsite runs as one service with a persistent volume. The template gives it a Railway HTTPS domain and a new encryption key. No separate database or bucket is required.
 
-## After deployment
+## First sign-in
 
-1. Wait for the service to become healthy. Open an interactive shell **inside the running service** with Railway SSH.
-2. Run `toolsite user add you@example.com --admin` with your email address. Open the one-time setup link privately within 48 hours. Set a password, enroll your authenticator and save the recovery codes.
-3. Open your Railway URL, choose **Connect AI**, and copy the MCP URL into your assistant. Follow the [first app guide](https://github.com/bherbruck/toolsite/blob/main/docs/getting-started.md) for client-specific steps and an example prompt.
+1. Once the service is healthy, open a shell **inside the running service** using [Railway SSH](https://docs.railway.com/cli/ssh).
+2. Run `toolsite user add you@example.com --admin` with your own email address. Open the private setup link within 48 hours. Choose a password, enroll your authenticator and save the recovery codes.
+3. Sign in at the service's public URL. Select **Connect AI**, copy the connector URL and [publish your first app](../../docs/getting-started.md).
 
-Keep the volume and the generated `TOOLSITE_SECRET_KEY` across redeployments. Back up both separately. The volume holds accounts, published files and each app's SQLite database. The key protects stored settings and authenticator secrets. Replacing it will make existing encrypted values unreadable.
+Apps start restricted. On the generated domain, all apps share a browser origin. Give publishing rights only to trusted people until you [configure separate app subdomains](../../docs/reference.md#subdomain-mode).
 
-## Create the template
+Keep the volume and the generated `TOOLSITE_SECRET_KEY` across redeployments. [Back up](../../docs/backup.md) the data and key separately. Replacing the key makes encrypted values unreadable.
 
-In [Railway Templates](https://railway.com/workspace/templates), choose **New Template** and add one GitHub service named **Toolsite**.
+## Template configuration
+
+[template.json](template.json) describes the service in Railway's [serialized template format](https://backboard.railway.com/schema/template.schema.json). It includes the network, volume and variables. Railway assigns a shareable link when you save a template in a workspace.
+
+To recreate it in the [Railway template editor](https://railway.com/workspace/templates), choose **New Template** and add a GitHub service named **Toolsite**.
 
 | Setting | Value |
 | --- | --- |
 | Source | `https://github.com/bherbruck/toolsite` on `main` |
-| Root directory | Repository root |
-| Config file path | `/deploy/railway/railway.json` |
-| Networking | Generate a public domain targeting port `8080` |
-| Storage | Attach a persistent volume at `/data` |
-| Variables | Paste [template.env](template.env) in the template editor's raw variable view |
-| Build and start commands | Use the Dockerfile defaults |
+| Build | Repository root, default Dockerfile and start command |
+| Public networking | Generated HTTP domain targeting port `8080` |
+| Storage | One replica with a persistent volume mounted at `/data` |
+| Health check | `/healthz` with a 120 second timeout |
+| Restart | On failure, up to 5 retries |
+| Variables | Paste [template.env](template.env) into the template editor's raw variable view |
 
-The [service configuration](railway.json) selects the Dockerfile, one replica, and the `/healthz` check. Railway's template editor sets up the volume, public domain and variables. The variable expressions are for a new template only. Railway generates a different key per deployment. The last character before the Base64 padding uses a smaller alphabet so every generated value decodes to exactly 32 bytes.
+Leave the config file path empty. The [legacy service config](railway.json) is for older installations. New templates define the settings directly in the editor. Use the variables in a fresh template only. Railway evaluates the key generator separately for each installation.
 
-Keep first-admin creation interactive so setup links stay out of deployment logs. This configuration needs no shared admin credentials, static API token, Postgres service or bucket. For separate browser origins use a custom wildcard domain and the [app isolation guide](../../docs/reference.md#subdomain-mode).
-
-Before sharing, deploy from the draft into a fresh project. Confirm that `/healthz` succeeds, the setup link uses the generated HTTPS domain, and an assistant can publish and open the first app. Redeploy the service and confirm that the same login, authenticator and app still work.
+Choose **Create Template** and copy the share URL. A [deploy button](https://docs.railway.com/templates/publish-and-share#deploy-on-railway-button) can use that URL before a marketplace listing. Test a fresh deployment and confirm that the account, authenticator and first app survive a redeploy before submitting a listing.

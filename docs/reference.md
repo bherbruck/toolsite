@@ -2007,7 +2007,7 @@ static token. Deployment profiles require account sign-in.
 
 | Variable | Required | Description |
 |---|---|---|
-| `TOOLSITE_BASE_URL` | if clients sign in | Base URL of the deployment, e.g. `https://host.com`. Turns the OAuth server on and is what upload URLs are built from. A bare host gets `https://` prepended; stray quotes are stripped. Without it, published URLs come back relative. |
+| `TOOLSITE_BASE_URL` | if clients sign in | Public origin for sign-in and upload links, e.g. `https://host.com`. The server prepends `https://` to bare hosts and strips stray quotes. If unset, Toolsite checks `PUBLIC_BASE_URL` and then `RENDER_EXTERNAL_URL`. With no origin, published URLs are relative. |
 | `TOOLSITE_APPS_DOMAIN` | no | Subdomain mode: each app on its own host, `<label>.<domain>`, e.g. `apps.example.com`. Needs `TOOLSITE_BASE_URL` (for the scheme) and a wildcard DNS record. See Subdomain mode. |
 | `TOOLSITE_APPS_PORT` | no | The port app hosts are reached on, when it is not the base URL's. For local testing. |
 | `TOOLSITE_MCP_TOKEN` | if clients don't sign in | Static token an MCP client sends to `/mcp`. |
