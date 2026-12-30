@@ -3,7 +3,7 @@ name: Test the optional Linux builder
 on:
   workflow_dispatch:
   push:
-    branches: [main, 'codex/full-scaleout']
+    branches: [main]
     paths:
       - .github/workflows/builder.yml
       - Dockerfile
