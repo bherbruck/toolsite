@@ -73,9 +73,9 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig({{
-  // Served from a subpath, never the domain root. Without this the build
-  // loads and renders blank, because every asset 404s.
-  base: '/p/{name}/',
+  // Deploy sets the actual app path, including when the slug changes.
+  // Running Vite directly uses the name from the scaffold.
+  base: process.env.TOOLSITE_BASE_PATH || '/p/{name}/',
   plugins: [react(), tailwindcss()],
 }})
 "#
@@ -189,7 +189,7 @@ mod tests {
         let dir = scaffold("dash");
         let config = std::fs::read_to_string(dir.path().join("dash/vite.config.ts")).unwrap();
         assert!(
-            config.contains("base: '/p/dash/'"),
+            config.contains("base: process.env.TOOLSITE_BASE_PATH || '/p/dash/'"),
             "a default base publishes a blank page: {config}"
         );
     }
