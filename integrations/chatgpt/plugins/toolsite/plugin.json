@@ -1,0 +1,28 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "toolsite",
+  "version": "0.1.0",
+  "description": "Set up your own Toolsite server and connect ChatGPT to publish your first app.",
+  "author": { "name": "Toolsite", "url": "https://toolsite.ai" },
+  "homepage": "https://toolsite.ai",
+  "repository": "https://github.com/bherbruck/toolsite",
+  "extensions": {
+    "com.openai": {
+      "onboardingSkill": "./skills/toolsite-setup/SKILL.md",
+      "interface": {
+        "displayName": "Toolsite",
+        "shortDescription": "Set up Toolsite and connect your own server",
+        "longDescription": "Choose a host, connect ChatGPT to a Toolsite installation and check where you can publish. Build a first app with your project's existing access rules.",
+        "developerName": "Toolsite",
+        "category": "Productivity",
+        "websiteURL": "https://toolsite.ai",
+        "brandColor": "#FF480E",
+        "defaultPrompt": [
+          "Help me set up Toolsite for my team.",
+          "Connect my existing Toolsite server to ChatGPT.",
+          "Check which Toolsite projects I can edit without making any changes."
+        ]
+      }
+    }
+  }
+}

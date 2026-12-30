@@ -24,11 +24,11 @@ Streamable HTTP and OAuth, so you sign in through a browser. Replace
 `tools.example.com` below with **your installation's hostname**. The product
 domain `toolsite.ai` isn't a shared publishing server.
 
-Choose one client. The assistant needs permission to use tools that make changes.
+[Download an assistant plugin](plugins.md) or connect directly below. The assistant needs permission to use tools that make changes.
 
 ### Claude
 
-In Claude's web app, open **Settings → Connectors → Add custom connector**.
+Open [Connectors](https://claude.ai/customize/connectors) and add a custom connector.
 Enter **Toolsite** and the URL you copied. Connect, sign in to Toolsite and
 review the permissions. Enable Toolsite in your chat's tools menu.
 
@@ -57,11 +57,17 @@ to check that Toolsite is connected.
 
 ### ChatGPT
 
-Use a workspace that allows custom MCP apps and write actions. In
-**Settings → Apps**, enable developer mode if needed, create a custom app
-named **Toolsite**, enter the URL and choose OAuth. Connect the app, then
-select it in a new chat. Workspace administrators can restrict these options.
-If only search and fetch are available, use a client with publishing tools.
+Open [Plugins](https://chatgpt.com/plugins), choose **+ → Add custom MCP server**
+and enter **Toolsite**, the URL and **OAuth**. Choose **Create as a plugin**,
+install it from [Personal plugins](https://chatgpt.com/plugins?view=personal)
+and sign in. Select **@Toolsite** in a new chat. Choose **Work** if prompted.
+Some workspaces use **Settings → Apps** with developer mode instead.
+Publishing needs a workspace that permits write actions.
+
+### Gemini and Antigravity
+
+Use the [Gemini setup skill](plugins.md#gemini) to get a site running.
+Install the [Antigravity plugin](plugins.md#antigravity) to connect your site and publish.
 
 ### Another MCP client
 

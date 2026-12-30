@@ -1,0 +1,11 @@
+{
+  "name": "toolsite-local",
+  "plugins": [
+    {
+      "name": "toolsite",
+      "source": { "source": "local", "path": "./plugins/toolsite" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Productivity"
+    }
+  ]
+}

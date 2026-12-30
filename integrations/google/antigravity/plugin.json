@@ -1,0 +1,21 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "toolsite",
+  "displayName": "Toolsite",
+  "version": "0.1.0",
+  "description": "Build and publish internal apps on your own Toolsite installation.",
+  "logo": "assets/icon.svg",
+  "author": {
+    "name": "Toolsite",
+    "url": "https://toolsite.ai"
+  },
+  "homepage": "https://github.com/bherbruck/toolsite/tree/main/integrations/google",
+  "repository": "https://github.com/bherbruck/toolsite",
+  "license": "AGPL-3.0-only",
+  "keywords": ["toolsite", "apps", "self-hosting"],
+  "suggestedPrompts": [
+    "Show me which Toolsite projects I can edit. Don't change anything.",
+    "Plan a Toolsite app to track equipment loans. Ask me who will use it.",
+    "Help me set up my first Toolsite installation."
+  ]
+}

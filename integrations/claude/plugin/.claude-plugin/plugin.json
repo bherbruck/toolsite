@@ -1,0 +1,11 @@
+{
+  "name": "toolsite",
+  "displayName": "Toolsite",
+  "version": "1.0.0",
+  "description": "Set up your own Toolsite server, connect Claude, then build and publish apps in the projects you can edit.",
+  "author": {
+    "name": "Toolsite",
+    "url": "https://toolsite.ai"
+  },
+  "license": "AGPL-3.0-only"
+}

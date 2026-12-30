@@ -31,6 +31,6 @@ export function landing({docsUrl,repo,arrow}) {
     <p id="setup-text">Read https://toolsite.ai/start.md and walk me through self-hosting Toolsite. Ask one question at a time and help me connect my AI assistant.</p>
     <button hidden class="button" id="copy-setup" aria-live="polite">Copy prompt</button>
   </div>
-  <div class="actions"><a class="text-link" href="/start.md">Read the agent guide ${arrow}</a><a class="text-link" href="${docsUrl}/deploy/">Choose a host ${arrow}</a><a class="text-link" href="${docsUrl}/getting-started/#connect-your-assistant">Connect an existing site ${arrow}</a></div>
+  <div class="actions"><a class="text-link" href="/start.md">Read the agent guide ${arrow}</a><a class="text-link" href="${docsUrl}/deploy/">Choose a host ${arrow}</a><a class="text-link" href="${docsUrl}/plugins/">Get the plugins ${arrow}</a></div>
 </div></section></main>`;
 }

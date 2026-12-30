@@ -7,3 +7,7 @@
 /start.md
   Content-Type: text/markdown; charset=utf-8
   Cache-Control: public, max-age=300
+
+/integrations/*
+  Content-Disposition: attachment
+  Cache-Control: public, max-age=300

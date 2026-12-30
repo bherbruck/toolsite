@@ -30,7 +30,7 @@ Paste this into your AI assistant. It will help you choose where to run Toolsite
 
 > Read https://toolsite.ai/start.md and walk me through self-hosting Toolsite. Ask one question at a time and help me connect my AI assistant.
 
-If your assistant can’t open links, paste the [setup guide](docs/agent-setup.md) into the chat. If you already have a site, [connect your assistant](#connect-your-ai).
+If your assistant can’t open links, paste the [setup guide](docs/agent-setup.md) into the chat. [Get the plugins for Claude, ChatGPT, Gemini and Antigravity](https://docs.toolsite.ai/plugins/) or [connect an existing site](#connect-your-ai).
 
 ### On your computer
 

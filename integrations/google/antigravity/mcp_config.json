@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "site": {
+      "url": "${TOOLSITE_MCP_URL}",
+      "variables": [
+        {
+          "name": "TOOLSITE_MCP_URL",
+          "title": "Toolsite connector URL",
+          "description": "On your Toolsite Apps page, choose Connect AI and Copy URL. Paste the HTTPS URL ending in /mcp here. Leave out credentials.",
+          "link": "https://docs.toolsite.ai/getting-started/#connect-your-assistant"
+        }
+      ]
+    }
+  }
+}
