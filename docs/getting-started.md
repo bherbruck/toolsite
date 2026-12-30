@@ -1,20 +1,18 @@
 # Publish your first app with AI
 
-Ask your AI assistant to build a coffee calculator and send you a working link.
-This example runs entirely in the browser. The assistant can publish it as a
-single page without installing a compiler or getting access to your machine.
+Build a coffee calculator in chat, publish it, then ask your assistant to
+add a cold brew setting. The whole app runs in a browser, so the assistant
+only needs access to Toolsite.
 
-- **I have a Toolsite account.** [Connect my assistant](#connect-your-assistant).
-- **I have a server and a domain.** [Start a site](#start-a-site).
-- **I use a cloud platform or Kubernetes.** [Choose a deployment](../deploy/README.md).
-- **I want to use Railway.** [Set up a single service with persistent storage](../deploy/railway/README.md).
-- **I want a coding agent to help with setup.** [Choose a local or remote setup prompt](../README.md#get-started-with-an-ai-agent).
+If you already have an account, [connect your assistant](#connect-your-assistant).
+To set up a new site, [ask a coding agent](#ask-an-agent-to-help-with-setup),
+[use Docker](#start-a-site) or [choose a hosting provider](../deploy/README.md).
 
 ## Connect your assistant
 
-Open your Toolsite site and sign in. You need **Edit** or **Manage** on
-the project where you'll publish, or a site admin account. For a shared
-site, ask the owner for **Edit** on one project.
+Sign in to Toolsite. You need **Edit** or **Manage** on the project where
+you'll publish, or a site admin account. If you only have **View**, ask the
+project owner for **Edit**.
 
 Select **Connect AI** on the Apps page. On a new site, you'll see the
 setup panel immediately. Click **Copy URL**.
@@ -89,10 +87,9 @@ If there is more than one writable project, name one in the next prompt.
 
 > Use Toolsite to build a coffee calculator. Let me change the number of cups and the brew ratio, then show grams of coffee and water. Publish it as a new app in a project I can edit, keep the current access rules, and give me the link.
 
-Open the returned link. Increase the cup count and check that both amounts
-increase. Reload **Apps** on your site to find the calculator again.
-
-Now change it in the same chat.
+Open the link and change the cup count. Both amounts should change.
+You can find the calculator again under **Apps**. In the same chat, ask
+for one more setting.
 
 > Update that same Toolsite app. Add a cold brew preset with a 1 to 8 ratio
 > and keep the existing URL. Check that the original controls still work.
@@ -101,7 +98,9 @@ Open the original link and try the new preset. If you want to share it, review
 the app's **Access** tab first. New installations default to restricted access.
 Project rules and explicit public settings can change who can open an app.
 
-Here’s one version of the [finished calculator](examples/coffee.html). With two 240 ml cups and a 1 to 16 ratio, it shows 30 g of coffee and 480 g of water. Switching to cold brew doubles the coffee and keeps the water the same.
+In the [sample calculator](examples/coffee.html), two 240 ml cups take 30 g
+of coffee and 480 g of water. Switching to cold brew doubles the coffee
+and keeps the water the same.
 
 ![Coffee calculator with cup controls, a brew ratio selector and calculated weights](images/coffee.png)
 
