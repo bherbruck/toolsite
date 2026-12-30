@@ -109,6 +109,53 @@ fn exercise_scope(config: &Config, scope: &Scope) {
     );
 }
 
+async fn exercise_wasm(config: &Config) {
+    use toolsite::runtime::wasm::{Guards, Request, Runtime, User};
+    let site = Arc::new(config.clone_for_task());
+    tokio::task::spawn_blocking(move || {
+        let runtime = Runtime::new().unwrap();
+        let call = |path: &str, who: &str, sql: &str, body: &str| {
+            let request = Request {
+                method: "GET".into(),
+                path: path.into(),
+                query: url::form_urlencoded::Serializer::new(String::new())
+                    .append_pair("q", sql)
+                    .finish(),
+                headers: Vec::new(),
+                body: body.as_bytes().to_vec(),
+            };
+            let user = User {
+                id: who.into(),
+                email: format!("{who}@example.org"),
+            };
+            let response = runtime
+                .handle(
+                    site.clone(),
+                    "pad",
+                    include_bytes!("fixtures/handler.wasm"),
+                    Some(user),
+                    request,
+                    Guards::default(),
+                )
+                .unwrap();
+            let text = String::from_utf8(response.body).unwrap();
+            assert_eq!(response.status, 200, "{text}");
+            text
+        };
+        assert_eq!(call("/count", "alice", "", ""), "1");
+        assert_eq!(call("/batch", "alice", "", "insert into hits values (?)\ti:1"), "ok:1");
+        assert_eq!(call("/count", "bob", "", ""), "3");
+        assert_eq!(call("/scoped-count", "alice", "select * from my_notes", ""), "3:false");
+        assert_eq!(call("/scoped-count", "bob", "select * from my_notes", ""), "1:false");
+        assert_eq!(
+            call("/batch-scoped", "bob", "", "update my_notes set body = body"),
+            "ok:1"
+        );
+    })
+    .await
+    .unwrap();
+}
+
 async fn evolve(config: &Config) {
     let files = |next: &str| {
         vec![
@@ -219,6 +266,7 @@ async fn postgres_app_storage_lifecycle() {
     let scope = Scope::of(&catalog::meta(&config, "pad").await);
     assert!(scope.writable.contains("my_notes"));
     exercise_scope(&config, &scope);
+    exercise_wasm(&config).await;
 
     manifest::apply(&config, "other", DATABASE).await.unwrap();
     migrate_app(&config, "other");
