@@ -34,7 +34,24 @@ pub async fn serve(state: AppState, listener: TcpListener, app: String, socket: 
     loop {
         match listener.accept().await {
             Ok((stream, peer)) => {
-                tokio::spawn(accept(state.clone(), stream, peer, app.clone(), socket));
+                if state.config.stores.role == crate::state::placement::Role::All {
+                    tokio::spawn(accept(state.clone(), stream, peer, app.clone(), socket));
+                    continue;
+                }
+                // Reserve before spawning a task or touching the registry.
+                // TCP clients and UDP flows share the same edge ceilings.
+                let Ok((slot, _)) = state.config.connections.register_from(&app, None, Some(peer)) else {
+                    continue;
+                };
+                let (state, app) = (state.clone(), app.clone());
+                tokio::spawn(async move {
+                    let _slot = slot;
+                    let limits = &state.config.connections.limits;
+                    match super::streams::connect(&state, &app, socket, Some(peer)).await {
+                        Ok(worker) => splice(stream, worker.socket, limits.tcp_idle, limits.tcp_send_timeout).await,
+                        Err(error) => tracing::debug!(%app, %peer, %error, "worker TCP connection refused"),
+                    }
+                });
             }
             Err(error) => {
                 // Out of file descriptors, most likely; accepting again at
@@ -46,7 +63,7 @@ pub async fn serve(state: AppState, listener: TcpListener, app: String, socket: 
     }
 }
 
-async fn accept(state: AppState, stream: TcpStream, peer: SocketAddr, app: String, socket: PortSocket) {
+pub(super) async fn accept(state: AppState, stream: TcpStream, peer: SocketAddr, app: String, socket: PortSocket) {
     if !crate::platform::ports::admits(&state.config, &app, socket).await {
         tracing::warn!(app = %app, port = %socket, peer = %peer, "tcp connection refused: the app is hidden, gone, or does not declare this port");
         return;
@@ -71,6 +88,42 @@ async fn accept(state: AppState, stream: TcpStream, peer: SocketAddr, app: Strin
         Err(Refusal::Failed(why)) => {
             tracing::warn!(app = %app, port = %socket, peer = %peer, "tcp connection refused: the handler failed on connect: {why}")
         }
+    }
+}
+
+/// Relay without buffering more than one chunk per direction. A client
+/// half-close still permits the worker to send a final response.
+pub(super) async fn splice(mut client: TcpStream, mut worker: TcpStream, idle: Duration, send: Duration) {
+    use tokio::time::timeout;
+    let _ = client.set_nodelay(true);
+    let (mut cr, mut cw) = client.split();
+    let (mut wr, mut ww) = worker.split();
+    let inbound = async {
+        let mut buffer = vec![0; 16 * 1024];
+        loop {
+            let n = timeout(idle, cr.read(&mut buffer)).await??;
+            if n == 0 {
+                return ww.shutdown().await;
+            }
+            timeout(send, ww.write_all(&buffer[..n])).await??;
+        }
+    };
+    let outbound = async {
+        let mut buffer = vec![0; 16 * 1024];
+        loop {
+            let n = wr.read(&mut buffer).await?;
+            if n == 0 {
+                return cw.shutdown().await;
+            }
+            timeout(send, cw.write_all(&buffer[..n])).await??;
+        }
+    };
+    tokio::pin!(outbound);
+    tokio::select! {
+        result = inbound => if result.is_ok() {
+            let _ = timeout(send, outbound).await;
+        },
+        _ = &mut outbound => {},
     }
 }
 

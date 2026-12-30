@@ -108,6 +108,10 @@ pub async fn admits(config: &Config, app: &str, socket: PortSocket) -> bool {
 /// addresses bound. A port that cannot be bound is an error: a mapping is
 /// the owner's promise that the port works.
 pub async fn listen(config: Arc<Config>, runtime: Arc<Runtime>) -> std::io::Result<Vec<SocketAddr>> {
+    use crate::state::placement::Role;
+    if matches!(config.stores.role, Role::Worker | Role::Http) {
+        return Ok(Vec::new());
+    }
     let state = AppState { config: config.clone(), runtime };
     let mut bound = Vec::new();
     for mapping in &config.ports.mappings {
