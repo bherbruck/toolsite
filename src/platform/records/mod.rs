@@ -12,8 +12,8 @@
 //!
 //! Every change is one held step. On files that is a lock per sidecar in this
 //! process and a temporary file renamed into place, so a reader sees the old
-//! record or the new one and never half of one; on Postgres it is a row per
-//! setting, or `select ... for update` on the record's row.
+//! record or the new one and never half of one. Postgres serializes changes
+//! to settings by app, even when the first setting has yet to be written.
 //!
 //! A removal takes an app's records out with `retire_blocking`, which hands
 //! back each as the sidecar file it would have been, for the trash to keep.
@@ -44,6 +44,14 @@ pub trait AppRecords: Send + Sync {
     /// Stores a sealed value under `name`, replacing any, or removes it with
     /// none. Answers whether there was a value before.
     async fn set_setting(&self, app: &str, name: &str, sealed: Option<&str>) -> Result<bool, String>;
+    /// Replaces all sealed settings only if they still match the caller's
+    /// snapshot. A stale snapshot returns false and changes nothing.
+    async fn replace_settings(
+        &self,
+        app: &str,
+        expected: &BTreeMap<String, String>,
+        next: &BTreeMap<String, String>,
+    ) -> Result<bool, String>;
 
     /// The tools an app declares, as JSON text, if it declares any.
     async fn tools(&self, app: &str) -> Result<Option<String>, String>;

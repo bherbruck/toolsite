@@ -182,6 +182,24 @@ impl AppRecords for Files {
         Ok(had)
     }
 
+    async fn replace_settings(
+        &self,
+        app: &str,
+        expected: &BTreeMap<String, String>,
+        next: &BTreeMap<String, String>,
+    ) -> Result<bool, String> {
+        let path = self.sidecar(app, "secrets");
+        let lock = lock_for(&path);
+        let _one_writer = held(&lock);
+        if &self.read_settings(app)? != expected {
+            return Ok(false);
+        }
+        if next != expected {
+            write_aside(&path, super::pretty(next)?.as_bytes())?;
+        }
+        Ok(true)
+    }
+
     async fn tools(&self, app: &str) -> Result<Option<String>, String> {
         read(&self.sidecar(app, "tools"))
     }

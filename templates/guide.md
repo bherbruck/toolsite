@@ -716,10 +716,11 @@ app's Repo tab. To start from the latest source in a later session:
 
 ## Settings
 
-`app_settings(app, name, value)` writes one; `link: true` returns a URL the
-owner opens to paste values in themselves. Prefer the link: a secret that
-never enters a conversation cannot leak from one. Values are encrypted at
-rest and never come back out: listings give names only.
+For credentials, ask a manager to open the app’s **Secrets** tab. They
+can add or rotate one key, or paste several in JSON or `.env` format.
+Keep values out of chat. If a different person will supply the credentials,
+`app_settings(app, link: true)` creates a temporary write-only entry link.
+The tool lists names only. A handler reads values through `secrets.get`.
 
 ## Before saying it works
 

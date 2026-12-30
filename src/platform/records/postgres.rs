@@ -31,6 +31,24 @@ fn failed(what: &str) -> impl Fn(tokio_postgres::Error) -> String + '_ {
     move |e| format!("could not {what}: {}", crate::state::pg::chain(&e))
 }
 
+// Single-key changes, bulk changes and removal must queue together. Row
+// locks alone cannot serialize a new key absent from the snapshot.
+async fn lock_records(transaction: &deadpool_postgres::Transaction<'_>, app: &str) -> Result<(), String> {
+    transaction
+        .execute("select pg_advisory_xact_lock($1::int4, hashtext($2))", &[&LOCK_RECORDS, &app])
+        .await
+        .map_err(failed("hold an app's records"))?;
+    Ok(())
+}
+
+async fn read_settings(client: &impl deadpool_postgres::GenericClient, app: &str) -> Result<BTreeMap<String, String>, String> {
+    let rows = client
+        .query("select name, sealed from platform.app_settings where app = $1", &[&app])
+        .await
+        .map_err(failed("read an app's settings"))?;
+    Ok(rows.iter().map(|row| (row.get(0), row.get(1))).collect())
+}
+
 impl Postgres {
     pub fn new(pool: Pool) -> Postgres {
         Postgres { pool }
@@ -47,10 +65,7 @@ impl Postgres {
         let mut client = self.client().await?;
         let transaction = client.transaction().await.map_err(failed("begin a removal"))?;
         let at = at as i64;
-        transaction
-            .execute("select pg_advisory_xact_lock($1::int4, hashtext($2))", &[&LOCK_RECORDS, &app])
-            .await
-            .map_err(failed("hold an app's records"))?;
+        lock_records(&transaction, app).await?;
         let mut out = Vec::new();
 
         let settings: BTreeMap<String, String> = transaction
@@ -125,13 +140,7 @@ impl Postgres {
 #[async_trait]
 impl AppRecords for Postgres {
     async fn settings(&self, app: &str) -> Result<BTreeMap<String, String>, String> {
-        let rows = self
-            .client()
-            .await?
-            .query("select name, sealed from platform.app_settings where app = $1", &[&app])
-            .await
-            .map_err(failed("read an app's settings"))?;
-        Ok(rows.iter().map(|row| (row.get(0), row.get(1))).collect())
+        read_settings(&self.client().await?, app).await
     }
 
     fn settings_blocking(&self, app: &str) -> Result<BTreeMap<String, String>, String> {
@@ -139,12 +148,14 @@ impl AppRecords for Postgres {
     }
 
     async fn set_setting(&self, app: &str, name: &str, sealed: Option<&str>) -> Result<bool, String> {
-        let client = self.client().await?;
-        match sealed {
+        let mut client = self.client().await?;
+        let transaction = client.transaction().await.map_err(failed("begin a setting change"))?;
+        lock_records(&transaction, app).await?;
+        let had = match sealed {
             Some(sealed) => {
                 // `xmax` is not zero on a row an upsert updated, so this says
                 // whether a value was replaced without a second statement.
-                let row = client
+                let row = transaction
                     .query_one(
                         "insert into platform.app_settings (app, name, sealed, updated_at) values ($1, $2, $3, $4)
                          on conflict (app, name) do update set sealed = excluded.sealed, updated_at = excluded.updated_at
@@ -153,14 +164,54 @@ impl AppRecords for Postgres {
                     )
                     .await
                     .map_err(failed("store a setting"))?;
-                Ok(row.get(0))
+                row.get(0)
             }
-            None => Ok(client
+            None => transaction
                 .execute("delete from platform.app_settings where app = $1 and name = $2", &[&app, &name])
                 .await
                 .map_err(failed("remove a setting"))?
-                > 0),
+                > 0,
+        };
+        transaction.commit().await.map_err(failed("commit a setting change"))?;
+        Ok(had)
+    }
+
+    async fn replace_settings(
+        &self,
+        app: &str,
+        expected: &BTreeMap<String, String>,
+        next: &BTreeMap<String, String>,
+    ) -> Result<bool, String> {
+        let mut client = self.client().await?;
+        let transaction = client.transaction().await.map_err(failed("begin a settings change"))?;
+        lock_records(&transaction, app).await?;
+        if &read_settings(&transaction, app).await? != expected {
+            return Ok(false);
         }
+
+        // Send just the differences in two batches, so unchanged keys keep
+        // their timestamps and a large paste needs no per-key round trips.
+        let removed: Vec<_> = expected.keys().filter(|name| !next.contains_key(*name)).collect();
+        if !removed.is_empty() {
+            transaction
+                .execute("delete from platform.app_settings where app = $1 and name = any($2::text[])", &[&app, &removed])
+                .await
+                .map_err(failed("remove settings"))?;
+        }
+        let (names, values): (Vec<_>, Vec<_>) = next.iter().filter(|(k, v)| expected.get(*k) != Some(*v)).unzip();
+        if !names.is_empty() {
+            transaction
+                .execute(
+                    "insert into platform.app_settings (app, name, sealed, updated_at)
+                     select $1, name, sealed, $4 from unnest($2::text[], $3::text[]) as changes(name, sealed)
+                     on conflict (app, name) do update set sealed = excluded.sealed, updated_at = excluded.updated_at",
+                    &[&app, &names, &values, &now()],
+                )
+                .await
+                .map_err(failed("store settings"))?;
+        }
+        transaction.commit().await.map_err(failed("commit a settings change"))?;
+        Ok(true)
     }
 
     async fn tools(&self, app: &str) -> Result<Option<String>, String> {
@@ -246,10 +297,7 @@ impl AppRecords for Postgres {
     async fn update_repo_link(&self, app: &str, edit: DocEdit<'_>) -> Result<String, String> {
         let mut client = self.client().await?;
         let transaction = client.transaction().await.map_err(failed("begin a repository link change"))?;
-        transaction
-            .execute("select pg_advisory_xact_lock($1::int4, hashtext($2))", &[&LOCK_RECORDS, &app])
-            .await
-            .map_err(failed("hold an app's records"))?;
+        lock_records(&transaction, app).await?;
         let current: Option<String> = transaction
             .query_opt("select link::text from platform.repo_links where app = $1", &[&app])
             .await

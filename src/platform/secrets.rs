@@ -1,10 +1,11 @@
 //! Values the owner sets for one app: API keys, endpoints, anything that must
 //! not travel in a bundle a visitor can download.
 //!
-//! A handler can read them. Nothing else can: they are not in the source
-//! archive, not under `/p/`, and no tool returns a value — only names. That
-//! asymmetry is the whole point, so it is enforced here rather than left to
-//! each caller to remember.
+//! A handler can read these, as can a signed-in manager through the Secrets
+//! tab. The source archive, public files, entry links and MCP settings tool
+//! never return values.
+
+pub(crate) mod manager;
 
 use crate::{
     config::Config,
@@ -36,8 +37,7 @@ fn read_sealed_blocking(config: &Config, app: &str) -> BTreeMap<String, String> 
     })
 }
 
-/// Names only. There is deliberately no function returning every value: a
-/// handler asks for one at a time, and nothing else asks at all.
+/// For callers such as MCP and entry links that may list names only.
 pub async fn names(config: &Config, app: &str) -> Vec<String> {
     read_sealed(config, app).await.into_keys().collect()
 }
@@ -56,12 +56,16 @@ pub fn get_blocking(config: &Config, app: &str, name: &str) -> Option<String> {
     open(config, read_sealed_blocking(config, app).get(name)?)
 }
 
+fn valid_name(name: &str) -> bool {
+    !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
 /// Setting an existing name replaces it; passing no value removes it.
 pub async fn set(config: &Config, app: &str, name: &str, value: Option<&str>) -> Result<(), String> {
     if !valid_app(app) {
         return Err(format!("invalid app name '{app}'"));
     }
-    if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+    if !valid_name(name) {
         return Err("a setting's name must be letters, numbers or '_'".into());
     }
     let sealed = value.map(|value| seal(config, value)).transpose()?;
@@ -216,8 +220,7 @@ pub async fn entry_form(
             form."column" method="post" action="/settings" {
                 h1 { "Settings for " (app) }
                 p."muted" {
-                    "Enter one setting per line as NAME=value. Only the code of "
-                    (app) " can read these values."
+                    "Enter one setting per line as NAME=value. The app and people with Manage access can read these values."
                 }
                 @if !existing.is_empty() {
                     p."muted" { "Set: " (existing.join(", ")) }

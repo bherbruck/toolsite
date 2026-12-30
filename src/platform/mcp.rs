@@ -1843,7 +1843,7 @@ impl PageHost {
     }
 
     #[tool(
-        description = "An app's settings — API keys and the like, which its handler reads through the secrets import. Pass link: true to get a URL the owner opens to paste values in, which is the right way: a secret you never see cannot leak through you. Values never come back out: this lists names only, they are absent from the source archive, and no URL serves them. Give a name and value to set, a name alone to remove, neither to list.",
+        description = "Manage app settings. For credentials, direct a manager to the app's Secrets tab or pass link: true to create a temporary write-only entry link. Keep secret values out of chat. This tool lists names only. Give a name and value to set, a name alone to remove, neither to list.",
         annotations(title = "App settings", read_only_hint = false, destructive_hint = false, idempotent_hint = true, open_world_hint = false)
     )]
     pub(crate) async fn app_settings(

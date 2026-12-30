@@ -1038,23 +1038,52 @@ started, and an app declares at most 100.
 
 ## Settings
 
-An app's handler can read values its bundle must not contain: API keys,
-endpoints. They are stored encrypted, beside the app, and nothing the platform
-serves ever returns one: listings give names, the source archive omits them,
-and no URL exposes them.
+### Manage app secrets
 
-The good way to set them is a link, so a secret never enters a conversation
-with an agent:
+Open **App settings**, choose the app, then select **Secrets**. You need
+**Manage** access. The list shows names and masks every value.
 
+- **Add secret** creates a name and value. Use letters, digits and underscores.
+- **Replace** rotates a credential without showing the previous value.
+- **Reveal** lets you view, copy or edit one value. **Delete** removes it.
+- **Bulk edit** accepts a pasted `.env` file or a JSON object with string
+  values. Choose **Reveal all** to load existing values, then switch formats
+  to edit or copy them. A copied value may remain in your clipboard history.
+
+These two inputs describe the same configuration.
+
+```dotenv
+SERVICE_URL=https://api.example.com
+REGION=us-east-1
 ```
-toolsite secret myapp --link     # prints a URL to hand over
+
+```json
+{
+  "SERVICE_URL": "https://api.example.com",
+  "REGION": "us-east-1"
+}
 ```
 
-Whoever holds the credentials opens it and pastes them, one `NAME=value` per
-line; a `.env` file works as-is, `export` prefixes, quotes and `#` comments
-included. For scripting there is still `toolsite secret myapp API_KEY --value
-…`, and `toolsite secret myapp` lists the names. The app's Settings tab on
-`/admin` lists the names and mints the same link.
+Pasting a partial list keeps the other names by default. To replace the whole
+list, select **Delete existing secrets missing from this list**. Review the
+names being added, changed and deleted before saving. Changes take effect
+together. If someone else saved first, reload and review their changes before
+trying again.
+
+### Collect credentials privately
+
+The **Entry links** tab creates a temporary link for someone who needs to
+supply a credential. They can add or replace values without viewing existing
+ones. Treat the link as private. The CLI can create the same link.
+
+```sh
+toolsite secret myapp --link
+```
+
+The person opening it pastes one `NAME=value` per line. The CLI command
+`toolsite secret myapp` lists names. MCP tools and source downloads never
+return stored values. Anyone who can deploy handler code can use the
+app's secrets, so grant **Edit** only to trusted publishers.
 
 A handler reads them through the `secrets` import:
 

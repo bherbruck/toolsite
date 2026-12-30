@@ -8,7 +8,7 @@
 
 use super::{files::Files, postgres::Postgres, AppRecords};
 use crate::accounts::store::conformance::{drop_postgres_database, postgres_database};
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 
 /// Values that have broken stores before: quotes and SQL, a NUL, Unicode
 /// lookalikes, and a long string.
@@ -51,6 +51,52 @@ async fn settings_round_trip(records: &dyn AppRecords) {
     assert!(records.set_setting("crm", "K1", None).await.unwrap());
     assert!(!records.set_setting("crm", "K1", None).await.unwrap(), "a removal of nothing said it removed something");
     assert!(!records.settings("crm").await.unwrap().contains_key("K1"));
+}
+
+async fn replace_settings_checks_the_whole_snapshot(records: &dyn AppRecords) {
+    let empty = BTreeMap::new();
+    let before: BTreeMap<_, _> = sealed_values().into_iter().enumerate().map(|(n, value)| (format!("K{n}"), value)).collect();
+    assert!(records.replace_settings("batch", &empty, &before).await.unwrap());
+    assert_eq!(records.settings_blocking("batch").unwrap(), before);
+    assert!(records.replace_settings("batch", &before, &before).await.unwrap());
+
+    let mut next = before.clone();
+    next.remove("K0");
+    next.insert("K1".into(), "replacement".into());
+    next.insert("NEW".into(), "added".into());
+    assert!(records.replace_settings("batch", &before, &next).await.unwrap());
+    assert!(!records.replace_settings("batch", &before, &empty).await.unwrap());
+    assert_eq!(records.settings("batch").await.unwrap(), next);
+
+    // A change by a single-key writer invalidates a pending bulk edit, too.
+    records.set_setting("batch", "K1", Some("rotated")).await.unwrap();
+    assert!(!records.replace_settings("batch", &next, &before).await.unwrap());
+    next.insert("K1".into(), "rotated".into());
+    assert_eq!(records.settings("batch").await.unwrap(), next);
+    assert!(records.replace_settings("batch", &next, &empty).await.unwrap());
+    assert!(records.settings("batch").await.unwrap().is_empty());
+    assert_eq!(records.settings("crm").await.unwrap()["K0"], "second");
+}
+
+/// Even an empty snapshot has to be held across the first write. Two
+/// writers adding disjoint keys cannot both replace the same snapshot.
+async fn only_one_settings_replacement_wins(records: Arc<dyn AppRecords>) {
+    let tasks: Vec<_> = (0..12)
+        .map(|n| {
+            let records = records.clone();
+            tokio::spawn(async move {
+                let next = BTreeMap::from([(format!("K{n}"), "sealed".to_string())]);
+                records.replace_settings("first", &BTreeMap::new(), &next).await.unwrap().then_some(next)
+            })
+        })
+        .collect();
+    let mut winner = None;
+    for task in tasks {
+        if let Some(next) = task.await.unwrap() {
+            assert!(winner.replace(next).is_none(), "two writers replaced the same settings snapshot");
+        }
+    }
+    assert_eq!(records.settings("first").await.unwrap(), winner.unwrap());
 }
 
 async fn documents_round_trip(records: &dyn AppRecords) {
@@ -242,6 +288,8 @@ async fn run(records: Arc<dyn AppRecords>) {
     jobs_round_trip(&*records).await;
     concurrent_job_updates_all_land(records.clone()).await;
     settings_round_trip(&*records).await;
+    replace_settings_checks_the_whole_snapshot(&*records).await;
+    only_one_settings_replacement_wins(records.clone()).await;
     documents_round_trip(&*records).await;
     a_failed_edit_changes_nothing(&*records).await;
     concurrent_link_changes_all_land(records.clone()).await;
@@ -317,6 +365,7 @@ async fn the_files_records_write_the_same_sidecars_as_before() {
     std::fs::write(dir.path().join("torn.secrets"), "{not json").unwrap();
     assert!(records.settings("torn").await.is_err());
     assert!(records.set_setting("torn", "K", Some("v")).await.is_err());
+    assert!(records.replace_settings("torn", &BTreeMap::new(), &BTreeMap::new()).await.is_err());
     assert_eq!(std::fs::read_to_string(dir.path().join("torn.secrets")).unwrap(), "{not json");
     // A jobs file too: refused, not replaced by the one job being set.
     std::fs::write(dir.path().join("torn.jobs"), "{not json").unwrap();
@@ -340,6 +389,13 @@ async fn the_postgres_records_conform() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].get::<_, String>(0), "sealed:abc");
     drop(client);
+
+    // Force a failure in the insert after a removal. Postgres text cannot
+    // hold a NUL, so the entire transaction including the removal must roll back.
+    let original = records.settings("vault").await.unwrap();
+    let invalid = BTreeMap::from([("OTHER".to_string(), "invalid\0text".to_string())]);
+    assert!(records.replace_settings("vault", &original, &invalid).await.is_err());
+    assert_eq!(records.settings("vault").await.unwrap(), original);
 
     // A turn is claimed once however many schedulers ask at once; another
     // turn, or another job's, is its own.

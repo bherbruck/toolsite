@@ -164,7 +164,8 @@ pub(crate) async fn app_path(config: &Config, app: &str) -> String {
 
 /// What the account may do to one app, wherever it sits.
 pub(crate) async fn held_on(config: &Arc<Config>, user: &User, app: &str) -> Option<Scope> {
-    let folder = store::app_folder(config, app).await;
+    // Never infer a root-level grant when a project's metadata cannot be read.
+    let folder = crate::content::catalog::of(config).meta(app).await.ok()?.project.unwrap_or_default();
     let (config, user, app) = (config.clone(), user.clone(), app.to_string());
     tokio::task::spawn_blocking(move || {
         let locks = store::locked_prefixes_blocking(&config);
@@ -756,17 +757,22 @@ fn gate_badge(gate: &str) -> Markup {
     }
 }
 
-const TABS: [(&str, &str); 9] = [
+const TABS: [(&str, &str); 10] = [
     ("overview", "Overview"),
     ("tools", "Tools"),
     ("access", "Access"),
     ("repo", "Repo"),
     ("exports", "Exports"),
     ("connections", "Connections"),
-    ("settings", "Settings"),
+    ("secrets", "Secrets"),
+    ("settings", "Entry links"),
     ("jobs", "Jobs"),
     ("notes", "Notes"),
 ];
+
+fn manager_tab(tab: &str) -> bool {
+    matches!(tab, "access" | "exports" | "connections" | "repo" | "secrets")
+}
 
 fn tab_href(app: &str, tab: &str) -> String {
     if tab == "overview" {
@@ -826,7 +832,7 @@ async fn app_tab_with(
     if !exists {
         return (StatusCode::NOT_FOUND, "no such app").into_response();
     }
-    let needed = if matches!(tab.as_str(), "access" | "exports" | "connections" | "repo") { Scope::Admin } else { Scope::Editor };
+    let needed = if manager_tab(&tab) { Scope::Admin } else { Scope::Editor };
     let admin = match require_app(&config, &headers, &app, needed).await {
         Ok(user) => user,
         Err(response) => return response,
@@ -846,7 +852,7 @@ async fn app_tab_with(
     let tab_items: Vec<(&str, &str, &str)> = TABS
         .iter()
         .zip(hrefs.iter())
-        .filter(|((key, _), _)| is_admin_here || !matches!(*key, "access" | "exports" | "connections" | "repo"))
+        .filter(|((key, _), _)| is_admin_here || !manager_tab(key))
         .filter(|((key, _), _)| *key != "tools" || !tools.is_empty())
         .map(|((key, label), (_, href))| (*key, *label, href.as_str()))
         .collect();
@@ -878,6 +884,10 @@ async fn app_tab_with(
             };
             render_connections_tab(&config, &app, &meta, &tokens, &token, &back, fresh_token)
         }
+        "secrets" => match crate::platform::secrets::manager::render(&config, &app, &token).await {
+            Ok(tab) => tab,
+            Err(()) => return (StatusCode::SERVICE_UNAVAILABLE, "Unable to load secrets. Try again later.").into_response(),
+        },
         "settings" => {
             let names = crate::platform::secrets::names(&config, &app).await;
             let link = match &fresh {
@@ -1342,9 +1352,9 @@ fn render_settings_tab(app: &str, names: &[String], token: &str, back: &str, lin
                 (ui::secret("settings-link", link))
             }))
         }
-        (ui::panel("Settings", Some("The handler reads these values with secrets.get. This page shows the names only."), html! {
+        (ui::panel("Request secrets", Some("Send a temporary link to someone who can supply values. They can add or replace secrets but cannot see existing values. People with Manage access can view values on the Secrets tab."), html! {
             @if names.is_empty() {
-                p."muted" { "No settings. Get an entry link below." }
+                p."muted" { "No secrets yet." }
             } @else {
                 ul."stack" { @for name in names { li { code { (name) } } } }
             }
@@ -2550,7 +2560,7 @@ pub struct AppOnly {
     back: Option<String>,
 }
 
-/// Mints an entry link and shows it on the Settings tab, once.
+/// Mints an entry link and shows it on the Entry links tab, once.
 pub async fn settings_link(
     State(config): State<Arc<Config>>,
     headers: HeaderMap,
