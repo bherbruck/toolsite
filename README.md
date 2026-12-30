@@ -26,19 +26,23 @@
 
 ## Get started with an AI agent
 
-If your company already runs Toolsite, [connect your assistant](#connect-your-ai). Otherwise, copy one of these prompts into a coding agent with terminal access.
+Paste this into your AI assistant. It will help you choose where to run Toolsite, check the installation and connect to your site.
+
+> Read https://toolsite.ai/start.md and walk me through self-hosting Toolsite. Ask one question at a time and help me connect my AI assistant.
+
+If your assistant can’t open links, paste the [setup guide](docs/agent-setup.md) into the chat. If you already have a site, [connect your assistant](#connect-your-ai).
 
 ### On your computer
 
 Run Docker and your agent on the same computer.
 
-> Install Toolsite here using the local instructions at https://github.com/bherbruck/toolsite/blob/main/docs/agent-setup.md#local
+> Install Toolsite here using the local instructions at https://toolsite.ai/start.md#local
 >
 > Keep it on localhost. Verify the installation and show me how to create my admin account privately. Give me the site and connector URLs.
 
 ### Deploy with an agent
 
-> Deploy Toolsite using https://github.com/bherbruck/toolsite/blob/main/docs/agent-setup.md#remote
+> Deploy Toolsite using https://toolsite.ai/start.md#remote
 >
 > Ask me which server and domain to use. Get my approval before spending money or changing DNS. Verify HTTPS, persistent storage and restricted access. Show me how to create my admin account privately and connect my assistant.
 

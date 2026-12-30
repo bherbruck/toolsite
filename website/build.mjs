@@ -54,6 +54,8 @@ await writeFile(join(www,"index.html"),page({
   body:landing({docsUrl,repo,arrow})
 }));
 const guides = await loadDocs(docs);
+const setup = guides.find(g => g.source === 'docs/agent-setup.md');
+await writeFile(join(www, 'start.md'), setup.markdown);
 const groups = [
   ["Start here",["/","Overview"],["/getting-started/","Build your first app"],["/agent-setup/","Set up with an agent"]],
   ["Deploy",["/deploy/","Choose a platform"],["/deploy/railway/","Railway"],["/deploy/vercel/","Vercel"],["/deploy/helm/","Kubernetes"],["/deploy/workers/","Worker pools"]],

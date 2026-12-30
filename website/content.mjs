@@ -75,7 +75,8 @@ const policy = {
 };
 
 async function render(source, path, routes, copy) {
-  const tokens = marked.lexer(await readFile(join(root, source), 'utf8'), {gfm: true});
+  let markdown = await readFile(join(root, source), 'utf8');
+  const tokens = marked.lexer(markdown, {gfm: true});
   const renderer = new DocsRenderer();
   await Promise.all(marked.walkTokens(tokens, async token => {
     if (token.type !== 'link' && token.type !== 'image') return;
@@ -109,6 +110,17 @@ async function render(source, path, routes, copy) {
     }
   }));
 
+  // The agent gets the same instructions as the reader, with absolute
+  // destinations so a client can follow them outside the checkout.
+  if (source === 'docs/agent-setup.md') {
+    marked.walkTokens(tokens, token => {
+      if (token.type !== 'link' || !token.raw.includes('](')) return;
+      const url = new URL(token.href, 'https://docs.toolsite.ai/agent-setup/');
+      if (url.protocol !== 'https:') throw new Error('Expected HTTPS in agent instructions');
+      const label = token.raw.slice(0, token.raw.indexOf('](') + 2);
+      markdown = markdown.replaceAll(token.raw, () => label + url.href + ')');
+    });
+  }
   const html = sanitizeHtml(marked.parser(tokens, {renderer, gfm: true}), policy);
   const headings = renderer.headings;
   const title = headings.find(h => h.depth === 1)?.text;
@@ -120,7 +132,7 @@ async function render(source, path, routes, copy) {
   const paragraph = intro ?? tokens.find(t => t.type === 'paragraph');
   const summary = paragraph ? text(marked.parser([paragraph])) : title;
   const description = summary.length > 175 ? summary.slice(0, 174).replace(/\s+\S*$/, '') + '…' : summary;
-  return {path, source, title, description, headings, html};
+  return {path, source, title, description, headings, html, markdown};
 }
 
 export async function loadDocs(outDir) {

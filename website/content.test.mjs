@@ -17,6 +17,12 @@ test('documents link to rendered pages, GitHub files and local assets', async t 
   const docs = await loadDocs(output);
   const byPath = new Map(docs.map(doc => [doc.path, doc]));
   assert.equal(byPath.size, docs.length);
+  const setup = byPath.get('/agent-setup/').markdown;
+  assert.ok(setup.includes('https://docs.toolsite.ai/getting-started/#connect-your-assistant'));
+  assert.ok(setup.includes('https://github.com/bherbruck/toolsite/blob/main/deploy/docker/compose.yml'));
+  assert.ok(setup.includes('docker compose -f deploy/docker/compose.yml up -d --wait'));
+  assert.doesNotMatch(setup, /\]\((?!https:\/\/)/);
+  assert.doesNotMatch(setup, /<script/i);
   assert.equal(byPath.get('/').source, 'docs/README.md');
   assert.equal(byPath.get('/deploy/').source, 'deploy/README.md');
   assert.equal(byPath.get('/deploy/helm/').source, 'deploy/helm/README.md');

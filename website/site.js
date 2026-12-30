@@ -74,3 +74,25 @@ if (dialog) {
     }
   });
 }
+
+const copySetup = document.querySelector("#copy-setup");
+if (copySetup) {
+  const prompt = document.querySelector("#setup-text");
+  copySetup.hidden = false;
+  let reset;
+  copySetup.onclick = async () => {
+    clearTimeout(reset);
+    try {
+      await navigator.clipboard.writeText(prompt.textContent);
+      copySetup.textContent = "Copied!";
+    } catch {
+      const range = document.createRange();
+      range.selectNodeContents(prompt);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      copySetup.textContent = "Copy selected text";
+    }
+    reset = setTimeout(() => { copySetup.textContent = "Copy prompt"; }, 3000);
+  };
+}

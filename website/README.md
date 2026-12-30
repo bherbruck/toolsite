@@ -23,6 +23,7 @@ python3 -m http.server 8081 --bind 127.0.0.1 --directory dist/docs
 Open [the homepage](http://localhost:8080) or [the guides](http://localhost:8081). Rebuild after changes. The local flag switches navigation between those two origins.
 
 - Edit the landing page in [landing.mjs](landing.mjs). Both sites use [style.css](style.css), [site.js](site.js) and the [brand assets](../assets/brand/).
+- [The setup prompt](https://toolsite.ai/#setup) points to [start.md](https://toolsite.ai/start.md). Edit [the agent guide](../docs/agent-setup.md) to update both formats. The build expands relative links for assistants.
 - Edit guides in [docs](../docs/) and [deploy](../deploy/). The build renders the Markdown, copies images, rewrites links and indexes headings for search. Design notes and repository files stay on GitHub.
 - Add navigation entries in [build.mjs](build.mjs). [Content tests](content.test.mjs) check that links and heading anchors resolve.
 

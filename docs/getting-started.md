@@ -158,7 +158,11 @@ a profile or changing key storage.
 
 ## Ask an agent to help with setup
 
-Choose the [local or remote prompt](../README.md#get-started-with-an-ai-agent) and send it to a coding agent with terminal access. The [setup guide for agents](agent-setup.md) covers installation, storage and how to check the connection.
+Paste this into your assistant.
+
+> Read https://toolsite.ai/start.md and walk me through self-hosting Toolsite. Ask one question at a time and help me connect my AI assistant.
+
+If your assistant can’t open links, copy the [setup guide](agent-setup.md) into the chat. A coding agent with terminal access can run commands on the machine you choose. A chat assistant can guide you through each step.
 
 Run the first-admin command privately. The setup link, password and recovery codes should stay out of chat. Then [connect your assistant](#connect-your-assistant).
 

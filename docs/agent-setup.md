@@ -1,6 +1,14 @@
-# Set up Toolsite for someone
+# Walk me through setting up Toolsite
 
-Use this guide when a person asks you to install Toolsite. If they already have a working site, skip installation and [connect their assistant](getting-started.md#connect-your-assistant).
+Help the user run Toolsite on their own computer or hosting account and connect their AI assistant. Ask one question at a time. Skip questions they already answered.
+
+## Start the conversation
+
+Ask **“Will you be trying this on your computer, or do other people need to use it too?”** If they already have a site, skip installation and [connect their assistant](getting-started.md#connect-your-assistant).
+
+Ask which assistant they use and where it runs. Explain your recommendation in a sentence. If they are unsure, start with a local trial when their assistant supports it. A shared site needs a host they control. Toolsite has no self-hosting license fee. Hosting providers may charge for compute, storage and traffic.
+
+Before making changes, confirm the target machine and plan. If you have authorized terminal access there, run the agreed steps and check the result. Otherwise give the user one step at a time, tell them what success looks like and wait for their result. If something fails, ask for the error with secrets removed. Never ask them to paste a password, token, private key, one-time link or recovery code into chat.
 
 ## Choose the right machine
 
@@ -12,7 +20,7 @@ For either path, check for an existing installation first. Preserve its volume, 
 
 ## Local
 
-Use a terminal on the user's computer with Docker running and Docker Compose v2 available. On Windows use Docker Desktop with Linux containers and run the shell commands in WSL. Use the current checkout or clone this repository into a new directory.
+Use a terminal on the user's computer with Docker running and Docker Compose v2 available. On Windows use Docker Desktop with Linux containers and run the shell commands in WSL. Check that `docker info` and `docker compose version` work. If Docker is missing, help them follow the [installation instructions for their operating system](https://docs.docker.com/get-started/get-docker/) first. Use the current checkout or clone this repository into a new directory.
 
 ```sh
 git clone https://github.com/bherbruck/toolsite.git
@@ -36,7 +44,7 @@ Go to [check the installation](#check-the-installation).
 
 ## Remote
 
-Use an authorized session on the chosen server or hosting platform. Keep passwords, private keys and provider credentials in the user's terminal or the provider's secret store. Pick one path.
+Use an authorized session on the chosen server or hosting platform. If they already have a server, start there. If they want a guided cloud setup, suggest a template in their own account. Explain what it provisions, where data persists and the estimated monthly cost. Wait for explicit approval before creating paid resources, making the service public or changing DNS. Have the user sign in directly with the provider.
 
 - **A server with Docker.** Follow the [Compose instructions](../deploy/README.md#docker-compose) on the remote host. Set the base URL to the external HTTPS origin without a path. Forward HTTPS to the loopback port through a reverse proxy on that host. Preserve the original Host header and support WebSocket upgrades.
 - **Railway or Render.** Open the [Railway template](https://railway.com/new/template/TrkPi9) or the [Render Blueprint](https://render.com/deploy?repo=https://github.com/bherbruck/toolsite). Confirm the project, region and cost with the user. See [Railway](../deploy/railway/README.md) or [Render](../deploy/README.md#render) for storage and sign-in.
@@ -60,7 +68,7 @@ Expect `ok` and a JSON response whose `resource` is the site origin followed by 
 
 1. Give the user the site address, where data persists, and the exact command to create their first admin. **Have them run it privately.** Its output includes a one-time setup link. For Compose, supply the actual project name and base URL so it works in a new terminal from the checkout. For other providers, use the service's interactive shell.
 2. Ask them to open the link, choose a password, enroll an authenticator and store recovery codes privately. Do not request any of those values in chat.
-3. Show the connector URL and the [instructions for their assistant](getting-started.md#connect-your-assistant). The user approves access in their own browser. Confirm a connection by listing editable projects. Leave publishing to the user's first prompt.
+3. Show the connector URL and the [instructions for their assistant](getting-started.md#connect-your-assistant). The user approves access in their own browser. Confirm the connection by listing editable projects if you have access. Otherwise ask the user to try that in their connected assistant. A healthy server alone does not confirm that the assistant can reach it.
 
 With the local defaults, have the user run this from the repository root.
 
@@ -69,3 +77,9 @@ TOOLSITE_BASE_URL=http://localhost:8080 docker compose -p toolsite-local -f depl
 ```
 
 In a running service's terminal the command is simply `toolsite user add you@example.com --admin`. Replace the sample email in either case. For daily work, recommend a separate account with **Edit** access to the intended project.
+
+## Finish the walkthrough
+
+Summarize the site and connector URLs, who can reach the site, where the data lives and how to [back it up](backup.md). For a paid host, include where the user can check charges and stop the service. Say which checks passed and which still need verification.
+
+Ask what they want to build first. If they need an example, offer the [coffee calculator](getting-started.md#publish-a-coffee-calculator). Get their approval before publishing, use sample data and keep the app restricted unless they request public access.

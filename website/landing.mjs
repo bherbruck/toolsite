@@ -8,7 +8,7 @@ export function landing({docsUrl,repo,arrow}) {
   <div class="pitch">
     <h1>Talk apps<br>into existence<span>.</span></h1>
     <p>Tell your AI assistant what you need at work. Open the app, try it, then ask for changes in the same chat. IT manages access to every app in one place.</p>
-    <div class="actions"><a class="button" href="${docsUrl}/getting-started/">Build your first app <span>→</span></a><a class="text-link" href="${docsUrl}/deploy/">Deploy Toolsite ${arrow}</a></div>
+    <div class="actions"><a class="button" href="${docsUrl}/getting-started/">Build your first app <span>→</span></a><a class="text-link" href="#setup">Set up with AI ↓</a></div>
   </div>
   <div class="drawing"><img width="320" height="450" src="/brand/stack.svg" alt="An app running on a Toolsite server above its database"></div>
 </section>
@@ -25,7 +25,12 @@ export function landing({docsUrl,repo,arrow}) {
   <a class="text-link" href="${docsUrl}/reference/#projects-and-scopes">See how permissions work ${arrow}</a></div>
   <img src="/apps.png" alt="Toolsite dashboard with apps organized by team" loading="lazy">
 </section>
-<section class="start"><div class="wrap"><h2>What would you build first?</h2>
-  <div class="actions"><a class="button" href="${docsUrl}/agent-setup/">Set up with an agent →</a><a class="text-link" href="${docsUrl}/getting-started/#connect-your-assistant">Connect to an existing site ${arrow}</a></div>
+<section class="start" id="setup"><div class="wrap"><h2>Set up Toolsite with AI.</h2>
+  <p>Paste this prompt into your assistant. It’ll help you choose between your computer and a server.</p>
+  <div class="setup-prompt">
+    <p id="setup-text">Read https://toolsite.ai/start.md and walk me through self-hosting Toolsite. Ask one question at a time and help me connect my AI assistant.</p>
+    <button hidden class="button" id="copy-setup" aria-live="polite">Copy prompt</button>
+  </div>
+  <div class="actions"><a class="text-link" href="/start.md">Read the agent guide ${arrow}</a><a class="text-link" href="${docsUrl}/deploy/">Choose a host ${arrow}</a><a class="text-link" href="${docsUrl}/getting-started/#connect-your-assistant">Connect an existing site ${arrow}</a></div>
 </div></section></main>`;
 }
