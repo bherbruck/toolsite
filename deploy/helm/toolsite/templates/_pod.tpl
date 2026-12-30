@@ -51,7 +51,7 @@ containers:
       {{- end }}
       {{- if $values.workers.enabled }}
       - name: TOOLSITE_ROLE
-        value: {{ ternary "worker" "control" $worker | quote }}
+        value: {{ ternary "worker" "control,edge" $worker | quote }}
       - name: PORT
         value: {{ ternary "8081" "8080" $worker | quote }}
       - name: TOOLSITE_RUNNER_ADDRESS

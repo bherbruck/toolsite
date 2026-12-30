@@ -1,5 +1,7 @@
 # Toolsite on Railway
 
+For a gateway with separately scalable app workers, use the [worker template](../workers.md#railway). The deploy button starts a single Toolsite server.
+
 The [Railway template](https://railway.com/new/template/TrkPi9) creates a fresh
 installation with a public HTTPS address. Review the estimated charges before
 deploying. Wait for **Toolsite**, **PlatformDB** and **AppsDB** to be healthy.

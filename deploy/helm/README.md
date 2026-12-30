@@ -4,7 +4,7 @@ For a single server with a persistent volume, follow the [Helm install](../READM
 
 ## Autoscaling worker pools
 
-Use [workers.yaml](workers.yaml) to run one control pod and two independently scaling worker pools. The control pod accepts public HTTP traffic on port 8080. It discovers workers through PostgreSQL and routes ordinary app requests to pods in the selected pool. The chart does not require per-app Kubernetes objects or grant Toolsite access to the Kubernetes API.
+Use [workers.yaml](workers.yaml) to run one control pod and two independently scaling worker pools. The control pod runs `control,edge` and accepts public HTTP traffic on port 8080. It discovers workers through PostgreSQL and routes ordinary app requests to pods in the selected pool. The chart does not require per-app Kubernetes objects or grant Toolsite access to the Kubernetes API.
 
 Use this mode for a **fresh site** or a site whose platform and app data are already on PostgreSQL. Enabling workers does not copy files or migrate SQLite data. Follow the [platform migration guide](../../docs/reference.md#running-on-postgres) first. Apps that need SQL must [choose PostgreSQL](../../docs/reference.md#postgresql-for-individual-apps) before their first migration. Keep existing SQLite apps on a single server.
 
@@ -13,7 +13,7 @@ Use this mode for a **fresh site** or a site whose platform and app data are alr
 - Use Kubernetes 1.23 or later, a default StorageClass, a network plugin that enforces NetworkPolicy and a working resource metrics API. Check `kubectl top pods` in a namespace with running pods. Metrics Server is one way to supply that API.
 - The v0.1.0 server predates workers. The example pins a [worker-enabled build](https://github.com/bherbruck/toolsite/commit/0d0b35547b7907c02c33c86e24d6a4e37b589be7) for Linux amd64 nodes. For other architectures build the same revision and set both `image.repository` and `image.tag`.
 - Use two PostgreSQL services and an S3-compatible bucket. The app service needs a dedicated, initially empty PostgreSQL 15+ database that permits role creation. Size connection limits for the control pod, all pools at maximum size and rolling update surge pods. Each pod has its own connection pools.
-- Keep the pod network private. The chart allows ingress to worker port 8081 from this release's control pod only. Other policies in the namespace can add permissions. HTTP inside the cluster carries credentials. Use an encrypted pod network or transparent mTLS when the underlying network is untrusted.
+- Keep the pod network private. The chart allows ingress to worker ports 8081 and 8082 from this release's control pod only. Other policies in the namespace can add permissions. HTTP inside the cluster carries credentials. Use an encrypted pod network or transparent mTLS when the underlying network is untrusted.
 
 ### Set up shared storage
 
@@ -61,7 +61,7 @@ New apps use the default pool. To return an app to it, set `pool = "default"` ex
 pool = "reports"
 ```
 
-Pool names are lowercase DNS labels of up to 63 characters. Provision a pool before selecting it. Apps share the resources and credentials of their installation. Pools separate capacity and do not provide separate trust boundaries. Apps with resident instances, sockets or bound ports stay on the control pod.
+Pool names are lowercase DNS labels of up to 63 characters. Provision a pool before selecting it. Apps share the resources and credentials of their installation. Pools separate capacity and do not provide separate trust boundaries. Workers handle resident apps and WebSockets. A replacement worker starts with fresh memory. See [worker routing](../../docs/reference.md#worker-pools) for raw TCP and UDP. The chart leaves public listeners for those ports to the operator.
 
 ### Tune capacity
 

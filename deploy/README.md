@@ -2,6 +2,8 @@
 
 For a new team site, start with **one server and a persistent volume**. The v0.1.0 container uses `/data` for accounts, apps and SQLite databases. Keep that volume even if PostgreSQL stores platform data, since apps can still use SQLite. [Vercel](vercel/README.md#deploy) requires external storage and runs without local SQLite or background schedules.
 
+To scale app workers separately, see [Railway, Render and Fly.io](workers.md) or [Kubernetes](helm/README.md#autoscaling-worker-pools). For optional [server-side builds](../docs/builders.md), use a separate Linux builder.
+
 | Where | Start here |
 | --- | --- |
 | Railway | [Deploy with PostgreSQL](https://railway.com/new/template/TrkPi9) · [First sign-in](railway/README.md#first-sign-in) · [Single service](railway/README.md#single-service-alternative) |

@@ -298,7 +298,7 @@ still to come.
 
 ### Worker pools
 
-For Kubernetes, start with the [Helm worker example](../deploy/helm/README.md#autoscaling-worker-pools).
+Start with [Railway, Render or Fly.io](../deploy/workers.md) or the [Helm worker example](../deploy/helm/README.md#autoscaling-worker-pools).
 The same roles work on any private network where the gateway can reach each worker by IP.
 Use a build that includes worker roles. The v0.1.0 binary predates them.
 
@@ -307,14 +307,16 @@ Use a build that includes worker roles. The v0.1.0 binary predates them.
    settings. Use separate scratch directories. Give SQL apps the
    [PostgreSQL engine](#postgresql-for-individual-apps) before deploying them.
    Existing SQLite apps need a separate data migration.
-2. Run one public process with `TOOLSITE_ROLE=control`. It handles sign-in,
-   publishing, administration and scheduling. Resident apps and apps with
-   sockets or dedicated ports also run here so their connections stay together.
-3. Run one or more processes with `TOOLSITE_ROLE=worker` and set each
-   `TOOLSITE_RUNNER_ADDRESS` to its own private IP. Allow only the control
-   process to reach workers on port 8081. Traffic includes cookies and app
-   data. Internal HTTP uses a signed worker check and request routing headers,
-   with **no transport encryption**. Use a trusted network or a service mesh with mTLS.
+2. Run a public gateway with `TOOLSITE_ROLE=control,edge`. It handles sign-in,
+   publishing, administration, routing and scheduling. To scale the public
+   listeners separately, run public `edge` replicas and a private `control`.
+   Older installations using `control` for the public gateway must change
+   that setting to `control,edge` when upgrading.
+3. Give each private `worker` and standalone `control` its own private IP
+   in `TOOLSITE_RUNNER_ADDRESS`. Allow edges to reach private services and
+   control to reach workers on TCP 8081. Internal HTTP includes cookies and
+   app data. Routing signatures authenticate the hop. Use an encrypted
+   private network or transparent mTLS for confidentiality.
 4. Start at least one worker in the default pool. Add workers with
    `TOOLSITE_POOL=reports` to give some apps separate capacity. Add the following
    to their `toolsite.toml` and redeploy.
@@ -328,13 +330,23 @@ Omit the section to keep the current placement. Set `pool = "default"` to
 move back. Pools share credentials and data access, so use separate installations
 for different trust boundaries. A publisher can select any pool.
 
-Control discovers workers from PostgreSQL on each ordinary app request
-(`/p/<app>/`, including app MCP) and scheduled job. It skips draining workers
-and heartbeats older than 15 seconds. It can probe up to three candidates before
-returning HTTP 503 or recording a failed job. A request already sent to a worker
-is never replayed by the gateway. Allow time for work in progress when scaling down.
-Enable the Kubernetes CPU autoscaler for each pool that needs it. The chart
-does not provision a cluster for every app.
+The edge looks up workers in PostgreSQL for app requests, including app MCP
+and WebSockets. Control uses the same lookup for jobs. Runners skip draining
+workers and heartbeats older than 15 seconds. They can probe up to three
+candidates before returning HTTP 503 or recording a failed job. The gateway
+never replays a request after sending it to a worker.
+
+A resident app holds a renewable lease on one worker. Requests through other
+edges go to the same worker. A replacement can start a fresh instance after
+release or expiry. Clients must reconnect and in-memory state starts over.
+Use PostgreSQL for durable data. See [runner events](#runner-events) for
+cross-worker messages and optional Redis.
+
+For raw TCP or UDP, configure the same `TOOLSITE_PORTS` mappings across the
+site. Expose those ports only at the edge. Allow the edge to reach workers
+on one extra private TCP port (internal port plus one, usually 8082).
+The examples expose HTTP and WebSockets only. For source compilation see
+[optional Linux builders](builders.md).
 
 For an ephemeral HTTP service, see [Vercel](../deploy/vercel/README.md#deploy).
 Keep that installation separate from a control and worker deployment.
@@ -352,7 +364,7 @@ can use SQLite without configuring anything.
 
 Either setting works on its own. You can keep accounts and published files
 on disk while one app uses PostgreSQL. You can also keep SQLite apps on
-a site that stores its accounts in PostgreSQL. Keep one Toolsite runner.
+a site that stores its accounts in PostgreSQL. Keep one Toolsite runner while any app uses SQLite.
 
 #### Configure the server
 
@@ -2276,10 +2288,10 @@ static token. Deployment profiles require account sign-in.
 | `TOOLSITE_APPS_DATABASE_URL` | no | Dedicated PostgreSQL 15+ database for apps that select it. Requires `TOOLSITE_SECRET_KEY`. See [PostgreSQL for individual apps](#postgresql-for-individual-apps). |
 | `TOOLSITE_DATABASE_POOL` | no (default `16`) | PostgreSQL pool size per runner. Allow one extra session for notifications unless using Redis. |
 | `REDIS_URL` | no | Optional Redis Pub/Sub for [runner events](#runner-events) on PostgreSQL sites. Use the same URL across the site. |
-| `TOOLSITE_ROLE` | no | `all` for one persistent server (default), `control` or `worker` for [worker pools](#worker-pools), `http` for ephemeral HTTP instances. |
-| `TOOLSITE_RUNNER_ADDRESS` | worker only | Private IP of this worker. Loopback is accepted for local testing. |
-| `TOOLSITE_INTERNAL_PORT` / `TOOLSITE_POOL` | no | Worker port (default `8081`, must match `PORT` when both are set) and pool name (default `default`, lowercase DNS label). |
-| `TOOLSITE_BIND_ADDRESS` | no | Bind address for non-worker roles. Defaults to `0.0.0.0`. |
+| `TOOLSITE_ROLE` | no | `all` for one persistent server (default), `control,edge` or separate `edge` and `control` with `worker` for [worker pools](#worker-pools), `http` for ephemeral HTTP instances, `builder` or `all,builder` for [source builds](builders.md). |
+| `TOOLSITE_RUNNER_ADDRESS` | private roles | Private IP for each worker or standalone control. Use `fly` for `FLY_PRIVATE_IP`, or `auto` with `TOOLSITE_DISCOVERY_HOST` set to a private peer hostname. Loopback works for local tests. |
+| `TOOLSITE_INTERNAL_PORT` / `TOOLSITE_POOL` | no | Private HTTP port (default `8081`, must match `PORT` when both are set) and pool name (default `default`, lowercase DNS label). |
+| `TOOLSITE_BIND_ADDRESS` | no | Bind address for public roles. Defaults to `0.0.0.0`. |
 | `PORT` | no (default `8080`) | Port to listen on. Unprefixed because platforms inject it. |
 | `RUST_LOG` | no (default `info`) | Log filter. Unprefixed because the Rust ecosystem owns it. |
 

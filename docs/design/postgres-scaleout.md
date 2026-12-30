@@ -1,11 +1,15 @@
 # Postgres scale-out: design note
 
-Step 1 shipped in PRs 1 to 11 and ran in the trial in section 9.
-[Section 6.2](#62-step-3-per-app-postgres-schemas) describes the optional
-per-app PostgreSQL engine now implemented from step 3. Steps 2, 4, 5 and
-6 remain proposals. The trial predates per-app PostgreSQL. Run one
-Toolsite process. For setup, see
-[PostgreSQL for individual apps](../reference.md#postgresql-for-individual-apps).
+This is the original design. For current setup, see [worker deployments](../../deploy/workers.md),
+[placement and failover](../reference.md#worker-pools), [runner events](../reference.md#runner-events),
+[app databases](../reference.md#postgresql-for-individual-apps) and [source builds](../builders.md).
+
+The implementation differs in several places. Split roles require PostgreSQL
+for SQL apps. Existing SQLite data needs a separate migration. Edges query
+PostgreSQL for placement, skip stale workers and do not replay forwarded
+requests. A resident lease moves responsibility after failure, while the
+new process starts with fresh memory. Builders are opt-in for trusted
+publishers. The trial in section 9 predates these changes.
 
 The approved plan has six steps:
 

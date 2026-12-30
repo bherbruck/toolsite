@@ -23,6 +23,7 @@ spec:
               app.kubernetes.io/component: control
       ports:
         - {protocol: TCP, port: 8081}
+        - {protocol: TCP, port: 8082}
 {{- range $pool, $settings := .Values.workers.pools }}
 {{- $name := printf "%s-worker-%s" $.Release.Name $pool }}
 {{- if gt (len $name) 63 }}

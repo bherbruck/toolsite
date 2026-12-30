@@ -56,7 +56,7 @@ class ChartTest(unittest.TestCase):
         policy = by_kind(site, "NetworkPolicy")["my-tools-workers"]
         [rule] = policy["ingress"]
         [source] = rule["from"]
-        self.assertEqual(rule["ports"], [{"port": 8081, "protocol": "TCP"}])
+        self.assertEqual(rule["ports"], [{"port": 8081, "protocol": "TCP"}, {"port": 8082, "protocol": "TCP"}])
         self.assertEqual(len(deployments), 3)
         for name, deployment in deployments.items():
             template = deployment["template"]
@@ -71,7 +71,7 @@ class ChartTest(unittest.TestCase):
             self.assertEqual(pod["nodeSelector"]["kubernetes.io/arch"], "amd64")
             self.assertRegex(container["image"], r"^ghcr\.io/bherbruck/toolsite:railway-[a-f0-9]{40}$")
             settings = env(container)
-            self.assertEqual(settings["TOOLSITE_ROLE"], "control" if control else "worker")
+            self.assertEqual(settings["TOOLSITE_ROLE"], "control,edge" if control else "worker")
             self.assertEqual(settings["PORT"], "8080" if control else "8081")
             self.assertEqual(settings["TOOLSITE_RUNNER_ADDRESS"]["fieldRef"]["fieldPath"], "status.podIP")
             self.assertEqual(container["readinessProbe"]["httpGet"], {"path": "/healthz", "port": "http"})
