@@ -1,0 +1,41 @@
+name: Contribution license
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number to recheck using existing receipts
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: write
+  statuses: write
+
+concurrency:
+  group: contribution-license-${{ github.event.pull_request.number || inputs.pr }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.repository == 'bherbruck/toolsite' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # This job has write permissions. Only run code from the trusted base.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github
+            CONTRIBUTING.md
+          sparse-checkout-cone-mode: false
+      - name: Verify the author's acceptance and report it on the PR head
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/contribution_license.py

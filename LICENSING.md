@@ -19,6 +19,10 @@ Keep the MIT copyright and permission notice with copies or substantial portions
 
 Commercial hosting and resale of Toolsite are permitted under the AGPL. If you modify Toolsite and let users interact with that version over a network, prominently offer those users the Corresponding Source of your version at no charge, as required by section 13. When distributing copies of Toolsite, follow the AGPL's notice, licensing and source requirements. A link to the upstream repository alone will not provide the source of your own changes.
 
+## Contributions
+
+The [contribution licensing terms](CONTRIBUTING.md#contribution-licensing) give Brennen Herbruck additional rights to contributions whose authors agree to them. The public licenses above continue to apply. The agreement does not retroactively cover earlier work or grant rights to third-party material.
+
 ## Third-party material
 
 Third-party material retains its own terms. This includes application dependencies, the [rumqttd fork](examples/mqtt-broker/rumqttd/LICENSE) and its [notice](examples/mqtt-broker/rumqttd/NOTICE), [Inter](assets/fonts/Inter-OFL.txt) and the [initials font](assets/fonts/OFL.txt). Check the licenses of dependencies you add to an app.

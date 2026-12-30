@@ -64,6 +64,10 @@ For example, give warehouse staff **View**, the people building the app **Edit**
 
 New sites default to restricted access. Check the app's **Access** tab before sharing it. If people who publish apps don't all trust each other, [give each app its own subdomain](docs/reference.md#subdomain-mode). Keep [public demos separate from internal data](docs/isolation.md).
 
+## Contributing
+
+Before opening a pull request, read the [contribution licensing terms](CONTRIBUTING.md#contribution-licensing). You keep your copyright and grant Brennen Herbruck the right to relicense your contribution, including commercially.
+
 ## License
 
 You can sell your apps and keep their source private. Toolsite uses [AGPL-3.0-only](LICENSE) with an [application exception](APPLICATION-EXCEPTION.md). The WIT interfaces, starter code and Toolsite's own examples use [MIT](LICENSE-MIT). [Licensing details](LICENSING.md)
