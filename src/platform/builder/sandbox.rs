@@ -145,6 +145,9 @@ impl Job<'_> {
             .env("TMPDIR", self.dir.join("tmp"))
             .env("TOOLSITE_BASE_PATH", base)
             .env("CARGO_HOME", self.cache.join("cargo"))
+            // Keep intermediate dependencies per app while the final .wasm
+            // still lands in this build's fresh handler/target.
+            .env("CARGO_BUILD_BUILD_DIR", self.cache.join("intermediate"))
             .env("npm_config_cache", self.cache.join("npm"))
             .env("BUN_INSTALL_CACHE_DIR", self.cache.join("bun"))
             .env("YARN_CACHE_FOLDER", self.cache.join("yarn"))

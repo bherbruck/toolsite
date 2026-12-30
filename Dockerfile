@@ -95,7 +95,8 @@ COPY examples/kitchen-sink/handler/src /tmp/seed/handler/src
 COPY wit /tmp/seed/handler/wit
 RUN cd /tmp/seed \
     && npm ci --cache /opt/toolsite-seed/npm --ignore-scripts --no-audit --no-fund \
-    && CARGO_HOME=/opt/toolsite-seed/cargo cargo build --locked --release --target wasm32-wasip2 --manifest-path handler/Cargo.toml \
+    && CARGO_HOME=/opt/toolsite-seed/cargo CARGO_BUILD_BUILD_DIR=/opt/toolsite-seed/intermediate \
+       cargo build --locked --release --target wasm32-wasip2 --manifest-path handler/Cargo.toml \
     && chmod -R a+rX /opt/toolsite-seed \
     && rm -rf /tmp/seed
 COPY --from=runtime /usr/local/bin/toolsite /usr/local/bin/toolsite

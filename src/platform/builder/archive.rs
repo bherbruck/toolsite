@@ -43,7 +43,7 @@ pub(super) fn unpack(bytes: &[u8], source: bool) -> Result<Files> {
             ensure!(
                 !name.split('/').any(|p| matches!(
                     p,
-                    ".git" | ".local" | ".env" | "node_modules" | "target"
+                    ".git" | ".local" | ".env" | ".npmrc" | ".netrc" | "node_modules" | "target"
                 ) || (p.starts_with(".env.") && p != ".env.example")),
                 "omit dependencies, secrets and generated files from source"
             );

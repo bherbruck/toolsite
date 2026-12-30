@@ -25,7 +25,7 @@ Use the setup link privately and connect your agent to `http://localhost:8080/mc
 The upload URL is a credential. Keep it private. From a **clean project directory** containing only the files to send, an agent can run
 
 ```sh
-tar --exclude=.git --exclude=.local --exclude='.env*' --exclude=node_modules \
+tar --exclude=.git --exclude=.local --exclude=.npmrc --exclude=.netrc --exclude='.env*' --exclude=node_modules \
     --exclude=target --exclude=dist -czf - . | curl --fail-with-body -T - "$UPLOAD_URL?source&build"
 ```
 

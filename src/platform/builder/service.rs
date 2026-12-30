@@ -26,7 +26,15 @@ fn forbidden(key: &str) -> bool {
         "DATABASE_URL"
             | "TOOLSITE_APPS_DATABASE_URL"
             | "TOOLSITE_SECRET_KEY"
+            | "TOOLSITE_REDIS_URL"
+            | "REDIS_URL"
             | "TOOLSITE_MCP_TOKEN"
+            | "TOOLSITE_TOKEN"
+            | "BEARER_TOKEN"
+            | "MCP_TOKEN"
+            | "TOOLSITE_MCP_OAUTH_CLIENT_SECRET"
+            | "TOOLSITE_OAUTH_CLIENT_SECRET"
+            | "OAUTH_CLIENT_SECRET"
             | "TOOLSITE_OAUTH_SECRET"
             | "ACCESS_KEY_ID"
             | "SECRET_ACCESS_KEY"
@@ -90,7 +98,20 @@ pub async fn serve() -> Result<()> {
     let cache = std::env::var_os("TOOLSITE_BUILDER_CACHE")
         .map(PathBuf::from)
         .unwrap_or_else(|| std::env::temp_dir().join("toolsite-builder-cache"));
-    fs::create_dir_all(&cache)?;
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&cache)?;
+        let meta = cache.symlink_metadata()?;
+        // SAFETY: geteuid only returns the current effective user.
+        ensure!(
+            meta.is_dir() && meta.uid() == unsafe { libc::geteuid() } && meta.mode() & 0o077 == 0,
+            "the builder user must own its private cache with mode 0700"
+        );
+    }
     let cache = fs::canonicalize(&cache)?;
     ensure!(
         !cache.starts_with("/usr") && !cache.starts_with("/lib"),
@@ -198,7 +219,9 @@ fn compile(app: &str, body: Bytes, cache: &Path) -> Result<Vec<u8>> {
             "invalid build.env setting"
         );
     }
+    use std::os::unix::fs::PermissionsExt;
     let temp = tempfile::Builder::new()
+        .permissions(fs::Permissions::from_mode(0o700))
         .prefix("toolsite-build-")
         .tempdir()?;
     let project = temp.path().join("project");
@@ -250,7 +273,7 @@ fn seed(cache: &Path) -> Result<()> {
     if seed.is_dir() {
         let status = std::process::Command::new("/bin/cp")
             .env_clear()
-            .arg("-R")
+            .args(["-R", "--preserve=timestamps"])
             .arg(seed.join("."))
             .arg(fresh.path())
             .status()?;
@@ -271,22 +294,49 @@ struct Output {
 #[cfg(target_os = "linux")]
 impl Output {
     fn file(&mut self, root: &Path, file: &Path, name: String) -> Result<()> {
-        let mut current = root.to_owned();
-        for part in file.strip_prefix(root)?.components() {
-            current.push(part);
-            ensure!(
-                !current.symlink_metadata()?.is_symlink(),
-                "links in output are forbidden"
+        use std::{
+            ffi::CString,
+            io::Read,
+            os::{fd::FromRawFd, unix::ffi::OsStrExt},
+        };
+        file.strip_prefix(root)?;
+        // Reject links in every component in the same syscall that opens the
+        // file. A helper process may still be holding a writable descriptor.
+        let name_on_disk = CString::new(file.as_os_str().as_bytes())?;
+        let how = [
+            (libc::O_RDONLY | libc::O_CLOEXEC | libc::O_NONBLOCK) as u64,
+            0,
+            libc::RESOLVE_NO_SYMLINKS,
+        ];
+        // SAFETY: open_how v0 has three u64 fields. The returned descriptor
+        // is owned on success and the path is NUL terminated.
+        let handle = unsafe {
+            let fd = libc::syscall(
+                libc::SYS_openat2,
+                libc::AT_FDCWD,
+                name_on_disk.as_ptr(),
+                &how,
+                std::mem::size_of_val(&how),
             );
-        }
-        let meta = file.symlink_metadata()?;
+            if fd < 0 {
+                return Err(std::io::Error::last_os_error().into());
+            }
+            fs::File::from_raw_fd(fd as i32)
+        };
+        let meta = handle.metadata()?;
         ensure!(meta.is_file(), "output must be regular files");
         self.size = self.size.saturating_add(meta.len());
         ensure!(
             self.size <= crate::content::bundle::MAX_BUNDLE_UNPACKED - LOG_BYTES as u64,
             "build output too large"
         );
-        self.files.insert(name, fs::read(file)?);
+        let mut bytes = Vec::new();
+        handle.take(meta.len() + 1).read_to_end(&mut bytes)?;
+        ensure!(
+            bytes.len() as u64 == meta.len(),
+            "output changed during collection"
+        );
+        self.files.insert(name, bytes);
         Ok(())
     }
     fn walk(&mut self, root: &Path, dir: &Path, plain: bool, depth: usize) -> Result<()> {
