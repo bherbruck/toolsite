@@ -49,7 +49,7 @@ for (const out of [www, docs]) {
 await cp(join(root,"../assets/brand/stack.svg"),join(www,"brand/stack.svg"));
 for (const name of ["orders","coffee","apps"]) await cp(join(root,"../docs/images",name+".png"),join(www,name+".png"));
 await writeFile(join(www,"index.html"),page({
-  title:"Toolsite — Talk apps into existence.",
+  title:"Toolsite · Talk apps into existence.",
   description:"Build internal apps in a conversation with your AI assistant. Give everyone at work one place to find them, with sign-in and permissions managed by IT.",
   body:landing({docsUrl,repo,arrow})
 }));
