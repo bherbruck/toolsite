@@ -6,6 +6,7 @@ single page without installing a compiler or getting access to your machine.
 
 - **I have a Toolsite account.** [Connect my assistant](#connect-your-assistant).
 - **I have a server and a domain.** [Start a site](#start-a-site).
+- **I use a cloud platform or Kubernetes.** [Choose a deployment](../deploy/README.md).
 - **I want to use Railway.** [Set up a single service with persistent storage](../deploy/railway/README.md).
 - **I want a coding agent to help with setup.** [Give it this brief](#ask-an-agent-to-help-with-setup).
 

@@ -4,6 +4,8 @@
 
 ## Deploy it
 
+[Choose a platform](../deploy/README.md) or [verify release artifacts](releases.md#verify-a-download).
+
 **Upgrade note**  The default for apps without a more specific rule is now
 `restricted`. If you left `TOOLSITE_DEFAULT_ACCESS` unset, apps that inherit
 the site default change on restart. An existing environment setting still

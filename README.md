@@ -2,7 +2,9 @@
 
 **Toolsite is a self-hosted app platform for AI assistants.** Point your AI at one URL, ask it to build something, and open the link it sends back. Your apps run on your server, on your domain. You decide who can use them.
 
-[**Build your first app →**](docs/getting-started.md) · [Self-host Toolsite](docs/getting-started.md#start-a-site) · [Working examples](examples/) · [Full reference](docs/reference.md)
+[**Build your first app →**](docs/getting-started.md) · [All deployment options](deploy/README.md) · [Working examples](examples/) · [Full reference](docs/reference.md)
+
+[![Docker Compose](assets/brand/deploy/compose.svg)](deploy/README.md#docker-compose) [![Railway](assets/brand/deploy/railway.svg)](deploy/railway/README.md) [![Coolify](assets/brand/deploy/coolify.svg)](deploy/README.md#coolify-and-dokploy) [![Downloads](assets/brand/deploy/downloads.svg)](deploy/README.md#native-downloads)
 
 ## From a prompt to a link
 
@@ -35,7 +37,7 @@ The same server accepts a publish request from the AI and serves the result to p
 
 ## Run your own site
 
-One container includes the MCP server, web host and local storage. Start with [Docker](docs/getting-started.md#start-a-site) or [Railway](deploy/railway/README.md). Already have a site? Skip straight to [connecting an assistant](docs/getting-started.md#connect-your-assistant).
+One container includes the MCP server, web host and local storage. Start with [Docker](docs/getting-started.md#start-a-site) or [Railway](deploy/railway/README.md). Find [native binaries, npm and Homebrew instructions](deploy/README.md#native-downloads) for your machine. Already have a site? Skip straight to [connecting an assistant](docs/getting-started.md#connect-your-assistant).
 
 - **Publishing** follows the signed-in account's permissions. Give collaborators **Edit** on the project they work in.
 - **Access** starts restricted on a new site. Apps can inherit a different rule from a project. Review **Access** before sharing a link.

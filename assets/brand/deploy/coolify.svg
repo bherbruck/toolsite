@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="104" height="36" viewBox="0 0 104 36">
+  <title>Coolify</title>
+  <rect x=".5" y=".5" width="103" height="35" rx="8" fill="#191816" stroke="#4d4943"/>
+  <path transform="translate(13 9) scale(.75)" d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10" fill="none" stroke="#ff713c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="39" y="23" font-family="Arial, sans-serif" font-size="14" font-weight="600" fill="#fffaf2">Coolify</text>
+</svg>
