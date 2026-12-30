@@ -3542,6 +3542,15 @@ async fn an_admin_can_put_an_app_back_on_the_site_default() {
 
 // --- the second pass on the admin pages ----------------------------------------
 
+fn assert_connector_options(page: &str) {
+    assert!(page.contains(r#"<code id="mcp-url">https://site.test/mcp</code>"#));
+    assert!(page.contains(r#"<button type="button" data-copy="mcp-url""#));
+    assert!(page.contains(r#"href="https://claude.ai/customize/connectors?modal=add-custom-connector&amp;connectorName=Toolsite&amp;connectorUrl=https%3A%2F%2Fsite.test%2Fmcp""#));
+    assert!(page.contains(r#"href="https://chatgpt.com/plugins" target="_blank" rel="noopener noreferrer" data-copy="mcp-url""#));
+    assert!(page.contains("Add to Claude") && page.contains("Add to ChatGPT"));
+    assert!(page.contains("Manual setup") && page.contains("Add custom MCP server"));
+}
+
 #[tokio::test]
 async fn publishers_get_the_site_connector_and_a_first_prompt() {
     let (_dir, config) = scoped_site();
@@ -3562,7 +3571,7 @@ async fn publishers_get_the_site_connector_and_a_first_prompt() {
     let (_, page, headers) = send(&config, get_as("/", &editor)).await;
     assert_private_response(&headers);
     assert!(page.contains("Build your first app"));
-    assert!(page.contains(r#"<code id="mcp-url">https://site.test/mcp</code>"#));
+    assert_connector_options(&page);
     assert!(page.contains(r#"data-copy="first-prompt""#));
     assert!(!page.contains("toolsite.ai/mcp"));
     assert!(page.contains("Add MCP Server"));
@@ -3584,6 +3593,7 @@ async fn publishers_get_the_site_connector_and_a_first_prompt() {
     let (_, page, _) = send(&config, get_as("/", &editor)).await;
     assert!(page.contains(r#"data-dialog="connect-ai""#));
     assert!(page.contains(r#"id="connect-ai""#));
+    assert_connector_options(&page);
     assert!(page.contains(r#"href="/p/coffee""#));
     let (_, results, _) = send(&config, get_as("/?q=coffee", &editor)).await;
     assert!(results.contains(r#"href="/p/coffee""#));
@@ -3599,6 +3609,7 @@ async fn visitors_and_readers_see_their_apps_without_publishing_instructions() {
         assert_eq!(status, StatusCode::OK);
         assert!(page.contains("No apps to show"));
         assert!(!page.contains("first-prompt") && !page.contains("site.test/mcp"));
+        assert!(!page.contains("Add to Claude") && !page.contains("Add to ChatGPT"));
     }
 }
 
@@ -3610,9 +3621,22 @@ async fn a_site_without_a_base_url_explains_setup_to_publishers() {
     let (_, page, _) = send(&config, get_as("/", &admin)).await;
     assert!(page.contains("TOOLSITE_BASE_URL"));
     assert!(!page.contains(r#"data-copy="mcp-url""#));
+    assert!(!page.contains("Add to Claude") && !page.contains("Add to ChatGPT"));
     let (status, bytes) = send_bytes(&config, get("/assets/inter-latin.woff2")).await;
     assert_eq!(status, StatusCode::OK);
     assert!(bytes.starts_with(b"wOF2"));
+}
+
+#[tokio::test]
+async fn a_local_site_keeps_manual_mcp_setup_without_cloud_shortcuts() {
+    let (_dir, mut config) = scoped_site();
+    Arc::get_mut(&mut config).unwrap().base_url = Some("http://localhost:8080/".into());
+    admin_account(&config, "owner@example.com", "correct horse");
+    let admin = sign_in(&config, "owner@example.com", "correct horse");
+    let (_, page, _) = send(&config, get_as("/", &admin)).await;
+    assert!(page.contains(r#"<code id="mcp-url">http://localhost:8080/mcp</code>"#));
+    assert!(page.contains(r#"data-copy="mcp-url""#));
+    assert!(!page.contains("Add to Claude") && !page.contains("Add to ChatGPT"));
 }
 
 #[tokio::test]

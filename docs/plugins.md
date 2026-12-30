@@ -1,18 +1,22 @@
 # Connect your AI assistant
 
-1. In your own Toolsite installation, open **Apps → Connect AI → Copy URL**. On an empty site, the URL is already on the Apps page. It ends in `/mcp`.
-2. Add that URL in your assistant using the instructions below.
+1. Open **Apps → Connect AI** on your Toolsite site. On an empty site, setup is already on the Apps page.
+2. Choose **Add to Claude** or **Add to ChatGPT** on an HTTPS site. For manual setup, use **Connect AI → Copy URL** and paste the address into your assistant.
 3. Sign in on your Toolsite site and approve the connection. You need **Edit** or **Manage** on the project to publish.
 
 Use your installation’s address, such as `https://tools.example.com/mcp`. Cloud assistants need to reach it over HTTPS. For a local site, see [Claude Code](getting-started.md#claude-code) or [Codex CLI](getting-started.md#codex-cli).
 
 ## Claude
 
-Open [Connectors](https://claude.ai/customize/connectors) and choose **Add custom connector**. Name it **Toolsite**, paste the URL and choose **Connect**. If prompted, choose OAuth with automatic registration. On a team plan, an owner may need to add the connector first.
+**Add to Claude** opens Claude with your site’s MCP URL filled in. Check the hostname and choose **Continue**. If prompted, choose OAuth with automatic registration.
+
+For manual setup, open [Connectors](https://claude.ai/customize/connectors), choose **Add custom connector** and paste the URL. Use **Toolsite** as the name. On a team plan, an owner may need to add the connector first.
 
 ## ChatGPT
 
-Open [Plugins](https://chatgpt.com/plugins) and choose **+ → Add custom MCP server**. Enter **Toolsite**, paste the URL and select **OAuth**. Choose **Create as a plugin**, then enable it in [Personal plugins](https://chatgpt.com/plugins?view=personal). Start a new chat and select **@Toolsite**.
+**Add to ChatGPT** copies your site’s MCP URL and opens [Plugins](https://chatgpt.com/plugins). If your browser blocks copying or opening a new tab, copy the address manually and open Plugins yourself.
+
+Choose **+ → Add custom MCP server**. Enter **Toolsite**, paste the URL and select **OAuth**. Choose **Create as a plugin**, then enable it in [Personal plugins](https://chatgpt.com/plugins?view=personal). Start a new chat and select **@Toolsite**.
 
 Some workspaces use **Settings → Apps** with developer mode. Your workspace must allow custom MCP servers and write actions for publishing.
 

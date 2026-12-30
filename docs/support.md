@@ -4,11 +4,12 @@
 
 ## Connect your assistant
 
-In Toolsite, open **Apps → Connect AI → Copy URL**. Add the address as a remote MCP server in [Claude](plugins.md#claude), [ChatGPT](plugins.md#chatgpt) or [another client](getting-started.md#another-mcp-client). Check your site’s domain before you sign in.
+In Toolsite, open **Apps → Connect AI**. Choose [Add to Claude](plugins.md#claude) or [Add to ChatGPT](plugins.md#chatgpt). To connect manually, choose **Copy URL** and add the address as a remote MCP server in [your assistant](getting-started.md#connect-your-assistant). Check your site’s domain before you sign in.
 
 | Problem | What to check |
 | --- | --- |
 | I can’t find Connect AI | On an empty site the address appears on the Apps page. Otherwise, ask the project owner to check your Edit or Manage access. |
+| ChatGPT didn’t open or the address is missing | Copy the URL ending in `/mcp` manually. In [Plugins](https://chatgpt.com/plugins), choose **+ → Add custom MCP server**, paste the URL and choose **OAuth**. |
 | The assistant can’t reach my site | Cloud clients need a reachable HTTPS address ending in `/mcp`. For a local trial, use [a local client](getting-started.md#claude-code). |
 | I signed in but can’t publish | Check your account and project. Your AI workspace must also allow write tools. |
 | I connected the wrong site | Disconnect it in your assistant. Copy the address from the intended site and review the account on the consent screen. |

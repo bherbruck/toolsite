@@ -15,7 +15,8 @@ you'll publish, or a site admin account. If you only have **View**, ask the
 project owner for **Edit**.
 
 Select **Connect AI** on the Apps page. On a new site, you'll see the
-setup panel immediately. Click **Copy URL**.
+setup panel immediately. Choose **Add to Claude** or **Add to ChatGPT**
+on HTTPS sites, or use **Copy URL** for manual setup.
 
 ![First app setup showing the connector address, client instructions and starter prompt](images/first-app.png)
 
@@ -28,7 +29,8 @@ Choose your assistant below. Publishing requires permission to use tools that ma
 
 ### Claude
 
-Open [Connectors](https://claude.ai/customize/connectors) and add a custom connector.
+**Add to Claude** fills in the server URL. Check the address and continue.
+For manual setup, open [Connectors](https://claude.ai/customize/connectors) and add a custom connector.
 Enter **Toolsite** and the URL you copied. Connect, sign in to Toolsite and
 review the permissions. Enable Toolsite in your chat's tools menu.
 
@@ -57,8 +59,9 @@ to check that Toolsite is connected.
 
 ### ChatGPT
 
-Open [Plugins](https://chatgpt.com/plugins), choose **+ → Add custom MCP server**
-and enter **Toolsite**, the URL and **OAuth**. Choose **Create as a plugin**,
+**Add to ChatGPT** copies the URL and opens [Plugins](https://chatgpt.com/plugins).
+You can also copy the URL and open Plugins manually. Choose **+ → Add custom MCP server**,
+enter **Toolsite**, paste the URL and select **OAuth**. Choose **Create as a plugin**,
 install it from [Personal plugins](https://chatgpt.com/plugins?view=personal)
 and sign in. Select **@Toolsite** in a new chat. Choose **Work** if prompted.
 Some workspaces use **Settings → Apps** with developer mode instead.

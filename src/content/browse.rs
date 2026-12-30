@@ -372,6 +372,24 @@ pub(crate) async fn browse(
     render(config, headers, project, query).await
 }
 
+// Only offer cloud setup for HTTPS endpoints without embedded credentials or
+// query parameters. Local sites can still use the manual setup below.
+fn claude_install_link(endpoint: &str) -> Option<String> {
+    let url = url::Url::parse(endpoint).ok()?;
+    if url.scheme() != "https"
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return None;
+    }
+    Some(format!(
+        "https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Toolsite&connectorUrl={}",
+        urlencoding::encode(endpoint)
+    ))
+}
+
 /// Copyable instructions for the publishing connector. Only shown to editors
 /// and admins on the main host. Never infer a public address from a request.
 fn connect_ai(base: Option<&str>, first: bool) -> Markup {
@@ -384,10 +402,24 @@ fn connect_ai(base: Option<&str>, first: bool) -> Markup {
                     h2 id="ai-title" {
                         @if first { "Build your first app" } @else { "Connect your AI" }
                     }
-                    p {
-                        "Connect your assistant to Toolsite, describe what you need, and get a working link back."
-                    }
                     @if let Some(url) = &endpoint {
+                        @if let Some(claude) = claude_install_link(url) {
+                            div."ai-shortcuts" {
+                                a."btn" href=(claude) target="_blank" rel="noopener noreferrer" {
+                                    "Add to Claude"
+                                }
+                                a."btn" href="https://chatgpt.com/plugins" target="_blank" rel="noopener noreferrer"
+                                    data-copy="mcp-url" aria-describedby="chatgpt-setup" {
+                                    "Add to ChatGPT"
+                                }
+                            }
+                            p id="chatgpt-setup" {
+                                "Claude fills in the URL. ChatGPT opens Plugins with the URL copied. Choose "
+                                strong { "+ → Add custom MCP server" } ", paste it and select OAuth."
+                            }
+                        } @else {
+                            p { "Copy the MCP URL below to connect your assistant." }
+                        }
                         div."copy-line" {
                             code id="mcp-url" { (url) }
                             button type="button" data-copy="mcp-url" aria-live="polite" { "Copy URL" }
@@ -404,11 +436,18 @@ fn connect_ai(base: Option<&str>, first: bool) -> Markup {
             @if let Some(url) = &endpoint {
                 div."steps" {
                     section {
-                        h3 { span { "1" } "Choose your assistant" }
+                        h3 { span { "1" } "Manual setup" }
                         p { "Add the MCP server, then sign in to Toolsite and review the permissions." }
                         details name="client" {
                             summary { "Claude" }
-                            p { "In Customize → Connectors, add a custom connector named Toolsite. Paste the URL above and choose OAuth." }
+                            p { "In Customize → Connectors, add a custom connector named Toolsite. Paste the URL above and choose OAuth with automatic registration if prompted." }
+                        }
+                        details name="client" {
+                            summary { "ChatGPT" }
+                            p {
+                                "Open " a href="https://chatgpt.com/plugins" target="_blank" rel="noopener noreferrer" { "Plugins" }
+                                " and choose + → Add custom MCP server. Enter Toolsite, paste the URL above and choose OAuth. Create and enable the plugin, then select @Toolsite in chat. Some workspaces use Settings → Apps instead."
+                            }
                         }
                         details name="client" {
                             summary { "Claude Code" }
@@ -423,10 +462,6 @@ fn connect_ai(base: Option<&str>, first: bool) -> Markup {
                         details name="client" {
                             summary { "Antigravity" }
                             p { "Under Plugins → Installed → MCP Servers, choose Add MCP Server → Custom. Paste the URL above, keep OAuth on Automatic, then choose Add and Authenticate." }
-                        }
-                        details name="client" {
-                            summary { "ChatGPT" }
-                            p { "In Plugins, add a custom MCP server named Toolsite. Paste the URL above and choose OAuth. Create and install the plugin, then select @Toolsite in chat. Some workspaces use Settings → Apps instead." }
                         }
                     }
                     section {

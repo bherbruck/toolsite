@@ -659,12 +659,16 @@ pub const SHELL_SCRIPT: &str = r#"
   document.querySelectorAll('[data-copy]').forEach((button) => {
     const label = button.textContent;
     let reset;
-    button.addEventListener('click', async () => {
+    button.addEventListener('click', async (event) => {
       const source = document.getElementById(button.dataset.copy);
       if (!source) return;
+      // Keep the user here on copy failure so they don't paste an old clipboard value.
+      const link = button instanceof HTMLAnchorElement;
+      if (link) event.preventDefault();
       try {
         await navigator.clipboard.writeText(source.textContent);
         button.textContent = 'Copied';
+        if (link) window.open(button.href, '_blank', 'noopener,noreferrer');
       } catch {
         const range = document.createRange();
         range.selectNodeContents(source);
