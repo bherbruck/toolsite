@@ -34,11 +34,19 @@ class AgreementTest(unittest.TestCase):
         with patch.object(cla, "api", self.api):
             return cla.verify(self.pr, event, "terms-sha", "run-url")[0]
 
+    def test_template_and_required_status_match_the_workflow(self):
+        version = cla.TERMS.strip().splitlines()[0].strip("*").lower()
+        self.assertIn(f"({version})", cla.CHECKBOX)
+        rule = json.loads(cla.Path(".github/rulesets/contribution-license.json").read_text())
+        checks = rule["rules"][0]["parameters"]["required_status_checks"]
+        self.assertEqual(checks, [{"context": cla.CONTEXT, "integration_id": 15368}])
+        self.assertEqual(rule["conditions"]["ref_name"]["include"], ["refs/heads/main"])
+
     def test_checkbox_is_exact_visible_and_versioned(self):
         self.assertTrue(cla.checked(self.checked.replace("[x]", "[X]") + "\r\nmore"))
         for text in (None, cla.CHECKBOX, "    " + self.checked, "text\n" + self.checked,
                      "<!--\n" + self.checked, "```\n" + self.checked, self.checked + " except...",
-                     self.checked.replace("version 1", "version 2")):
+                     self.checked.replace("version ", "other version ")):
             self.assertFalse(cla.checked(text))
 
     def test_author_edit_must_actually_check_the_box(self):
