@@ -504,19 +504,14 @@ struct Project {
     handler_wasm: Option<PathBuf>,
 }
 
-/// Whichever package manager the project's lockfile implies.
-fn package_manager(dir: &Path) -> &'static str {
-    for (lockfile, manager) in [
-        ("pnpm-lock.yaml", "pnpm"),
-        ("yarn.lock", "yarn"),
-        ("bun.lockb", "bun"),
-        ("bun.lock", "bun"),
-    ] {
-        if dir.join(lockfile).exists() {
-            return manager;
-        }
+fn run_build(command: &mut std::process::Command) -> Result<()> {
+    let program = command.get_program().to_string_lossy().into_owned();
+    println!("running {program}…");
+    let status = command.status().with_context(|| format!("could not run {program}, is it installed?"))?;
+    if !status.success() {
+        bail!("{program} exited with {status}");
     }
-    "npm"
+    Ok(())
 }
 
 /// The checkout's HEAD, or nothing when `dir` is not a git checkout.
@@ -533,45 +528,7 @@ fn git_head(dir: &Path) -> Option<String> {
     (sha.len() == 40 && sha.chars().all(|c| c.is_ascii_hexdigit())).then_some(sha)
 }
 
-/// Runs the project's own build if it has one, so `deploy` means deploy what
-/// the source says rather than whatever happens to be sitting in dist.
-fn build_front_end(dir: &Path) -> Result<()> {
-    let manifest = dir.join("package.json");
-    let Ok(text) = std::fs::read_to_string(&manifest) else {
-        return Ok(());
-    };
-    let package: serde_json::Value = serde_json::from_str(&text)
-        .with_context(|| format!("could not read {}", manifest.display()))?;
-    if package["scripts"]["build"].is_null() {
-        return Ok(());
-    }
-
-    let manager = package_manager(dir);
-    if !dir.join("node_modules").exists() {
-        println!("installing dependencies with {manager}…");
-        let status = std::process::Command::new(manager)
-            .arg("install")
-            .current_dir(dir)
-            .status()
-            .with_context(|| format!("could not run {manager}; is it installed?"))?;
-        if !status.success() {
-            bail!("{manager} install failed");
-        }
-    }
-
-    println!("building with {manager}…");
-    let status = std::process::Command::new(manager)
-        .args(["run", "build"])
-        .current_dir(dir)
-        .status()
-        .with_context(|| format!("could not run {manager}"))?;
-    if !status.success() {
-        bail!("the project's build failed");
-    }
-    Ok(())
-}
-
-fn read_project(dir: &Path, slug: Option<String>, spa_flag: bool) -> Result<Project> {
+fn read_project(dir: &Path, slug: Option<String>, spa_flag: bool, skip_build: bool) -> Result<Project> {
     let manifest = dir.join("toolsite.toml");
     let (mut slug_from_file, mut spa) = (None, false);
     if let Ok(text) = std::fs::read_to_string(&manifest) {
@@ -602,72 +559,16 @@ fn read_project(dir: &Path, slug: Option<String>, spa_flag: bool) -> Result<Proj
         })
         .ok_or_else(|| anyhow!("could not work out a slug; pass --slug"))?;
 
-    // Prefer a build output, since that is what a front-end toolchain emits.
-    let web_root = ["dist", "build", "public"]
-        .iter()
-        .map(|candidate| dir.join(candidate))
-        .find(|path| path.join("index.html").is_file())
-        .or_else(|| {
-            // A Vite project's root index.html is a template with an empty
-            // <div id="root"> and a /src/main.tsx that does not exist once
-            // built. Publishing it produces a blank page and no error, so a
-            // project with a package.json is never taken unbuilt.
-            (dir.join("index.html").is_file() && !dir.join("package.json").is_file())
-                .then(|| dir.to_path_buf())
-        })
-        .ok_or_else(|| {
-            if dir.join("package.json").is_file() {
-                anyhow!(
-                    "{} has a package.json but produced no dist/, build/ or public/ — \
-                     check that its build script is called \"build\" and that it succeeded. \
-                     Uploading the sources would publish a blank page.",
-                    dir.display()
-                )
-            } else {
-                anyhow!(
-                    "no index.html in {}, dist/, build/ or public/ — build first, or pass a directory",
-                    dir.display()
-                )
-            }
-        })?;
-
+    let base = format!("/p/{slug}/");
+    if !skip_build {
+        toolsite_build::build_front_end(dir, &base, run_build)?;
+    }
     Ok(Project {
         slug,
         spa: spa || spa_flag,
-        web_root,
-        handler_wasm: build_handler(dir)?,
+        web_root: toolsite_build::web_root(dir)?,
+        handler_wasm: toolsite_build::build_handler(dir, &base, run_build)?,
     })
-}
-
-/// Builds `handler/` if present, or takes a prebuilt handler.wasm.
-fn build_handler(dir: &Path) -> Result<Option<PathBuf>> {
-    let prebuilt = dir.join("handler.wasm");
-    if prebuilt.is_file() {
-        return Ok(Some(prebuilt));
-    }
-    let manifest = dir.join("handler/Cargo.toml");
-    if !manifest.is_file() {
-        return Ok(None);
-    }
-
-    println!("building handler…");
-    let status = std::process::Command::new("cargo")
-        .args(["build", "--release", "--target", "wasm32-wasip2", "--manifest-path"])
-        .arg(&manifest)
-        .status()
-        .context("could not run cargo; is it installed?")?;
-    if !status.success() {
-        bail!("handler build failed");
-    }
-
-    let out = dir.join("handler/target/wasm32-wasip2/release");
-    let wasm = std::fs::read_dir(&out)
-        .with_context(|| format!("no build output in {}", out.display()))?
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .find(|path| path.extension().is_some_and(|ext| ext == "wasm"))
-        .ok_or_else(|| anyhow!("handler built but produced no .wasm"))?;
-    Ok(Some(wasm))
 }
 
 /// Unpacks the project a previous deploy stored, so a later session starts
@@ -714,13 +615,10 @@ fn deploy(
     message: Option<String>,
     commit: Option<String>,
 ) -> Result<()> {
-    if !skip_build {
-        build_front_end(&dir)?;
-    }
     // Which commit this is, so the Repo tab can compare the live app with
     // the branch. Only when the project is a checkout; silence otherwise.
     let commit = commit.or_else(|| git_head(&dir));
-    let project = read_project(&dir, slug, spa)?;
+    let project = read_project(&dir, slug, spa, skip_build)?;
     println!("publishing {} from {}", project.slug, project.web_root.display());
 
     let ticket = mcp.call("create_upload", json!({ "slug": project.slug }))?;

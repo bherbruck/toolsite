@@ -1,4 +1,4 @@
-FROM rust:1-slim-bookworm AS builder
+FROM rust:1-slim-bookworm AS compile
 WORKDIR /app
 
 # Dependencies change far less often than source, so build them against a stub
@@ -6,6 +6,7 @@ WORKDIR /app
 # Every target Cargo.toml declares needs a file here, or Cargo refuses to read
 # the manifest at all: the benchmark is one.
 COPY Cargo.toml Cargo.lock ./
+COPY crates/build crates/build
 RUN mkdir src benches && echo "fn main() {}" > src/main.rs \
     && echo "fn main() {}" > benches/handler.rs \
     && cargo build --release --locked \
@@ -65,7 +66,7 @@ RUN apt-get update \
 COPY --from=browser /opt/browser /opt/browser
 # Read only when the file exists, so an image without the browser is fine.
 ENV TOOLSITE_BROWSER=/opt/browser/chrome-headless-shell-linux64/chrome-headless-shell
-COPY --from=builder /app/target/release/toolsite /usr/local/bin/toolsite
+COPY --from=compile /app/target/release/toolsite /usr/local/bin/toolsite
 COPY LICENSE LICENSE-MIT LICENSING.md APPLICATION-EXCEPTION.md /usr/share/doc/toolsite/
 COPY assets/fonts/*OFL.txt /usr/share/doc/toolsite/assets/fonts/
 

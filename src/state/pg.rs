@@ -75,6 +75,8 @@ pub const LADDERS: &[Ladder] = &[
             include_str!("../../migrations/postgres/state/002_runner_placement.sql"),
             include_str!("../../migrations/postgres/state/003_tickets.sql"),
             include_str!("../../migrations/postgres/state/004_leases_rates.sql"),
+            include_str!("../../migrations/postgres/state/005_builds.sql"),
+            include_str!("../../migrations/postgres/state/006_bus.sql"),
         ],
     },
     Ladder {
