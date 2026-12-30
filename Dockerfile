@@ -1,5 +1,6 @@
 FROM rust:1-slim-bookworm AS compile
 WORKDIR /app
+ENV CARGO_PROFILE_RELEASE_OPT_LEVEL=1 CARGO_BUILD_JOBS=4
 
 # Dependencies change far less often than source, so build them against a stub
 # first and let that layer be reused.
@@ -114,4 +115,14 @@ ENV TOOLSITE_ROLE=all,builder TOOLSITE_BUILD_USER=build TOOLSITE_DATA_DIR=/data
 EXPOSE 8080
 
 # Remain a runtime-only image unless an explicit target is requested.
+FROM rust:1-slim-bookworm AS scenarios
+WORKDIR /app
+RUN rustup target add wasm32-wasip2
+COPY wit wit
+COPY demo/handler demo/handler
+RUN cargo build --manifest-path demo/handler/Cargo.toml --target wasm32-wasip2 --locked --release
+
 FROM runtime AS server
+COPY --from=scenarios /app/demo/handler/target/wasm32-wasip2/release/scenario.wasm /opt/demo/handler.wasm
+COPY demo/*.html demo/*.tools demo/*.icon demo/common.* demo/install.sh /opt/demo/
+CMD ["/bin/sh", "/opt/demo/install.sh", "toolsite"]

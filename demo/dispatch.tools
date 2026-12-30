@@ -1,0 +1,51 @@
+[
+  {
+    "name": "plan_route",
+    "title": "Plan a delivery route",
+    "description": "Simulate six synthetic deliveries. Optimize across all 720 stop orders for fewest late arrivals, then delay, finish time and distance.",
+    "path": "/api/tools/plan_route",
+    "read_only": true,
+    "idempotent": true,
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "depart": {
+          "type": "integer",
+          "minimum": 450,
+          "maximum": 540,
+          "default": 480,
+          "description": "Local minutes after midnight"
+        },
+        "traffic": {
+          "type": "integer",
+          "minimum": 80,
+          "maximum": 180,
+          "default": 100,
+          "description": "Travel time as a percent of normal"
+        },
+        "closure": {
+          "type": "boolean",
+          "default": false,
+          "description": "Close the northern bridge"
+        },
+        "optimize": {
+          "type": "boolean",
+          "default": true
+        },
+        "order": {
+          "type": "array",
+          "minItems": 6,
+          "maxItems": 6,
+          "uniqueItems": true,
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 6
+          },
+          "description": "Order of stop IDs, used when optimize is false"
+        }
+      }
+    }
+  }
+]

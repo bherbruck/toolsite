@@ -20,6 +20,7 @@
 //! `platform::shield` for what is closed. Access to an app is granted by the
 //! handoff, never assumed from being signed in.
 
+pub mod demo;
 use crate::{accounts::store, config::Config, content::slug::valid_slug};
 use argon2::{
     password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
@@ -1374,6 +1375,9 @@ pub async fn login_form(
     if !config.passwords {
         return provider_buttons_page(&config, &encoded_next, StatusCode::OK);
     }
+    if demo::enabled(&config) {
+        return demo::page(&config, &next, false, "");
+    }
     let markup = crate::ui::form_page(
         "Sign in",
         maud::html! {
@@ -1458,6 +1462,9 @@ pub async fn login_submit(
     if !config.passwords {
         tracing::warn!("password sign-in refused: passwords are off on this site");
         return provider_buttons_page(&config, &urlencoding::encode(&next), StatusCode::FORBIDDEN);
+    }
+    if demo::enabled(&config) {
+        return demo::submit(config, credentials, false).await;
     }
     let worker = config.clone();
     let outcome = tokio::task::spawn_blocking(move || {

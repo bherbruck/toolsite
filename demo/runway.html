@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Runway</title>
+<link rel="icon" href="/icon/runway">
+<link rel="stylesheet" href="./common.css">
+<script src="./common.js"></script>
+<style>
+#plot{min-width:570px}
+.chart{padding:0 16px 15px}
+#plot text{fill:var(--sub);font-size:12px}
+#plot .dot{fill:var(--card);stroke:var(--accent);stroke-width:3;cursor:pointer}
+#plot .dot:hover,#plot .dot:focus{fill:var(--accent);outline:none;stroke:var(--text)}
+#plot .pick{fill:var(--accent)}
+#series span{font-size:13px}
+#readout{background:var(--tint);margin:0 18px 18px;padding:14px 16px;border-radius:9px}
+#readout button{padding:4px 10px}
+#ledger{margin-top:18px}
+select{width:100%}
+#remove{padding:3px 8px}
+</style>
+</head>
+<body data-app="runway">
+<header><nav id="nav"></nav></header>
+<main>
+<div class="toolbar">
+  <div><div class="eyebrow">Treasury / Rolling forecast</div><h1>13-week cash flow</h1><p>Test a purchase against slower collections and changing operating costs.</p></div>
+  <div class="actions"><button id="reset">Reset</button><button id="export" disabled>Export CSV</button><button class="primary" id="save">Pin comparison</button></div>
+</div>
+<div role="alert" id="message"></div>
+<div class="stats" aria-live="polite" id="stats"><div>Calculating…</div></div>
+
+<div class="split">
+  <section class="panel">
+    <div class="row pad"><h2>Closing balance</h2><div id="series" class="actions"><span class="accent">━ Scenario</span><span class="sub" id="legend">┄ Base plan</span><button hidden id="remove">Unpin</button></div></div>
+    <div class="chart scroll"><svg id="plot" viewBox="0 0 720 330" aria-label="Weekly closing cash, in US dollars"></svg></div>
+    <div id="readout"><div class="row"><h3 id="week"></h3><div class="actions"><button aria-label="Previous week" id="prev">←</button><button aria-label="Next week" id="next">→</button></div></div><p id="details"></p></div>
+    <p class="pad">Receipts move forward by the selected delay. Payments that move past week 13 fall outside this forecast. Operating costs include biweekly payroll and rent every four weeks.</p>
+  </section>
+  <section class="panel pad controls">
+    <h2>Assumptions</h2>
+    <label class="full">Scenario<select id="preset"><option value="base">Base plan</option><option value="tight">Collection slowdown</option><option value="growth">Sales expansion</option><option value="custom" disabled>Custom</option></select></label>
+    <label><span>Opening cash <output id="openingOut"></output></span><input data-field="opening" type="range" min="20000" max="400000" step="5000" data-format="usd"></label><label><span>Receipts change <output id="salesOut"></output></span><input data-field="sales" type="range" min="-30" max="40" step="1" data-unit="%"></label><label><span>Cost change <output id="costsOut"></output></span><input data-field="costs" type="range" min="-20" max="30" step="1" data-unit="%"></label>
+    <label><span>Collection delay <output id="delayOut"></output></span><input data-field="delay" type="range" min="0" max="3" step="1" data-unit=" wk"></label><label><span>Equipment purchase <output id="purchaseOut"></output></span><input data-field="purchase" type="range" min="0" max="150000" step="5000" data-format="usd"></label><label><span>Purchase week <output id="weekOut"></output></span><input data-field="week" type="range" min="1" max="13" step="1" data-unit=""></label>
+  </section>
+</div>
+<section class="panel" id="ledger">
+  <div class="row pad"><h2>Weekly ledger</h2><small>USD · whole dollars</small></div>
+  <div class="scroll"><table><thead><tr><th>Week</th><th>Receipts</th><th>Operating</th><th>Purchase</th><th>Net change</th><th>Closing</th></tr></thead><tbody id="rows"></tbody></table></div>
+</section>
+</main>
+<script>
+
+const base={opening:180000,sales:0,costs:0,delay:0,purchase:65000,week:6};
+const presets={base,tight:{...base,delay:2,costs:8,sales:-10},growth:{...base,sales:24,costs:9,purchase:110000,week:4}};
+let original,pinned,active=6;
+const values=w=>[w.week,w.receipts,w.operating,w.purchase,w.receipts-w.operating-w.purchase,w.balance];
+const update=setup('forecast_cash','Show the low point of a 13-week cash forecast with a two-week collections delay.',
+ base,(r,a,change)=>{
+   $('preset').value=Object.keys(presets).find(k=>Object.keys(a).every(key=>a[key]===presets[k][key]))||'custom';
+   if($('preset').value==='base')original=r;
+   const ref=pinned||original||r;
+   $('legend').textContent=pinned?'┄ Pinned plan':'┄ Base plan';
+   $('remove').hidden=!pinned;
+   $('save').onclick=()=>{pinned=r;change()};
+   $('remove').onclick=()=>{pinned=null;change()};
+   stats([['Closing cash',usd(r.closing),r.closing<0],['Lowest balance',usd(r.low),r.low<0],['Low point','Week '+r.lowWeek],['Closing vs. '+(pinned?'pinned':'base'),usd(r.closing-ref.closing),r.closing<ref.closing]]);
+   const all=[...r.weeks,...ref.weeks].map(w=>w.balance);
+   const min=Math.min(0,...all),max=Math.max(0,...all);
+   const step=Math.max(10000,Math.ceil((max-min)/50000)*10000);
+   const bottom=Math.floor(min/step)*step,top=Math.ceil(max/step)*step;
+   const x=i=>82+i*51,y=v=>278-245*(v-bottom)/(top-bottom||1);
+   const path=s=>s.weeks.map((w,i)=>(i?'L':'M')+x(i)+' '+y(w.balance)).join(' ');
+   let svg='<defs><linearGradient id="shade" x1="0" y1="0" x2="0" y2="1"><stop stop-color="var(--accent)" stop-opacity=".18"/><stop offset="1" stop-color="var(--accent)" stop-opacity=".01"/></linearGradient></defs>';
+   for(let v=bottom;v<=top;v+=step)svg+='<path d="M74 '+y(v)+'H705" stroke="'+(v===0?'var(--sub)':'var(--line)')+'"/><text x="65" text-anchor="end" y="'+(y(v)+4)+'">'+usd(v/1000)+'k</text>';
+   svg+='<path fill="url(#shade)" d="'+path(r)+' L694 '+y(0)+' H82 Z"/><path fill="none" stroke="var(--sub)" stroke-width="2" stroke-dasharray="5 5" d="'+path(ref)+'"/><path fill="none" stroke="var(--accent)" stroke-width="3" d="'+path(r)+'"/>';
+   r.weeks.forEach((w,i)=>{
+     svg+='<text text-anchor="middle" x="'+x(i)+'" y="306">W'+w.week+'</text><circle class="dot" tabindex="0" role="button" aria-label="Week '+w.week+', '+usd(w.balance)+'" data-week="'+w.week+'" cx="'+x(i)+'" cy="'+y(w.balance)+'" r="5"/>';
+   });
+   $('plot').innerHTML=svg;
+   function pick(n){
+     active=n;
+     const w=r.weeks[n-1];
+     $('week').textContent='Week '+n+' · '+usd(w.balance)+' closing';
+     $('details').textContent=usd(w.receipts)+' received, '+usd(w.operating+w.purchase)+' paid. Net change of '+usd(values(w)[4])+'.';
+     $('prev').disabled=n===1;$('next').disabled=n===13;
+     $('plot').querySelectorAll('.dot').forEach(el=>el.classList.toggle('pick',+el.dataset.week===n));
+     $('rows').innerHTML=r.weeks.map(row=>'<tr class="'+(row.week===n?'selected':'')+'">'+values(row).map((v,i)=>'<td class="'+(v<0?'bad':'')+'">'+(i?usd(v):'W'+v)+'</td>').join('')+'</tr>').join('');
+   }
+   $('plot').querySelectorAll('.dot').forEach(el=>{
+     el.onclick=()=>pick(+el.dataset.week);
+     el.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();el.onclick()}};
+   });
+   $('prev').onclick=()=>pick(Math.max(1,active-1));
+   $('next').onclick=()=>pick(Math.min(13,active+1));
+   pick(active);
+ },r=>[['Week','Receipts','Operating','Purchase','Net change','Closing'],...r.weeks.map(values)]);
+$('preset').onchange=()=>update(presets[$('preset').value]);
+$('reset').onclick=()=>{pinned=null;active=6;update(base)};
+
+</script>
+</body>
+</html>

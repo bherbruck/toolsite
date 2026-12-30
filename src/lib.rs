@@ -180,6 +180,7 @@ pub fn build_router(config: Arc<Config>, runtime: Arc<Runtime>) -> Router {
         .route("/examples", get(crate::platform::examples::list))
         .route("/examples/{file}", get(crate::platform::examples::download))
         .route("/auth/login", get(users::login_form).post(users::login_submit))
+        .route("/auth/join", get(users::demo::join_form).post(users::demo::join))
         // Signing in through a provider: out to it, and back.
         .route("/auth/login/{provider}", get(providers::begin))
         .route("/auth/callback/{provider}", get(providers::callback))

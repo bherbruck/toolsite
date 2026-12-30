@@ -1,0 +1,58 @@
+[
+  {
+    "name": "forecast_cash",
+    "title": "Forecast cash flow",
+    "description": "Model the next 13 weeks of sample receipts and payments in USD. Delayed receipts move later, including beyond the forecast horizon.",
+    "path": "/api/tools/forecast_cash",
+    "read_only": true,
+    "idempotent": true,
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "opening": {
+          "type": "integer",
+          "minimum": 20000,
+          "maximum": 400000,
+          "default": 180000,
+          "description": "Opening cash USD"
+        },
+        "sales": {
+          "type": "integer",
+          "minimum": -30,
+          "maximum": 40,
+          "default": 0,
+          "description": "Receipts change in percent"
+        },
+        "costs": {
+          "type": "integer",
+          "minimum": -20,
+          "maximum": 30,
+          "default": 0,
+          "description": "Operating cost change in percent"
+        },
+        "delay": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3,
+          "default": 0,
+          "description": "Weeks to defer all receipts"
+        },
+        "purchase": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 150000,
+          "default": 65000,
+          "description": "One-time purchase in USD"
+        },
+        "week": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 13,
+          "default": 6,
+          "description": "Week of purchase"
+        }
+      }
+    }
+  }
+]

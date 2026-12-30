@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pressroom</title>
+<link rel="icon" href="/icon/pressroom">
+<link rel="stylesheet" href="./common.css">
+<script src="./common.js"></script>
+<style>
+#board{min-width:660px;padding:4px 22px 18px}
+.line{display:grid;grid-template-columns:75px 1fr;align-items:center;font-size:13px}
+.lane{position:relative;background:repeating-linear-gradient(90deg,var(--line) 0 1px,transparent 1px var(--grid));height:74px}
+.axis{height:27px;background:none;color:var(--sub);font-size:12px}
+.axis span{position:absolute;transform:translateX(-45%)}
+.job,.down{position:absolute;top:6px;height:60px;border-radius:6px;padding:9px 6px;overflow:hidden;white-space:nowrap;text-align:left}
+.job{border:1px solid var(--card);border-left:3px solid #398680;background:light-dark(#d5eeeb,#204644);color:light-dark(#125450,#c4f8ea);font-size:13px}
+.job.late{border-left-color:var(--accent);background:var(--soft);color:var(--accent)}
+.job:hover,.job:focus{outline:2px solid var(--text);z-index:3}
+.down{background:repeating-linear-gradient(135deg,var(--line) 0 3px,transparent 3px 7px);text-align:center;border:1px solid var(--line)}
+.cut{position:absolute;height:100%;border-left:2px dashed var(--sub);pointer-events:none}
+.legend{font-size:12px;color:var(--sub)}
+.legend b{color:light-dark(#1c7266,#6adabe)}
+#compare{border-top:1px solid var(--line)}
+#compare button{margin-top:10px}
+#orders{margin-top:18px}
+</style>
+</head>
+<body data-app="pressroom">
+<header><nav id="nav"></nav></header>
+<main>
+<div class="toolbar">
+  <div><div class="eyebrow">Plant 02 / Day shift</div><h1>Production schedule</h1><p>Balance nine print orders across three presses before the 16:00 shift change.</p></div>
+  <div class="actions"><button id="reset">Reset</button><button id="export" disabled>Export CSV</button><button class="primary" id="balance">Compare schedules</button></div>
+</div>
+<div role="alert" id="message"></div>
+<div class="stats" aria-live="polite" id="stats"><div>Calculating…</div></div>
+
+<div class="split">
+  <section class="panel">
+    <div class="row pad"><h2>Press timeline</h2><div class="actions legend"><b>● On time</b><span class="accent">● Late</span><span>▨ Maintenance</span></div></div>
+    <div class="scroll"><div id="board"></div></div>
+    <div class="pad"><p id="detail">Select an order on the timeline to see its deadline and duration.</p></div>
+    <div class="pad" hidden id="compare" aria-live="polite"></div>
+  </section>
+  <section class="panel pad controls">
+    <h2>Shift settings</h2>
+    <label>Queue order<select data-field="rule" data-string><option value="queue">As received</option><option value="due">Earliest deadline</option><option value="short">Shortest job</option></select></label>
+    <label>Rush order<select id="rush" data-field="priority"><option value="0">None</option></select></label>
+    <label><span>Press 2 downtime <output id="downtimeOut"></output></span><input data-field="downtime" type="range" min="0" max="180" step="15" data-unit=" min"></label>
+    <label><span>Press speed <output id="speedOut"></output></span><input data-field="speed" type="range" min="75" max="125" step="5" data-unit="%"></label>
+    <p>Maintenance starts at 10:00. Each job runs without interruption on the first available press.</p>
+  </section>
+</div>
+<section class="panel" id="orders">
+  <div class="row pad"><h2>Work orders</h2><small>Times include setup</small></div>
+  <div class="scroll"><table><thead><tr><th>Order</th><th>Press</th><th>Start</th><th>Finish</th><th>Due</th><th>Status</th></tr></thead><tbody id="rows"></tbody></table></div>
+</section>
+</main>
+<script>
+
+const time=n=>fmtTime(n+480);
+const ruleNames={queue:'As received',due:'Earliest deadline',short:'Shortest job'};
+const values=j=>[j.name,j.line,time(j.start),time(j.end),time(j.due),j.late?j.late+' min late':'On time'];
+let selected=0,iteration=0;
+const update=setup('schedule_shift','Compare a 90 minute maintenance window with a 30 minute one for today’s print orders.',
+ {rule:'queue',priority:0,downtime:75,speed:100},(r,a,change)=>{
+   const revision=++iteration;
+   $('compare').hidden=true;
+   $('balance').disabled=false;
+   if($('rush').options.length===1){
+     [...r.jobs].sort((a,b)=>a.id-b.id).forEach(j=>$('rush').add(new Option(j.name,j.id)));
+   }
+   stats([['On time',(9-r.late)+' / 9'],['Shift load',r.loadPct+'%'],['Last job ends',time(r.finish)],['Overtime',r.overtime+' min',r.overtime]]);
+   const horizon=Math.max(600,Math.ceil(r.finish/60)*60);
+   const pct=n=>n*100/horizon+'%';
+   const pos=(start,len)=>'left:'+pct(start)+';width:'+pct(len);
+   let html='<div class="line"><b>Machine</b><div class="lane axis">';
+   for(let m=0;m<=horizon;m+=60)html+='<span style="left:'+pct(m)+'">'+time(m).slice(0,2)+'</span>';
+   html+='</div></div>';
+   for(let l=1;l<=3;l++){
+     html+='<div class="line"><b>Press '+l+'</b><div class="lane" style="--grid:'+pct(60)+'">';
+     if(l===2&&a.downtime)html+='<div title="Maintenance" class="down" style="'+pos(120,a.downtime)+'"></div>';
+     for(const j of r.jobs.filter(j=>j.line===l))html+='<button class="job '+(j.late?'late':'')+'" data-job="'+j.id+'" style="'+pos(j.start,j.end-j.start)+'">'+j.name+'<br>'+time(j.start)+'</button>';
+     html+='<span class="cut" style="left:'+pct(480)+'"></span></div></div>';
+   }
+   $('board').innerHTML=html;
+   function focusJob(id){
+     selected=id;
+     const j=r.jobs.find(j=>j.id===id);
+     if(j)$('detail').textContent=j.name+' · Press '+j.line+' · '+time(j.start)+'–'+time(j.end)+' ('+(j.end-j.start)+' min) · Due '+time(j.due)+' · '+values(j)[5];
+     $('rows').innerHTML=r.jobs.map(job=>'<tr class="'+(job.id===id?'selected':'')+'">'+values(job).map((v,i)=>'<td class="'+(i===5?(job.late?'bad':'accent'):'')+'">'+v+'</td>').join('')+'</tr>').join('');
+   }
+   focusJob(selected);
+   $('board').querySelectorAll('button').forEach(el=>el.onclick=()=>focusJob(+el.dataset.job));
+   $('balance').onclick=async()=>{
+     $('balance').disabled=true;
+     $('compare').hidden=false;
+     $('compare').textContent='Comparing queue orders…';
+     try{
+       const results=await Promise.all(Object.keys(ruleNames).map(async rule=>{
+         const res=await fetch('./api/tools/schedule_shift',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({arguments:{...a,rule}})});
+         if(!res.ok)throw Error();
+         return {rule,...await res.json()};
+       }));
+       if(iteration!==revision)return;
+       results.sort((x,y)=>x.late-y.late||x.finish-y.finish);
+       const best=results[0];
+       $('compare').innerHTML='<h3>Fewest late orders, then earliest finish</h3>'+results.map(x=>'<p>'+ruleNames[x.rule]+' · '+x.late+' late · '+time(x.finish)+' finish</p>').join('')+(a.rule!==best.rule?'<button id="apply">Apply '+ruleNames[best.rule].toLowerCase()+'</button>':'<p class="accent">The current schedule is a best match.</p>');
+       if($('apply'))$('apply').onclick=()=>change({rule:best.rule});
+     }catch{if(iteration===revision)$('compare').textContent='Could not compare schedules. Try again.'}
+     finally{$('balance').disabled=false}
+   };
+ },r=>[['Order','Press','Start','Finish','Due','Status'],...r.jobs.map(values)]);
+
+</script>
+</body>
+</html>

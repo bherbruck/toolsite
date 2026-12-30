@@ -515,7 +515,12 @@ pub async fn callback(
 
     // Which account this is, by the rules at the top of the file.
     let email = proven.email.to_lowercase();
-    let domain_ok = domain_allowed(provider, &email);
+    let demo = users::demo::enabled(&config);
+    if demo && email.ends_with(".invalid") {
+        return refusal(StatusCode::FORBIDDEN, "Sign-in refused", "Please use a verified email address.");
+    }
+    let domain_ok = domain_allowed(provider, &email)
+        || (demo && matches!(provider.slug.as_str(), "google" | "github"));
     let (slug_owned, subject) = (slug.clone(), proven.subject);
     let worker = config.clone();
     let outcome = tokio::task::spawn_blocking(move || -> Result<Option<users::User>, String> {
@@ -620,7 +625,7 @@ async fn prove(config: &Config, provider: &Provider, pending: &PendingLogin, cod
             let email = email.ok_or("the provider did not say the person's email")?;
             // Google and Keycloak say; Entra does not carry the claim at all.
             // Refuse only an explicit no.
-            if verified == Some(false) {
+            if verified == Some(false) || (users::demo::enabled(config) && verified != Some(true)) {
                 return Err("the provider did not verify the email".into());
             }
             if !email.contains('@') {
