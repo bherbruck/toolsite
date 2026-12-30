@@ -72,3 +72,16 @@ Set equal `minReplicas` and `maxReplicas` for a fixed-size pool without an autos
 ### Validate the chart locally
 
 Run `python3 deploy/helm/test_chart.py` with Helm 3 and PyYAML installed. The tests render and inspect the manifests without a cluster. If `kubeconform` is available they also validate the resource schemas.
+
+## Test the chart in a disposable cluster
+
+Run [Kubernetes smoke test](https://github.com/bherbruck/toolsite/actions/workflows/kubernetes.yml) on GitHub or use a Linux amd64 machine with Docker, kind, kubectl, Helm and Rust.
+
+```sh
+cargo build --locked --manifest-path cli/Cargo.toml
+scripts/test-kubernetes.sh
+```
+
+The test uses a temporary kubeconfig. It creates its own cluster, two PostgreSQL services and an object store. It publishes two apps, runs a scheduled job on demand, raises the reports pool minimum to two replicas and rolls that pool. Both apps and the job must still work. The test deletes the cluster and its containers on exit.
+
+This checks the autoscaler's minimum replica count. For CPU-based scaling on your cluster, confirm `kubectl top pods` returns metrics and watch `kubectl get hpa -w` under normal traffic.

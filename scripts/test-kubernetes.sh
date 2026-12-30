@@ -89,15 +89,31 @@ for app in orders summary; do
   printf 'slug = "%s"\ngate = "public"\n' "$app" >"$app/toolsite.toml"
 done
 printf '[runtime]\npool = "reports"\n' >>summary/toolsite.toml
+cp "$repo/tests/fixtures/handler.wasm" summary/handler.wasm
+cat >>summary/toolsite.toml <<'TOML'
+[[job]]
+name = "heartbeat"
+schedule = "0 0 0 1 1 *"
+path = "/api/echo"
+TOML
 publish deploy orders
 publish deploy summary
 check() {
   curl -fsS --max-time 10 "$url/p/$1/" | grep -F "fixture-$1"
 }
+check_job() {
+  publish job summary heartbeat --now | grep -F 'heartbeat ran: 200'
+}
 check orders
 check summary
+check_job
+# Verify independent scaling without depending on a metrics adapter in kind.
+kubectl patch hpa smoke-worker-reports --type merge -p '{"spec":{"minReplicas":2}}'
+kubectl wait deployment/smoke-worker-reports --for=jsonpath='{.status.readyReplicas}'=2 --timeout=120s
+[[ $(kubectl get deployment smoke-worker-default -o jsonpath='{.status.readyReplicas}') == 1 ]]
 kubectl rollout restart deployment/smoke-worker-reports
 kubectl rollout status deployment/smoke-worker-reports --timeout=120s
 check orders
 check summary
+check_job
 echo "Both pools served their apps after the reports worker rolled over."
