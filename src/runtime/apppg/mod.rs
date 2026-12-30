@@ -98,9 +98,11 @@ fn session<T>(
                 .saturating_duration_since(Instant::now())
                 .as_millis()
                 .max(1);
-            tx.batch_execute(&format!(
-                "SET LOCAL statement_timeout = {ms}; SET LOCAL lock_timeout = {ms}"
-            ))
+            tx.query_one(
+                "SELECT pg_catalog.set_config('statement_timeout',$1,true),
+                        pg_catalog.set_config('lock_timeout',$1,true)",
+                &[&ms.to_string()],
+            )
             .await
             .map_err(error)?;
             let limit = config.max_db_bytes;

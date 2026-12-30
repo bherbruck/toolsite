@@ -29,7 +29,9 @@ fn identifier(name: &str) -> Result<(), String> {
 fn view_name(name: &str) -> Result<(), String> {
     identifier(name)?;
     if name.to_ascii_lowercase().starts_with("ts_") {
-        return Err(format!("access: view names beginning with ts_ are reserved; rename {name}"));
+        return Err(format!(
+            "access: view names beginning with ts_ are reserved; rename {name}"
+        ));
     }
     Ok(())
 }
@@ -58,14 +60,12 @@ async fn kind(client: &Client, schema: &str, name: &str) -> Result<Option<String
 async fn reset(client: &Client, app: &App) -> Result<(), String> {
     let schema = quote(&app.schema);
     let scoped = quote(&app.scoped_role);
-    client
-        .batch_execute(&format!(
-            "REVOKE ALL ON ALL TABLES IN SCHEMA {schema} FROM {scoped}, PUBLIC;
+    let clear_grants = format!(
+        "REVOKE ALL ON ALL TABLES IN SCHEMA {schema} FROM {scoped}, PUBLIC;
              REVOKE ALL ON ALL SEQUENCES IN SCHEMA {schema} FROM {scoped}, PUBLIC;
              REVOKE EXECUTE ON ALL ROUTINES IN SCHEMA {schema} FROM {scoped}, PUBLIC;"
-        ))
-        .await
-        .map_err(error)?;
+    );
+    client.batch_execute(&clear_grants).await.map_err(error)?;
     let views = client
         .query(
             "SELECT c.relname::text FROM pg_catalog.pg_class c
@@ -78,7 +78,8 @@ async fn reset(client: &Client, app: &App) -> Result<(), String> {
         .map_err(error)?;
     for row in views {
         let view = quote(row.get(0));
-        client.batch_execute(&format!("DROP VIEW {schema}.{view}")).await.map_err(error)?;
+        let drop_view = format!("DROP VIEW {schema}.{view}");
+        client.batch_execute(&drop_view).await.map_err(error)?;
     }
     let tables = client
         .query(
@@ -99,17 +100,15 @@ async fn reset(client: &Client, app: &App) -> Result<(), String> {
         if row.get::<_, bool>(1) {
             return Err(format!("access: {table} mixes Toolsite and custom row policies"));
         }
-        client
-            .batch_execute(&format!(
-                "DROP POLICY ts_toolsite_owner ON {table};
+        let drop_policy = format!(
+            "DROP POLICY ts_toolsite_owner ON {table};
                  DROP POLICY IF EXISTS ts_toolsite_grant ON {table};
                  DROP POLICY IF EXISTS ts_toolsite_filter ON {table};
                  DROP TRIGGER IF EXISTS ts_toolsite_fill_owner ON {table};
                  ALTER TABLE {table} NO FORCE ROW LEVEL SECURITY;
                  ALTER TABLE {table} DISABLE ROW LEVEL SECURITY;"
-            ))
-            .await
-            .map_err(error)?;
+        );
+        client.batch_execute(&drop_policy).await.map_err(error)?;
     }
     Ok(())
 }
@@ -132,15 +131,13 @@ async fn grant_sequences(client: &Client, app: &App, table: &str) -> Result<(), 
         .await
         .map_err(error)?;
     for seq in sequences {
-        client
-            .batch_execute(&format!(
-                "GRANT USAGE ON SEQUENCE {}.{} TO {}",
-                quote(&app.schema),
-                quote(seq.get(0)),
-                quote(&app.scoped_role)
-            ))
-            .await
-            .map_err(error)?;
+        let sequence_grant = format!(
+            "GRANT USAGE ON SEQUENCE {}.{} TO {}",
+            quote(&app.schema),
+            quote(seq.get(0)),
+            quote(&app.scoped_role)
+        );
+        client.batch_execute(&sequence_grant).await.map_err(error)?;
     }
     Ok(())
 }
@@ -161,46 +158,43 @@ async fn install(client: &Client, app: &App, policy: &Policy) -> Result<(), Stri
     let table = format!("{schema}.{}", quote(&policy.table));
     let view = format!("{schema}.{}", quote(&policy.view));
     let command = if policy.write { "ALL" } else { "SELECT" };
-    let grant = if policy.write { "SELECT, INSERT, UPDATE, DELETE" } else { "SELECT" };
+    let grant = if policy.write {
+        "SELECT, INSERT, UPDATE, DELETE"
+    } else {
+        "SELECT"
+    };
     let predicate = predicate(&policy.where_).map_err(|e| format!("access for {}: {e}", policy.table))?;
     if let Some(column) = &policy.owner {
         identifier(column)?;
-        client.prepare(&format!("SELECT {} FROM {table} LIMIT 0", quote(column))).await.map_err(error)?;
+        let validate_column = format!("SELECT {} FROM {table} LIMIT 0", quote(column));
+        client.prepare(&validate_column).await.map_err(error)?;
     }
 
     // FORCE applies even to the owner. Give trusted app code its own policy.
     // The restrictive filter also applies if another grant is later added.
-    client
-        .batch_execute(&format!(
-            "ALTER TABLE {table} ENABLE ROW LEVEL SECURITY;
+    let create_policy = format!(
+        "ALTER TABLE {table} ENABLE ROW LEVEL SECURITY;
              ALTER TABLE {table} FORCE ROW LEVEL SECURITY;
              CREATE POLICY ts_toolsite_owner ON {table} FOR ALL TO {schema} USING (true);
              COMMENT ON POLICY ts_toolsite_owner ON {table} IS 'toolsite:policy:v1';
              CREATE POLICY ts_toolsite_grant ON {table} FOR {command} TO {scoped} USING (true);"
-        ))
-        .await
-        .map_err(error)?;
+    );
+    client.batch_execute(&create_policy).await.map_err(error)?;
 
     // Extended protocol accepts exactly one statement. For ALL, PostgreSQL
     // applies USING to both existing and new rows when WITH CHECK is omitted.
-    client
-        .execute(
-            &format!(
-                "CREATE POLICY ts_toolsite_filter ON {table} AS RESTRICTIVE FOR ALL TO {scoped} USING (\n{predicate}\n)"
-            ),
-            &[],
-        )
-        .await
-        .map_err(error)?;
+    let row_filter = format!(
+        "CREATE POLICY ts_toolsite_filter ON {table} AS RESTRICTIVE FOR ALL TO {scoped} USING (\n{predicate}\n)"
+    );
+    client.execute(&row_filter, &[]).await.map_err(error)?;
     if policy.write {
         grant_sequences(client, app, &policy.table).await?;
         if let Some(column) = &policy.owner {
             // Fill a missing owner before the WITH CHECK test. An explicit
             // non-null owner still has to satisfy the same row policy.
             identifier(&app.scoped_role)?;
-            client
-                .batch_execute(&format!(
-                    "CREATE OR REPLACE FUNCTION {schema}.ts_toolsite_fill_owner() RETURNS trigger
+            let owner_trigger = format!(
+                "CREATE OR REPLACE FUNCTION {schema}.ts_toolsite_fill_owner() RETURNS trigger
                      LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, pg_temp AS $body$
                      BEGIN
                          NEW := jsonb_populate_record(NEW, jsonb_build_object(TG_ARGV[0], toolsite.user_id()));
@@ -211,25 +205,22 @@ async fn install(client: &Client, app: &App, policy: &Policy) -> Result<(), Stri
                      CREATE TRIGGER ts_toolsite_fill_owner BEFORE INSERT ON {table}
                      FOR EACH ROW WHEN (NEW.{} IS NULL AND CURRENT_USER = '{}')
                      EXECUTE FUNCTION {schema}.ts_toolsite_fill_owner('{column}');",
-                    quote(column),
-                    app.scoped_role
-                ))
-                .await
-                .map_err(error)?;
+                quote(column),
+                app.scoped_role
+            );
+            client.batch_execute(&owner_trigger).await.map_err(error)?;
         }
     }
 
     // An invoker view requires the same grants on its underlying table.
     // RLS enforces the identical predicate whichever name the query uses.
-    client
-        .batch_execute(&format!(
-            "CREATE VIEW {view} WITH (security_invoker = true, security_barrier = true)
+    let grant_view = format!(
+        "CREATE VIEW {view} WITH (security_invoker = true, security_barrier = true)
              AS SELECT * FROM {table};
              COMMENT ON VIEW {view} IS 'toolsite:policy-view:v1';
              GRANT {grant} ON {table}, {view} TO {scoped};"
-        ))
-        .await
-        .map_err(error)
+    );
+    client.batch_execute(&grant_view).await.map_err(error)
 }
 
 pub async fn regenerate(client: &Client, app: &App, meta: &PageMeta) -> Result<Regenerated, String> {
@@ -245,12 +236,17 @@ pub async fn regenerate(client: &Client, app: &App, meta: &PageMeta) -> Result<R
             return Err(format!("access: the view for {} needs a name of its own", policy.table));
         }
         if !tables.insert(&policy.table) {
-            return Err(format!("access: PostgreSQL supports one Toolsite policy per table ({})", policy.table));
+            return Err(format!(
+                "access: PostgreSQL supports one Toolsite policy per table ({})",
+                policy.table
+            ));
         }
         match kind(client, &app.schema, &policy.table).await?.as_deref() {
             None => {
-                notes
-                    .push(format!("access for {}: waiting for the table to exist; apply the migrations", policy.table));
+                notes.push(format!(
+                    "access for {}: waiting for the table to exist; apply the migrations",
+                    policy.table
+                ));
                 continue;
             }
             Some("r") => install(client, app, policy).await?,
@@ -267,21 +263,21 @@ pub async fn regenerate(client: &Client, app: &App, meta: &PageMeta) -> Result<R
         view_name(view)?;
         match kind(client, &app.schema, view).await?.as_deref() {
             None => {
-                notes.push(format!("access for {view}: waiting for the view to exist; apply the migrations"));
+                notes.push(format!(
+                    "access for {view}: waiting for the view to exist; apply the migrations"
+                ));
                 continue;
             }
             Some("v") => (),
             _ => return Err(format!("access: {view} must be a PostgreSQL view")),
         }
         let relation = format!("{}.{}", quote(&app.schema), quote(view));
-        client
-            .batch_execute(&format!(
-                "ALTER VIEW {relation} SET (security_invoker = true, security_barrier = true);
+        let secure_view = format!(
+            "ALTER VIEW {relation} SET (security_invoker = true, security_barrier = true);
                  GRANT SELECT ON {relation} TO {};",
-                quote(&app.scoped_role)
-            ))
-            .await
-            .map_err(error)?;
+            quote(&app.scoped_role)
+        );
+        client.batch_execute(&secure_view).await.map_err(error)?;
         generated.push(access::inner_name(&salt, view));
     }
     Ok(Regenerated { generated, notes, salt })

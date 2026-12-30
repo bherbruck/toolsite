@@ -150,7 +150,13 @@ impl Provisioner {
         let tx = conn.transaction().await.map_err(error)?;
         tx.batch_execute(
             "SET LOCAL search_path=pg_catalog; SET LOCAL lock_timeout='5s';
-            SET LOCAL statement_timeout='15s'; SELECT pg_advisory_xact_lock(18770101,0)",
+            SET LOCAL statement_timeout='15s'",
+        )
+        .await
+        .map_err(error)?;
+        tx.query_one(
+            "SELECT pg_advisory_xact_lock($1::int4,0)",
+            &[&crate::state::pg::LOCK_APPS_INIT],
         )
         .await
         .map_err(error)?;
@@ -190,7 +196,7 @@ impl Provisioner {
             if !empty {
                 return Err(DEDICATED.into());
             }
-            tx.batch_execute(&format!(
+            let initialize_database = format!(
                 "REVOKE ALL ON DATABASE {database} FROM PUBLIC;
                  REVOKE ALL ON SCHEMA public FROM PUBLIC;
                  REVOKE EXECUTE ON FUNCTION lo_create(oid),lo_creat(integer),lo_from_bytea(oid,bytea),
@@ -203,7 +209,10 @@ impl Provisioner {
                  CREATE UNLOGGED TABLE toolsite.identities(pid integer PRIMARY KEY, login name NOT NULL,
                                          nonce text NOT NULL, user_id text, email text, role text);
                  REVOKE ALL ON ALL TABLES IN SCHEMA toolsite FROM PUBLIC;"
-            )).await.map_err(error)?;
+            );
+            tx.batch_execute(&initialize_database)
+                .await
+                .map_err(error)?;
             let namespace = HEXLOWER.encode(&rand::random::<[u8; 16]>());
             tx.execute(
                 "INSERT INTO toolsite.site(namespace,fingerprint) VALUES ($1,$2)",
@@ -212,7 +221,7 @@ impl Provisioner {
             .await
             .map_err(error)?;
             for column in ["user_id", "email", "role"] {
-                tx.batch_execute(&format!(
+                let identity_function = format!(
                     "CREATE FUNCTION toolsite.{column}() RETURNS text LANGUAGE sql STABLE SECURITY DEFINER
                        SET search_path=pg_catalog,pg_temp AS $body$
                        SELECT i.{column} FROM toolsite.identities i
@@ -220,7 +229,8 @@ impl Provisioner {
                          AND i.nonce=current_setting('toolsite.connection_nonce',true)
                        $body$;
                      REVOKE ALL ON FUNCTION toolsite.{column}() FROM PUBLIC;"
-                )).await.map_err(error)?;
+                );
+                tx.batch_execute(&identity_function).await.map_err(error)?;
             }
         }
         let namespace = tx
@@ -280,8 +290,8 @@ impl Provisioner {
         .await
         .map_err(error)?;
         tx.query_one(
-            "SELECT pg_advisory_xact_lock(18770101,hashtext($1))",
-            &[&schema],
+            "SELECT pg_advisory_xact_lock($1::int4,hashtext($2))",
+            &[&crate::state::pg::LOCK_APP_SCHEMA, &schema],
         )
         .await
         .map_err(error)?;
@@ -305,7 +315,7 @@ impl Provisioner {
             let database = &self.database;
             for (role, secret) in [(&schema, &owner_password), (&scoped_role, &scoped_password)] {
                 let verifier = postgres_protocol::password::scram_sha_256(secret.as_bytes());
-                tx.batch_execute(&format!(
+                let create_login = format!(
                     "CREATE ROLE {role} LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE
                          NOREPLICATION NOBYPASSRLS PASSWORD '{verifier}';
                      ALTER ROLE {role} IN DATABASE {database} SET search_path={schema};
@@ -314,15 +324,17 @@ impl Provisioner {
                      GRANT CONNECT ON DATABASE {database} TO {role};
                      GRANT USAGE ON SCHEMA toolsite TO {role};
                      GRANT EXECUTE ON FUNCTION toolsite.user_id(),toolsite.email(),toolsite.role() TO {role};"
-                )).await.map_err(error)?;
+                );
+                tx.batch_execute(&create_login).await.map_err(error)?;
             }
-            tx.batch_execute(&format!(
+            let create_schema = format!(
                 "CREATE SCHEMA {schema};
                  REVOKE ALL ON SCHEMA {schema} FROM PUBLIC;
                  GRANT USAGE,CREATE ON SCHEMA {schema} TO {schema};
                  GRANT USAGE ON SCHEMA {schema} TO {scoped_role};
                  ALTER DEFAULT PRIVILEGES FOR ROLE {schema} REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;"
-            )).await.map_err(error)?;
+            );
+            tx.batch_execute(&create_schema).await.map_err(error)?;
             tx.execute(
                 "INSERT INTO toolsite.apps(schema_name,owner_id,scoped_id)
                 VALUES ($1,to_regrole($1)::oid,to_regrole($2)::oid)",

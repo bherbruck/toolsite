@@ -53,6 +53,9 @@ pub const LOCK_RATES: i32 = 9;
 /// and counts its generation in one turn, so two deploys at once land one
 /// after the other rather than interleaved.
 pub const LOCK_PUBLISH: i32 = 10;
+/// Bootstrap and per-app provisioning have separate key spaces.
+pub const LOCK_APPS_INIT: i32 = 11;
+pub const LOCK_APP_SCHEMA: i32 = 12;
 
 /// One store's schema, as the steps that build it. Version `n` is
 /// `steps[n - 1]`; a step never changes once released, the ladder only grows.
@@ -567,6 +570,25 @@ mod tests {
     // prepared from it.
     const NAMED: &[(&str, &str, usize)] = &[
         ("state/pg.rs", "step", 1),
+        // App SQL runs on separate guest logins. Only parsed app statements
+        // and the following specific DDL generators may supply SQL text.
+        // Keep each counted by name so additional calls fail this test.
+        ("runtime/apppg/sql.rs", "query", 1),
+        ("runtime/apppg/sql.rs", "stmt", 1),
+        ("runtime/apppg/provision.rs", "initialize_database", 1),
+        ("runtime/apppg/provision.rs", "identity_function", 1),
+        ("runtime/apppg/provision.rs", "create_login", 1),
+        ("runtime/apppg/provision.rs", "create_schema", 1),
+        ("runtime/apppg/policy.rs", "clear_grants", 1),
+        ("runtime/apppg/policy.rs", "drop_view", 1),
+        ("runtime/apppg/policy.rs", "drop_policy", 1),
+        ("runtime/apppg/policy.rs", "sequence_grant", 1),
+        ("runtime/apppg/policy.rs", "validate_column", 1),
+        ("runtime/apppg/policy.rs", "create_policy", 1),
+        ("runtime/apppg/policy.rs", "row_filter", 1),
+        ("runtime/apppg/policy.rs", "owner_trigger", 1),
+        ("runtime/apppg/policy.rs", "grant_view", 1),
+        ("runtime/apppg/policy.rs", "secure_view", 1),
         ("accounts/store/postgres.rs", "sql", 1),
         ("accounts/store/postgres.rs", "table", 2),
         ("accounts/store/postgres.rs", "statement", 1),
