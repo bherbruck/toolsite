@@ -732,6 +732,22 @@ fn deploy(
     // first. A handler live before its tables exist fails on its first
     // request — which may be a scheduled job nobody is watching — and a
     // bundle live before its gate is public for that moment.
+    // Select the database before the first migration opens it. Policies
+    // for new tables are regenerated when the migrations finish.
+    if let Ok(manifest) = std::fs::read_to_string(dir.join("toolsite.toml")) {
+        let response = client
+            .put(format!("{upload_url}?manifest"))
+            .body(manifest)
+            .send()?;
+        let status = response.status();
+        let body = response.text().unwrap_or_default();
+        if status.is_success() {
+            print!("{body}");
+        } else {
+            bail!("toolsite.toml was rejected ({status}): {}", body.trim());
+        }
+    }
+
     if dir.join("migrations").is_dir() {
         match sql_archive(&dir.join("migrations")) {
             Ok(archive) if !archive.is_empty() => {
@@ -760,21 +776,6 @@ fn deploy(
             mcp.call("app_notes", json!({ "slug": project.slug, "notes": notes }))?;
             println!("kept {name} with the app");
             break;
-        }
-    }
-
-    // Gates and routes, before there is anything behind them to reach.
-    if let Ok(manifest) = std::fs::read_to_string(dir.join("toolsite.toml")) {
-        let response = client
-            .put(format!("{upload_url}?manifest"))
-            .body(manifest)
-            .send()?;
-        let status = response.status();
-        let body = response.text().unwrap_or_default();
-        if status.is_success() {
-            print!("{body}");
-        } else {
-            bail!("toolsite.toml was rejected ({status}): {}", body.trim());
         }
     }
 

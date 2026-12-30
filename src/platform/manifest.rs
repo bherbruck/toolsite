@@ -18,12 +18,26 @@ use crate::{
 };
 use serde::Deserialize;
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Database {
+    pub engine: Engine,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Engine {
+    Sqlite,
+    Postgres,
+}
+
 /// Unknown keys are refused rather than ignored. `[[jobs]]` instead of
 /// `[[job]]` used to parse cleanly and schedule nothing, which is the worst
 /// kind of failure: the deploy says it worked.
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
+    pub database: Option<Database>,
     /// Named here only so a manifest reads completely; the upload ticket
     /// already decided which app this is.
     #[serde(default)]
@@ -324,7 +338,25 @@ async fn apply_inner(config: &Config, runtime: Option<&Runtime>, app: &str, toml
     // Worked out on a copy, then stored in one held step that writes only
     // what this file declares: a change made meanwhile to anything else,
     // hiding the app or moving it, is kept.
-    let mut meta = crate::content::catalog::meta(config, app).await;
+    let mut meta = crate::content::catalog::of(config).meta(app).await?;
+    let previous_id = meta.postgres_id.clone();
+    match manifest.database.map(|db| db.engine) {
+        Some(Engine::Sqlite) if previous_id.is_some() => {
+            return Err("cannot switch a PostgreSQL app to SQLite in place".into());
+        }
+        Some(Engine::Postgres) if previous_id.is_none() => {
+            let path = crate::runtime::db::db_path(config, app).ok_or("invalid app name")?;
+            if path.try_exists().map_err(|e| e.to_string())? {
+                return Err("cannot switch an existing SQLite database to PostgreSQL in place".into());
+            }
+            meta.postgres_id = Some(format!("{:032x}", rand::random::<u128>()));
+            changed.push("database = postgres".into());
+        }
+        _ => {}
+    }
+    if let Some(id) = &meta.postgres_id {
+        crate::runtime::apppg::provider(config)?.app(id).await?;
+    }
     let (declares_spa, declares_gate, declares_roles, declares_allow, declares_access) = (
         manifest.spa.is_some(),
         manifest.gate.is_some(),
@@ -539,6 +571,10 @@ async fn apply_inner(config: &Config, runtime: Option<&Runtime>, app: &str, toml
 
     let declared = meta;
     crate::content::catalog::update_meta(config, app, move |meta| {
+        if meta.postgres_id != previous_id {
+            return Err("app storage changed during deployment, retry the manifest".into());
+        }
+        meta.postgres_id = declared.postgres_id;
         if declares_spa {
             meta.spa = declared.spa;
         }

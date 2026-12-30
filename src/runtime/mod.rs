@@ -2,6 +2,7 @@
 //! SQLite database its handler is allowed to reach, and the files it keeps.
 
 pub mod access;
+pub mod apppg;
 pub mod blobs;
 pub mod db;
 pub mod events;

@@ -450,7 +450,17 @@ async fn main() -> anyhow::Result<()> {
         "app limit ceilings"
     );
 
+    let app_postgres = if let Some(url) = read(&["TOOLSITE_APPS_DATABASE_URL"]) {
+        let key = settings.secret_key.as_deref()
+            .unwrap_or_else(|| refuse("TOOLSITE_APPS_DATABASE_URL requires TOOLSITE_SECRET_KEY"));
+        toolsite::state::strong_key(key).unwrap_or_else(|why| refuse(&why));
+        Some(Arc::new(toolsite::runtime::apppg::provision::Provisioner::new(&url, key)
+            .await.unwrap_or_else(|why| refuse(&why))))
+    } else {
+        None
+    };
     let config = Arc::new(Config {
+        app_postgres,
         data_dir,
         base_url,
         local_base: format!("http://localhost:{port}"),
@@ -700,6 +710,7 @@ fn run_user_command(
     use toolsite::accounts::users;
 
     let config = Config {
+        app_postgres: None,
         data_dir,
         base_url: base_url.map(|url| {
             let url = url.trim().trim_matches('"').trim_end_matches('/').to_string();

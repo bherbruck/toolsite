@@ -71,6 +71,9 @@ pub(crate) fn platform_file(path: &str) -> bool {
 /// visible page", so nothing has to be written on the common path.
 #[derive(Debug, Clone, serde::Serialize, Deserialize)]
 pub struct PageMeta {
+    /// Server-minted storage identity. Reusing a slug must not reuse its schema.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub postgres_id: Option<String>,
     /// Shown on the site index.
     #[serde(default = "yes")]
     pub listed: bool,
@@ -290,6 +293,7 @@ pub(crate) fn yes() -> bool {
 impl Default for PageMeta {
     fn default() -> Self {
         Self {
+            postgres_id: None,
             listed: true,
             hidden: false,
             spa: false,
