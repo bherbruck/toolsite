@@ -5597,6 +5597,39 @@ impl toolsite::platform::screenshot::Renderer for FakeRenderer {
 }
 
 #[tokio::test]
+async fn screenshot_advertises_a_static_mcp_app_on_the_publishing_host() {
+    use serde_json::json;
+    let (_dir, config) = scoped_site();
+    let tools = tool_listing(&config, "/mcp", TOKEN).await;
+    let preview = tools
+        .iter()
+        .find(|tool| tool["name"] == "screenshot")
+        .unwrap();
+    let uri = &preview["_meta"]["ui"]["resourceUri"];
+    assert_eq!(uri, "ui://toolsite/review-v1.html");
+    assert_eq!(preview["_meta"]["openai/outputTemplate"], *uri);
+    let router = mcp_router(&config);
+    let call = |method: &str, params| {
+        mcp_post(
+            &router,
+            "/mcp",
+            TOKEN,
+            None,
+            json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}),
+        )
+    };
+    let (_, _, list) = call("resources/list", json!({})).await;
+    assert_eq!(list["result"]["resources"][0]["uri"], *uri);
+    let (_, _, read) = call("resources/read", json!({"uri":uri})).await;
+    let html = &read["result"]["contents"][0];
+    assert_eq!(html["mimeType"], "text/html;profile=mcp-app");
+    assert_eq!(html["_meta"]["ui"]["csp"]["connectDomains"], json!([]));
+    assert!(html["text"].as_str().unwrap().contains("ui/message"));
+    let (_, _, unknown) = call("resources/read", json!({"uri":"ui://toolsite/other"})).await;
+    assert!(unknown["error"].is_object());
+}
+
+#[tokio::test]
 async fn the_screenshot_tool_hands_the_renderer_a_preview_url_on_the_preview_base_and_returns_its_picture() {
     let dir = tempfile::tempdir().unwrap();
     let fake = Arc::new(FakeRenderer { asked: std::sync::Mutex::new(Vec::new()), fail: None });
@@ -5609,6 +5642,10 @@ async fn the_screenshot_tool_hands_the_renderer_a_preview_url_on_the_preview_bas
 
     let result = mcp_tool_raw(&config, "/mcp", TOKEN, "screenshot", serde_json::json!({"slug": "app", "path": "/reports", "width": 1600, "full_page": true})).await;
     assert_ne!(result["isError"], true, "{result}");
+    let review = &result["_meta"]["toolsite/review"];
+    assert_eq!(review["app"], "app");
+    assert_eq!(review["path"], "/reports");
+    assert!(!review.to_string().contains("/preview/"));
     let asked = fake.asked.lock().unwrap().clone();
     assert_eq!(asked.len(), 1);
     let (url, width, full_page) = &asked[0];

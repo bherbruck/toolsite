@@ -1264,13 +1264,23 @@ impl PageHost {
                 use base64::Engine as _;
                 let data = base64::engine::general_purpose::STANDARD.encode(&shot.bytes);
                 tracing::info!(app = %app, path = %path, as_user = %as_label, bytes = shot.bytes.len(), "screenshot rendered");
+                // Use the ordinary app URL. The renderer URL contains a one-time ticket.
+                let mut meta = rmcp::model::MetaObject::new();
+                meta.0.insert(
+                    "toolsite/review".into(),
+                    serde_json::json!({
+                        "app": app, "path": path.split(['?', '#']).next().unwrap_or("/"),
+                        "url": page_url(&self.config, &app),
+                    }),
+                );
                 Ok(CallToolResult::success(vec![
                     ContentBlock::image(data, shot.media_type),
                     ContentBlock::text(format!(
                         "{}x{} of /p/{app}{path} as {as_label}",
                         shot.width, shot.height
                     )),
-                ]))
+                ])
+                .with_meta(Some(meta)))
             }
             Err(why) => {
                 tracing::warn!(app = %app, path = %path, %why, "screenshot failed");
@@ -2465,15 +2475,70 @@ pub(crate) async fn call_pinned(
     Some(crate::platform::app_tools::call(config, runtime, app, &found, args, user.cloned()).await)
 }
 
+const REVIEW_URI: &str = "ui://toolsite/review-v1.html";
+const REVIEW_MIME: &str = "text/html;profile=mcp-app";
+
 #[tool_handler]
 impl ServerHandler for PageHost {
+    async fn list_resources(
+        &self,
+        _request: Option<rmcp::model::PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<rmcp::model::ListResourcesResult, McpError> {
+        let mut result = rmcp::model::ListResourcesResult::default();
+        result.resources.push(
+            rmcp::model::Resource::new(REVIEW_URI, "Toolsite review").with_mime_type(REVIEW_MIME),
+        );
+        Ok(result)
+    }
+
+    async fn read_resource(
+        &self,
+        request: rmcp::model::ReadResourceRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<rmcp::model::ReadResourceResponse, McpError> {
+        use rmcp::model::{ReadResourceResponse, ReadResourceResult, ResourceContents};
+        if request.uri != REVIEW_URI {
+            return Err(McpError::resource_not_found(
+                "Unknown review resource",
+                None,
+            ));
+        }
+        let mut meta = rmcp::model::MetaObject::new();
+        meta.0.insert(
+            "ui".into(),
+            serde_json::json!({
+                "prefersBorder": true,
+                "csp": {"connectDomains": [], "resourceDomains": [], "frameDomains": []}
+            }),
+        );
+        let html = ResourceContents::text(include_str!("mcp_review.html"), REVIEW_URI)
+            .with_mime_type(REVIEW_MIME)
+            .with_meta(meta);
+        Ok(ReadResourceResponse::Complete(ReadResourceResult::new(
+            vec![html],
+        )))
+    }
+
     async fn list_tools(
         &self,
         _request: Option<rmcp::model::PaginatedRequestParams>,
         context: RequestContext<RoleServer>,
     ) -> Result<rmcp::model::ListToolsResult, McpError> {
         let caller = Self::caller(&context);
-        Ok(list_with_pins(&self.config, self.tool_router.list_all(), caller.user.as_ref(), &context).await)
+        let mut tools = self.tool_router.list_all();
+        if let Some(tool) = tools.iter_mut().find(|t| t.name == "screenshot") {
+            let meta = tool.meta.get_or_insert_with(rmcp::model::MetaObject::new);
+            meta.0.insert(
+                "ui".into(),
+                serde_json::json!({"resourceUri": REVIEW_URI, "visibility": ["model"]}),
+            );
+            meta.0.insert(
+                "openai/outputTemplate".into(),
+                serde_json::json!(REVIEW_URI),
+            );
+        }
+        Ok(list_with_pins(&self.config, tools, caller.user.as_ref(), &context).await)
     }
 
     async fn call_tool(
@@ -2494,7 +2559,7 @@ impl ServerHandler for PageHost {
     }
 
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().enable_resources().build())
             .with_protocol_version(ProtocolVersion::LATEST_WITH_INITIALIZE)
             .with_server_info(Implementation::new("toolsite", env!("CARGO_PKG_VERSION")))
             .with_instructions(

@@ -408,7 +408,7 @@ fn connect_ai(base: Option<&str>, first: bool) -> Markup {
                         p { "Add the MCP server, then sign in to Toolsite and review the permissions." }
                         details name="client" {
                             summary { "Claude" }
-                            p { "Open Settings → Connectors → Add custom connector. Name it Toolsite and paste the URL above." }
+                            p { "In Customize → Connectors, add a custom connector named Toolsite. Paste the URL above and choose OAuth." }
                         }
                         details name="client" {
                             summary { "Claude Code" }
@@ -421,8 +421,12 @@ fn connect_ai(base: Option<&str>, first: bool) -> Markup {
                             code { "codex mcp add toolsite --url " (url) }
                         }
                         details name="client" {
+                            summary { "Antigravity" }
+                            p { "Install the " a href="https://docs.toolsite.ai/plugins/#antigravity" rel="noreferrer" { "Toolsite plugin" } ", enable it and paste the URL above into Toolsite connector URL." }
+                        }
+                        details name="client" {
                             summary { "ChatGPT" }
-                            p { "In Settings → Apps, create a custom app using the URL above and OAuth. Enable it in your chat. Publishing needs a workspace with developer mode and write tools." }
+                            p { "In Plugins, add a custom MCP server named Toolsite. Paste the URL above and choose OAuth. Create and install the plugin, then select @Toolsite in chat. Some workspaces use Settings → Apps instead." }
                         }
                     }
                     section {

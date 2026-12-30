@@ -43,3 +43,13 @@ On the web, use **Plugins → Skills → +** to upload the extracted `skills/too
 > List the Toolsite projects I can edit. Don't change anything.
 
 Check that the assistant actually calls Toolsite. A new site may have an empty project list. If the tools are available, [publish a coffee calculator](getting-started.md#publish-a-coffee-calculator).
+
+## Point at a change
+
+On a Toolsite server built from the current source with [screenshots enabled](reference.md#looking-at-what-you-built), try this after publishing.
+
+> Show me a screenshot of the coffee calculator so I can point out a change.
+
+In clients that render MCP Apps, select a spot on the screenshot and type a request such as “Put the unit selector here.” **Ask for change** sends the app name, page path, pixel coordinates and your text to the conversation. If the client doesn’t support follow-up messages, choose **Copy request** and paste it into chat.
+
+The preview is a snapshot. **Open app** opens the actual site when the client permits links. Other clients get the regular screenshot. Images can contain private data, so check what your assistant is allowed to see before requesting one. The review panel itself has no publishing controls. Your assistant’s normal tool permissions still apply.

@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Toolsite review</title>
+<style>
+  :root { color-scheme: light dark; font: 14px/1.45 system-ui, sans-serif; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 14px; background: light-dark(#fffdf7,#1e1e1c); }
+  header, footer { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  strong { margin-right: auto; overflow-wrap: anywhere; }
+  strong::before { content: ""; display: inline-block; background: #ff672d; width: 12px; height: 12px; margin-right: 8px; transform: skew(-14deg); }
+  #frame { max-height: 420px; overflow: auto; border: 1px solid #8886; border-radius: 10px; }
+  #target { display: block; position: relative; padding: 0; border: 0; width: 100%; cursor: crosshair; }
+  img { display: block; width: 100%; }
+  #pin { position: absolute; pointer-events: none; width: 20px; height: 20px; transform: translate(-50%,-50%); border: 3px solid white; border-radius: 50%; background: #fb5a16; box-shadow: 0 0 0 2px #222, 0 2px 8px #0006; }
+  button, textarea { font: inherit; color: inherit; background: transparent; padding: 9px 12px; border-radius: 8px; border: 1px solid #8888; }
+  button { cursor: pointer; font-weight: 600; }
+  button:focus-visible, textarea:focus-visible { outline: 3px solid #f46a29; outline-offset: -3px; }
+  button:disabled { opacity: .55; cursor: default; }
+  textarea { width: 100%; display: block; margin: 6px 0 10px; resize: vertical; }
+  label { display: block; margin-top: 12px; font-weight: 600; }
+  p { margin: 8px 0; font-size: 13px; }
+  p:empty { display: none; }
+  #send { background: light-dark(#20201c,#faf9f6); color: light-dark(white,#171717); }
+  #clear { margin-left: auto; }
+  [hidden] { display: none !important; }
+</style>
+<header><strong id="title">Toolsite</strong><button id="open" hidden>Open app ↗</button></header>
+<p id="hint" role="status">Waiting for the screenshot…</p>
+<main hidden>
+  <div id="frame">
+    <button id="target" aria-label="Mark a spot on the screenshot. Use arrow keys to adjust." aria-describedby="hint">
+      <img alt="App screenshot" draggable="false"><span id="pin" hidden></span>
+    </button>
+  </div>
+  <label for="change">What should change?</label>
+  <textarea id="change" rows="2" maxlength="4000" placeholder="Move this button next to Export"></textarea>
+  <footer>
+    <button id="send" disabled hidden>Ask for change</button>
+    <button id="copy" disabled>Copy request</button>
+    <button id="clear" hidden>Clear pin</button>
+  </footer>
+  <p role="status" id="status"></p>
+  <textarea id="manual" hidden rows="4" aria-label="Request to copy" readonly></textarea>
+</main>
+<script>
+  // MCP Apps bridge. Only the embedding host may supply tool results.
+  const $ = selector => document.querySelector(selector);
+  const img = $("img"), pin = $("#pin"), change = $("#change"), statusLine = $("#status");
+  const send = $("#send"), copy = $("#copy"), manual = $("#manual");
+  let origin, capabilities, app, url, point, pending, timer, nextId = 1;
+  const post = message => parent.postMessage({jsonrpc:"2.0", ...message}, origin && origin !== "null" ? origin : "*");
+  const notify = (method, params = {}) => post({method, params});
+  const resize = new ResizeObserver(() => notify("ui/notifications/size-changed", {height:document.body.offsetHeight}));
+  function update() {
+    send.disabled = !!pending || !change.value.trim();
+    copy.disabled = !change.value.trim();
+    manual.hidden = true;
+    statusLine.textContent = "";
+  }
+  function mark(x, y) {
+    point = x == null ? null : {x:Math.max(0,Math.min(1,x)), y:Math.max(0,Math.min(1,y))};
+    pin.hidden = $("#clear").hidden = !point;
+    if (point) {
+      pin.style.left = point.x*100 + "%";
+      pin.style.top = point.y*100 + "%";
+    }
+    $("#hint").textContent = point
+      ? "Marked " + Math.round(point.x*100) + "% from the left, " + Math.round(point.y*100) + "% from the top."
+      : "Select a spot on the screenshot or describe a change to the whole page.";
+    update();
+  }
+  $("#target").onclick = e => {
+    const r = img.getBoundingClientRect();
+    if (e.detail) mark((e.clientX-r.left)/r.width, (e.clientY-r.top)/r.height);
+    else if (!point) mark(.5,.5);
+  };
+  $("#target").onkeydown = e => {
+    const delta = {ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[e.key];
+    if (!delta) return;
+    e.preventDefault();
+    mark((point?.x ?? .5)+delta[0]*.01, (point?.y ?? .5)+delta[1]*.01);
+    pin.scrollIntoView({block:"nearest"});
+  };
+  $("#clear").onclick = () => mark();
+  change.oninput = update;
+  function request() {
+    const w = img.naturalWidth, h = img.naturalHeight;
+    const where = point ? " at pixel (" + Math.round(point.x*(w-1)) + ", " + Math.round(point.y*(h-1)) +
+      ") from the top left of the " + w + " × " + h + " screenshot" : "";
+    return "For Toolsite " + JSON.stringify(app) + where + ": " + change.value.trim() +
+      "\nShow me the revised screenshot. Ask before publishing.";
+  }
+  copy.onclick = async () => {
+    const text = request();
+    try {
+      await navigator.clipboard.writeText(text);
+      statusLine.textContent = "Copied. Paste the request into your chat.";
+    } catch {
+      manual.hidden = false;
+      manual.value = text;
+      manual.select();
+      statusLine.textContent = "Copy this request into your chat.";
+    }
+  };
+  function complete(message) {
+    clearTimeout(timer);
+    pending = null;
+    update();
+    statusLine.textContent = message;
+  }
+  send.onclick = () => {
+    if (send.disabled || send.hidden) return;
+    pending = ++nextId;
+    update();
+    statusLine.textContent = "Sending…";
+    post({id:pending, method:"ui/message", params:{role:"user", content:[{type:"text",text:request()}]}});
+    timer = setTimeout(() => complete("No confirmation. Check the chat before sending again."), 15000);
+  };
+  $("#open").onclick = () => post({id:++nextId, method:"ui/open-link", params:{url}});
+  function render(result) {
+    $("main").hidden = $("#open").hidden = true;
+    const image = result.content?.find(block => block.type === "image" && ["image/png","image/jpeg"].includes(block.mimeType));
+    const review = result._meta?.["toolsite/review"];
+    if (!image || result.isError) {
+      $("#hint").textContent = "No screenshot available. Check the tool response in chat.";
+      return;
+    }
+    app = review ? {app:review.app, path:review.path} : "the app in the last screenshot";
+    $("#title").textContent = review ? review.app + (review.path === "/" ? "" : review.path) : "Toolsite";
+    url = review?.url;
+    $("#open").hidden = !(capabilities.openLinks && url?.startsWith("https://"));
+    send.hidden = !capabilities.message?.text;
+    img.onload = () => {
+      $("main").hidden = false;
+      mark();
+    };
+    img.onerror = () => $("#hint").textContent = "The screenshot could not be displayed.";
+    img.src = "data:" + image.mimeType + ";base64," + image.data;
+  }
+  window.addEventListener("message", e => {
+    const m = e.data;
+    if (e.source !== parent || m?.jsonrpc !== "2.0") return;
+    if (!capabilities) {
+      if (m.id !== 1 || !m.result?.hostCapabilities) return;
+      origin = e.origin;
+      capabilities = m.result.hostCapabilities;
+      notify("ui/notifications/initialized");
+      resize.observe(document.body);
+      return;
+    }
+    if (origin !== e.origin) return;
+    if (m.method === "ui/notifications/tool-result") render(m.params);
+    if (m.method === "ui/resource-teardown") {
+      resize.disconnect();
+      clearTimeout(timer);
+      post({id:m.id,result:{}});
+    }
+    if (pending && m.id === pending && !m.method) {
+      complete(m.error || m.result?.isError ? "Couldn’t send. Copy the request into chat." : "Request sent to chat.");
+    }
+  });
+  if (parent !== window) post({id:1, method:"ui/initialize", params:{
+    appInfo:{name:"Toolsite review", version:"1.0.0"}, appCapabilities:{}, protocolVersion:"2026-01-26"
+  }});
+</script>
+</html>
