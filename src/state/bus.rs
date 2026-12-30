@@ -470,3 +470,32 @@ pub async fn start(site: &Arc<Config>) -> Result<(), String> {
     });
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn authentication_covers_origin_order_and_payload() {
+        let keys = Keys::new(&[42; 32]);
+        let packet = keys.sign("runner", 5, "!digest");
+        assert_eq!(keys.verify(&packet), Some(("runner", 5, "!digest")));
+        assert!(keys.verify(&packet.replace("runner", "another")).is_none());
+        assert!(keys.verify(&packet.replace(":5:", ":4:")).is_none());
+        assert!(keys.verify(&packet.replace("!digest", "!other")).is_none());
+        assert!(Keys::new(&[7; 32]).verify(&packet).is_none());
+        assert!(keys.verify("unsigned").is_none());
+    }
+
+    #[tokio::test]
+    async fn memory_subscribers_see_one_event_each() {
+        let bus = Bus::memory();
+        let mut first = bus.subscribe();
+        let mut second = bus.subscribe();
+        bus.publish(Event::JobsChanged { app: "jobs".into() }).unwrap();
+        for subscriber in [&mut first, &mut second] {
+            assert!(matches!(subscriber.try_recv(), Ok(Event::JobsChanged { app }) if app == "jobs"));
+            assert!(subscriber.try_recv().is_err());
+        }
+    }
+}

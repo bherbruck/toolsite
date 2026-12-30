@@ -223,3 +223,72 @@ async fn a_fresh_directory_opened_on_postgres_belongs_to_postgres_after() {
     drop(backend);
     drop_database(&name).await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs TOOLSITE_TEST_DATABASE_URL; scripts/test-postgres.sh starts one"]
+async fn postgres_bus_routes_app_scoped_messages_and_invalidates_live_sockets() {
+    use std::time::Duration;
+    use tokio::time::timeout;
+    use toolsite::{
+        Config,
+        content::catalog,
+        runtime::connections::{Message, Outgoing, MAX_MESSAGE_BYTES},
+        state::bus,
+    };
+
+    let (url, database) = fresh_database().await;
+    let pg = Arc::new(pg::connect(&url, 4).await.unwrap());
+    pg::migrate(&pg.pool, pg::LADDERS).await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let site = || {
+        let runner = Arc::new(Runner::new(&["control", "worker"], "default", None, 8081));
+        let mut config = Config::local(dir.path().to_owned(), "test");
+        config.stores = Stores::new(Backend::Postgres(pg.clone()), Some(runner), Some(KEY)).unwrap();
+        Arc::new(config)
+    };
+    let a = site();
+    let b = site();
+    bus::start(&a).await.unwrap();
+    bus::start(&b).await.unwrap();
+    let (socket, mut frames) = b.connections.register("board", Some("alice")).unwrap();
+    b.connections.accept("board", &socket.id);
+    assert!(socket.id.starts_with(&format!("{}.", b.stores.runner.as_ref().unwrap().id)));
+    let (other, mut untouched) = b.connections.register("other", None).unwrap();
+    b.connections.accept("other", &other.id);
+    b.connections.subscribe("other", &other.id, "news").unwrap();
+
+    // A database notification alone cannot tell a holder to drop a socket.
+    let client = pg.pool.get().await.unwrap();
+    client.batch_execute("NOTIFY toolsite_bus_v1, 'not a signed runner message'").await.unwrap();
+    let sender = a.connections.clone();
+    let id = socket.id.clone();
+    let large = Message::Binary(vec![255; MAX_MESSAGE_BYTES]);
+    let expected = large.clone();
+    tokio::task::spawn_blocking(move || {
+        assert!(sender.subscribe("board", &id, "user:bob").is_err());
+        sender.subscribe("board", &id, "news").unwrap();
+        assert_eq!(sender.publish("board", "news", large, None).unwrap(), 0);
+        sender.unsubscribe("board", &id, "news").unwrap();
+        sender.publish("board", "news", Message::Text("miss".into()), None).unwrap();
+        sender.send("board", &id, Message::Text("direct".into()), None).unwrap();
+        sender.state_set("board", &id, "key", Some("private".into())).unwrap();
+        assert_eq!(sender.state_get("board", &id, "key").as_deref(), Some("private"));
+        assert_eq!(sender.state_get("other", &id, "key"), None);
+        assert!(sender.close("other", &id, None).is_err());
+    }).await.unwrap();
+    assert_eq!(frames.try_recv().unwrap(), Outgoing::Message(expected));
+    assert_eq!(frames.try_recv().unwrap(), Outgoing::Message(Message::Text("direct".into())));
+    assert!(frames.try_recv().is_err());
+    let spill: i64 = client.query_one("SELECT count(*) FROM state.bus_spill", &[]).await.unwrap().get(0);
+    assert!(spill > 0);
+
+    catalog::update_meta(&a, "board", |meta| { meta.hidden = true; Ok(()) }).await.unwrap();
+    assert_eq!(timeout(Duration::from_secs(5), frames.recv()).await.unwrap(), Some(Outgoing::Close));
+    assert!(untouched.try_recv().is_err());
+    let sender = a.connections.clone();
+    let id = other.id.clone();
+    tokio::task::spawn_blocking(move || sender.close("other", &id, None)).await.unwrap().unwrap();
+    assert_eq!(untouched.try_recv().unwrap(), Outgoing::Close);
+    drop((client, a, b, socket, other, pg));
+    drop_database(&database).await;
+}
