@@ -22,10 +22,21 @@ Run Docker and your agent on the same computer.
 
 ### On a server
 
-[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/new/template/TrkPi9)
-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/bherbruck/toolsite)
+The Railway and Render buttons open deployment templates. Review costs before confirming. The other buttons take you to setup instructions or downloads.
 
-[Railway](deploy/railway/README.md) creates Toolsite, two private PostgreSQL services and a bucket. [Render](deploy/README.md#render) uses one paid service with persistent storage. Review costs before deploying.
+[![Deploy to Railway](assets/brand/deploy/railway.svg)](https://railway.com/new/template/TrkPi9)
+[![Deploy to Render](assets/brand/deploy/render.svg)](https://render.com/deploy?repo=https://github.com/bherbruck/toolsite)
+[![Deploy to Vercel](assets/brand/deploy/vercel.svg)](deploy/vercel/README.md#deploy)
+
+[![Deploy to Fly.io](assets/brand/deploy/fly.svg)](deploy/README.md#flyio)
+[![Deploy to Coolify](assets/brand/deploy/coolify.svg)](deploy/README.md#coolify)
+[![Deploy to Dokploy](assets/brand/deploy/dokploy.svg)](deploy/README.md#dokploy)
+
+[![Deploy to Kubernetes](assets/brand/deploy/helm.svg)](deploy/README.md#kubernetes)
+[![Deploy to Docker/VPS](assets/brand/deploy/compose.svg)](deploy/README.md#docker-compose)
+[![Download binaries](assets/brand/deploy/downloads.svg)](deploy/README.md#native-downloads)
+
+Choose [Railway](deploy/railway/README.md) for separate PostgreSQL databases for Toolsite and your apps, or [Render](deploy/README.md#render) for one service with a persistent disk. **Vercel** runs the HTTP server with external PostgreSQL. It doesn't support local SQLite apps or background schedules.
 
 To have your agent deploy Toolsite, give it this prompt.
 

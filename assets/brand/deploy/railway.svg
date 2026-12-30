@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="111" height="36" viewBox="0 0 111 36">
-  <title>Railway</title>
-  <rect x=".5" y=".5" width="110" height="35" rx="8" fill="#191816" stroke="#4d4943"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="226" height="36" viewBox="0 0 226 36">
+  <title>Deploy to Railway</title>
+  <rect x=".5" y=".5" width="225" height="35" rx="8" fill="#191816" stroke="#4d4943"/>
   <path transform="translate(13 9) scale(.75)" d="M6 17h-1a4 4 0 0 1 0-8 7 7 0 0 1 14 0 4 4 0 0 1 0 8h-1M12 21V10m-4 4 4-4 4 4" fill="none" stroke="#ff713c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-  <text x="39" y="23" font-family="Arial, sans-serif" font-size="14" font-weight="600" fill="#fffaf2">Railway</text>
+  <text x="39" y="23" font-family="Arial, sans-serif" font-size="14" font-weight="600" fill="#fffaf2">Deploy to Railway</text>
 </svg>

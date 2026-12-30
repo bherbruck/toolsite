@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="226" height="36" viewBox="0 0 226 36">
+  <title>Deploy to Dokploy</title>
+  <rect x=".5" y=".5" width="225" height="35" rx="8" fill="#191816" stroke="#4d4943"/>
+  <path transform="translate(13 9) scale(.75)" d="M3 6h18v12H3zM7 10l2 2-2 2m5 0h5" fill="none" stroke="#ff713c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="39" y="23" font-family="Arial, sans-serif" font-size="14" font-weight="600" fill="#fffaf2">Deploy to Dokploy</text>
+</svg>

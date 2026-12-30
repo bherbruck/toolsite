@@ -19,14 +19,13 @@ git clone https://github.com/bherbruck/toolsite.git
 cd toolsite
 ```
 
-Check that the Compose project name and port are free. Pick different values if needed. Run the following from the repository root in the same shell. The [local Compose file](../deploy/docker/compose.yml) binds only to the computer's loopback interface. A first build compiles Rust and can take a while.
+Check that the Compose project name and port are free. Pick different values if needed. Run the following from the repository root in the same shell. The [local Compose file](../deploy/docker/compose.yml) binds only to the computer's loopback interface. Use the prebuilt release image.
 
 ```sh
 export COMPOSE_PROJECT_NAME=toolsite-local
 export PORT=8080
 export TOOLSITE_BASE_URL="http://localhost:$PORT"
-export TOOLSITE_IMAGE=toolsite:local
-docker build -t "$TOOLSITE_IMAGE" .
+export TOOLSITE_IMAGE=ghcr.io/bherbruck/toolsite:v0.1.0
 docker compose -f deploy/docker/compose.yml up -d --wait
 docker compose -f deploy/docker/compose.yml port toolsite 8080
 ```
@@ -40,9 +39,11 @@ Go to [check the installation](#check-the-installation).
 Use an authorized session on the chosen server or hosting platform. Keep passwords, private keys and provider credentials in the user's terminal or the provider's secret store. Pick one path.
 
 - **A server with Docker.** Follow the [Compose instructions](../deploy/README.md#docker-compose) on the remote host. Set the base URL to the external HTTPS origin without a path. Forward HTTPS to the loopback port through a reverse proxy on that host. Preserve the original Host header and support WebSocket upgrades.
-- **A hosting provider.** Use [Railway](../deploy/railway/README.md), [Render](../deploy/README.md#render), [Fly.io](../deploy/README.md#flyio), [Coolify or Dokploy](../deploy/README.md#coolify-and-dokploy), or [Kubernetes](../deploy/README.md#kubernetes). Use a source build if a published image is unavailable. Do not invent a template URL.
+- **Railway or Render.** Open the [Railway template](https://railway.com/new/template/TrkPi9) or the [Render Blueprint](https://render.com/deploy?repo=https://github.com/bherbruck/toolsite). Confirm the project, region and cost with the user. See [Railway](../deploy/railway/README.md) or [Render](../deploy/README.md#render) for storage and sign-in.
+- **Other platforms.** Follow the [Fly.io](../deploy/README.md#flyio), [Coolify](../deploy/README.md#coolify), [Dokploy](../deploy/README.md#dokploy) or [Kubernetes](../deploy/README.md#kubernetes) instructions. Use the pinned release unless the user needs [worker pools](../deploy/helm/README.md#autoscaling-worker-pools).
+- **Vercel.** Follow the [HTTP server guide](../deploy/vercel/README.md#deploy). Use external PostgreSQL and durable object storage. Choose a different provider if apps need local SQLite or background schedules.
 
-Run one instance, mount persistent storage at `/data`, and configure the platform's health check at `/healthz`. Set `TOOLSITE_BASE_URL` to the final HTTPS origin, for example `https://tools.example.com`. For Render's assigned domain, leave it unset so Toolsite uses `RENDER_EXTERNAL_URL`. Verify TLS before inviting anyone. Keep the app default restricted and administrator MFA enabled. Do not create shared logins or static publishing tokens. For publishers who do not fully trust each other, set up [separate app origins](reference.md#subdomain-mode) first.
+For a standard single-server install, run one instance and mount persistent storage at `/data`. Vercel and worker pools have their own storage requirements. Configure the platform's health check at `/healthz`. Set `TOOLSITE_BASE_URL` to the final HTTPS origin, for example `https://tools.example.com`. For Render's assigned domain, leave it unset so Toolsite uses `RENDER_EXTERNAL_URL`. Verify TLS before inviting anyone. Keep the app default restricted and administrator MFA enabled. Do not create shared logins or static publishing tokens. For publishers who do not fully trust each other, set up [separate app origins](reference.md#subdomain-mode) first.
 
 ## Check the installation
 

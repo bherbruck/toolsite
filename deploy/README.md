@@ -1,50 +1,63 @@
 # Deploy Toolsite
 
-Run **one server with a persistent volume**. Toolsite keeps accounts, apps and their SQLite databases in `/data` inside the container. Even sites that use Postgres for platform state still need that volume for app databases.
+For a new team site, start with **one server and a persistent volume**. The v0.1.0 container uses `/data` for accounts, apps and SQLite databases. Keep that volume even if PostgreSQL stores platform data, since apps can still use SQLite. [Vercel](vercel/README.md#deploy) requires external storage and runs without local SQLite or background schedules.
 
 | Where | Start here |
 | --- | --- |
-| Local machine or VPS | [Docker Compose](#docker-compose) |
-| Railway | [Deploy with PostgreSQL](railway/README.md) or [use one service](railway/README.md#single-service-alternative) |
-| Coolify or Dokploy | [Compose behind the platform proxy](#coolify-and-dokploy) |
-| Fly.io | [Fly Machine and volume](#flyio) |
+| Railway | [Deploy with PostgreSQL](https://railway.com/new/template/TrkPi9) · [First sign-in](railway/README.md#first-sign-in) · [Single service](railway/README.md#single-service-alternative) |
 | Render | [Blueprint with a disk](#render) |
-| Kubernetes | [Helm chart](#kubernetes) |
+| Vercel | [HTTP server with external PostgreSQL](vercel/README.md#deploy) |
+| Fly.io | [Fly Machine and volume](#flyio) |
+| Coolify | [Compose with a generated domain and key](#coolify) |
+| Dokploy | [Compose behind the platform proxy](#dokploy) |
+| Kubernetes | [Helm chart](#kubernetes) · [Autoscaling worker pools](helm/README.md#autoscaling-worker-pools) |
+| Local machine or VPS | [Docker Compose](#docker-compose) |
 | Linux, macOS or Windows | [Server and CLI downloads](#native-downloads) |
 
 For a new installation, choose one public HTTPS origin such as `https://tools.example.com`. Use it without a trailing slash for `TOOLSITE_BASE_URL`. The Render Blueprint picks up its assigned origin automatically. Your assistant must be able to reach it. Apps inherit restricted access by default. These quick starts share one browser origin, so give publishing rights only to trusted people. See [separate app origins](../docs/reference.md#subdomain-mode) before inviting untrusted publishers.
 
 ## Docker Compose
 
-From the root of a checkout, with Docker Compose v2 and a local HTTPS proxy, run the following commands. Replace the host and email.
+In an empty directory on a host with Docker Compose v2, download the [release file](https://github.com/bherbruck/toolsite/releases/download/v0.1.0/compose.yml). Replace the host and email in the commands below. For a local trial, set the base URL to `http://localhost:8080`.
 
 ```sh
+curl -fL https://github.com/bherbruck/toolsite/releases/download/v0.1.0/compose.yml -o compose.yml
 export TOOLSITE_BASE_URL=https://tools.example.com
-docker build -t toolsite:local .
-export TOOLSITE_IMAGE=toolsite:local
-docker compose -f deploy/docker/compose.yml up -d --wait
-docker compose -f deploy/docker/compose.yml exec toolsite toolsite user add you@example.com --admin
+docker compose up -d --wait
+docker compose exec toolsite toolsite user add you@example.com --admin
 ```
 
-Route your proxy to `127.0.0.1:8080`. The [Compose file](docker/compose.yml) publishes only on loopback. For a workstation-only trial you can use `http://localhost:8080` as the base URL.
+The [Compose file](docker/compose.yml) pulls `ghcr.io/bherbruck/toolsite:v0.1.0` and publishes only on loopback. For a team site, forward HTTPS to `127.0.0.1:8080` from a reverse proxy on the same host. Preserve the Host header and support WebSocket upgrades. [Finish signing in](#first-sign-in) with the link printed by the last command.
 
-**After a release is published**, you can skip the build. Download the versioned `compose.yml` from [GitHub Releases](https://github.com/bherbruck/toolsite/releases), set the base URL, and run `docker compose up -d --wait` in its directory. The download pins that release's image. The in-repo file defaults to `ghcr.io/bherbruck/toolsite:latest`. Keep the same Compose project name and volume on upgrades.
+Keep the same directory, Compose project name and volume on upgrades. Export the same base URL when you return to manage the service, or save it in `.env` beside `compose.yml`.
 
 ## Coolify and Dokploy
 
-Create a Docker Compose resource and paste [the proxy-ready Compose file](paas/compose.yml). In Coolify, assign your domain to the `toolsite` service on port `8080`. In Dokploy, add a domain targeting service `toolsite`, container port `8080`. Enable HTTPS in your platform.
+Both configurations run one container with a persistent named volume at `/data`. The platform's proxy handles HTTPS. Leave port 8080 private.
 
-Set `TOOLSITE_BASE_URL` to that origin and `TOOLSITE_IMAGE` to a published image tag or digest. Keep the named volume at `/data`, deploy one instance, and use its terminal to [create the first admin](#first-sign-in).
+### Coolify
+
+1. Create a **Docker Compose** service and paste [coolify.yml](paas/coolify.yml).
+2. Choose an HTTPS domain for `toolsite` on port `8080`. Coolify supplies the site URL and generates a secret key. Save a private backup of that key.
+3. Deploy, open the container's terminal and [create the first admin](#first-sign-in).
+
+### Dokploy
+
+1. Create a **Compose** service. Choose the raw editor and paste [compose.yml](paas/compose.yml).
+2. Under **Domains**, add your host for the `toolsite` service, container port `8080`, with HTTPS enabled. Under **Environment**, set `TOOLSITE_BASE_URL` to that origin, such as `https://tools.example.com`.
+3. Deploy, open the container's terminal and [create the first admin](#first-sign-in). Toolsite saves its generated encryption key on the volume.
 
 ## Fly.io
 
-Use a unique app name. The [Fly config](fly/fly.toml) targets Chicago and the published GHCR image. Keep the region and volume together. Pin a version in `[build]` for predictable upgrades.
+Install the [Fly CLI](https://fly.io/docs/flyctl/install/), sign in and choose a unique app name. The [Fly config](fly/fly.toml) pulls the prebuilt image and targets Chicago. If you change regions, change both `primary_region` and the volume region. Run these commands in an empty directory.
 
 ```sh
+fly auth login
+curl -fL https://raw.githubusercontent.com/bherbruck/toolsite/main/deploy/fly/fly.toml -o fly.toml
 APP=your-unique-toolsite-name
 fly apps create "$APP"
 fly volumes create toolsite_data --app "$APP" --region ord --size 5
-fly deploy --app "$APP" --config deploy/fly/fly.toml --ha=false \
+fly deploy --app "$APP" --config fly.toml --ha=false \
   --env "TOOLSITE_BASE_URL=https://$APP.fly.dev"
 fly ssh console --app "$APP"
 ```
@@ -53,7 +66,7 @@ Run the [admin command](#first-sign-in) in that shell. Keep the base URL on futu
 
 ## Render
 
-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/bherbruck/toolsite)
+[![Deploy to Render](../assets/brand/deploy/render.svg)](https://render.com/deploy?repo=https://github.com/bherbruck/toolsite)
 
 The [Blueprint](../render.yaml) uses a paid Standard web service and a 5 GB disk at `/data`. Review the price before confirming. Render assigns an HTTPS address automatically. For a custom domain, set `TOOLSITE_BASE_URL` to its HTTPS origin and restart the service.
 
@@ -64,7 +77,7 @@ Once the service is healthy, open **Shell** in the Render dashboard and [create 
 The [Helm chart](helm/toolsite/) provides a ClusterIP Service, a single Deployment using `Recreate`, and a retained 5 GiB claim. Use a cluster with a default storage class or supply `--set storage.storageClass=NAME`. Route HTTPS through your ingress controller to `my-tools-toolsite:8080`.
 
 ```sh
-helm upgrade --install my-tools deploy/helm/toolsite \
+helm upgrade --install my-tools https://github.com/bherbruck/toolsite/releases/download/v0.1.0/toolsite-0.1.0.tgz \
   --set-string baseUrl=https://tools.example.com
 kubectl rollout status deployment/my-tools-toolsite
 kubectl exec -it deployment/my-tools-toolsite -- toolsite user add you@example.com --admin
@@ -72,15 +85,19 @@ kubectl exec -it deployment/my-tools-toolsite -- toolsite user add you@example.c
 
 The chart uses the published image matching its app version. Override `image.repository` and `image.tag` to use your own build. Use `storage.existingClaim` for an existing volume writable by UID 10001. Use `existingSecret` to read `TOOLSITE_SECRET_KEY` from a Secret in the same namespace. Uninstalling retains the claim. To reattach it on reinstall set `storage.existingClaim=my-tools-toolsite`.
 
+To run apps in separate [autoscaling worker pools](helm/README.md#autoscaling-worker-pools), use the worker guide and a worker-capable build. The v0.1.0 release above runs a single server.
+
 ## Native downloads
 
-Choose your archive from [GitHub Releases](https://github.com/bherbruck/toolsite/releases). Before the first release, use the [source build](../docs/getting-started.md#start-a-site). [Verify your download](../docs/releases.md#verify-a-download) before running it.
+[Verify your download](../docs/releases.md#verify-a-download) against the [v0.1.0 release](https://github.com/bherbruck/toolsite/releases/tag/v0.1.0) before running it.
 
 | Machine | Server | Publishing CLI |
 | --- | --- | --- |
-| Linux x64 or ARM64 | `linux-amd64` or `linux-arm64` | Same suffix |
-| Mac with Apple Silicon or Intel | `macos-arm64` or `macos-amd64` | Same suffix |
-| Windows x64 | Docker Desktop or Linux under WSL2 | `windows-amd64.zip` |
+| Linux x64 | [Server .tar.gz](https://github.com/bherbruck/toolsite/releases/download/v0.1.0/toolsite-server-v0.1.0-linux-amd64.tar.gz) | [CLI .tar.gz](https://github.com/bherbruck/toolsite/releases/download/v0.1.0/toolsite-cli-v0.1.0-linux-amd64.tar.gz) |
+| Linux ARM64 | [Server .tar.gz](https://github.com/bherbruck/toolsite/releases/download/v0.1.0/toolsite-server-v0.1.0-linux-arm64.tar.gz) | [CLI .tar.gz](https://github.com/bherbruck/toolsite/releases/download/v0.1.0/toolsite-cli-v0.1.0-linux-arm64.tar.gz) |
+| Mac with Apple Silicon | [Server .tar.gz](https://github.com/bherbruck/toolsite/releases/download/v0.1.0/toolsite-server-v0.1.0-macos-arm64.tar.gz) | [CLI .tar.gz](https://github.com/bherbruck/toolsite/releases/download/v0.1.0/toolsite-cli-v0.1.0-macos-arm64.tar.gz) |
+| Mac with Intel | [Server .tar.gz](https://github.com/bherbruck/toolsite/releases/download/v0.1.0/toolsite-server-v0.1.0-macos-amd64.tar.gz) | [CLI .tar.gz](https://github.com/bherbruck/toolsite/releases/download/v0.1.0/toolsite-cli-v0.1.0-macos-amd64.tar.gz) |
+| Windows x64 | [Docker Desktop or WSL2](#docker-compose) | [CLI .zip](https://github.com/bherbruck/toolsite/releases/download/v0.1.0/toolsite-cli-v0.1.0-windows-amd64.zip) |
 
 Linux builds target Ubuntu 24.04 or compatible glibc systems. The Linux CLI also needs OpenSSL 3. Use a separate extraction directory for each archive. The macOS and Windows builds have release-level signatures. They do not carry Apple notarization or Windows Authenticode signatures.
 
