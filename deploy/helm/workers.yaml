@@ -1,7 +1,7 @@
 # Example for a fresh site. See README.md for the Secret and rollout steps.
 existingSecret: toolsite-storage
 image:
-  tag: railway-0d0b35547b7907c02c33c86e24d6a4e37b589be7
+  tag: railway-762bcfd52065e354f210bb66864d5495fe905eab
 workers:
   enabled: true
   pools:

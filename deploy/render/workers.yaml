@@ -4,7 +4,7 @@ services:
   name: toolsite
   runtime: image
   image:
-    url: ghcr.io/bherbruck/toolsite:railway
+    url: ghcr.io/bherbruck/toolsite:railway-762bcfd52065e354f210bb66864d5495fe905eab
   region: oregon
   plan: standard
   envVars:
@@ -34,7 +34,7 @@ services:
   name: toolsite-workers
   runtime: image
   image:
-    url: ghcr.io/bherbruck/toolsite:railway
+    url: ghcr.io/bherbruck/toolsite:railway-762bcfd52065e354f210bb66864d5495fe905eab
   region: oregon
   plan: standard
   envVars:

@@ -30,14 +30,14 @@ Use verified TLS for both databases. If your bucket needs path-style URLs, add `
    ```sh
    docker run --rm --env-file /secure/toolsite.env \
      -e TOOLSITE_DATA_DIR=/tmp/toolsite \
-     ghcr.io/bherbruck/toolsite:railway-0d0b35547b7907c02c33c86e24d6a4e37b589be7 toolsite user add you@example.com --admin
+     ghcr.io/bherbruck/toolsite:railway-762bcfd52065e354f210bb66864d5495fe905eab toolsite user add you@example.com --admin
    ```
 
 3. Open the private setup link it prints. Connect your AI client to `https://tools.example.com/mcp` using your own domain. Apps share the site's browser origin, so give publishing access only to trusted authors.
 
 ### What runs here
 
-The Dockerfile and admin command use the same [prebuilt Linux image](https://github.com/bherbruck/toolsite/commit/0d0b35547b7907c02c33c86e24d6a4e37b589be7). Update both references together. The v0.1.0 release predates HTTP mode.
+The Dockerfile and admin command use the same [prebuilt Linux image](https://github.com/bherbruck/toolsite/commit/762bcfd52065e354f210bb66864d5495fe905eab). Update both references together. The v0.1.0 release predates HTTP mode.
 
 - Vercel can stop idle instances. Treat `/tmp/toolsite` as scratch space. The HTTP role runs no scheduled jobs, resident apps or extra port listeners.
 - For each app that uses SQL, add the following to `toolsite.toml` before its first migration.
@@ -47,5 +47,5 @@ The Dockerfile and admin command use the same [prebuilt Linux image](https://git
   engine = "postgres"
   ```
 
-- [WebSockets](https://vercel.com/docs/functions/websockets) require Fluid compute and close at the function duration limit. Clients must reconnect and resubscribe. Each socket stays on one instance and Toolsite does not coordinate sockets across instances.
+- [WebSockets](https://vercel.com/docs/functions/websockets) require Fluid compute and close at the function duration limit. Clients must reconnect and resubscribe. Each socket stays on one instance. [Live messages](https://github.com/bherbruck/toolsite/blob/main/docs/reference.md#runner-events) can reach other active instances through PostgreSQL. Budget one extra database connection per instance for the listener.
 - [Function limits](https://vercel.com/docs/functions/limitations) apply to uploads, including app publishes. Keep each request body under 4.5 MB.

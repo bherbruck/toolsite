@@ -4,7 +4,7 @@ kill_signal = "SIGTERM"
 kill_timeout = "30s"
 
 [build]
-  image = "ghcr.io/bherbruck/toolsite:railway"
+  image = "ghcr.io/bherbruck/toolsite:railway-762bcfd52065e354f210bb66864d5495fe905eab"
 
 [processes]
   web = "env TOOLSITE_ROLE=control,edge PORT=8080 toolsite"
