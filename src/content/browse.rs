@@ -422,7 +422,7 @@ fn connect_ai(base: Option<&str>, first: bool) -> Markup {
                         }
                         details name="client" {
                             summary { "Antigravity" }
-                            p { "Install the " a href="https://docs.toolsite.ai/plugins/#antigravity" rel="noreferrer" { "Toolsite plugin" } ", enable it and paste the URL above into Toolsite connector URL." }
+                            p { "Under Plugins → Installed → MCP Servers, choose Add MCP Server → Custom. Paste the URL above, keep OAuth on Automatic, then choose Add and Authenticate." }
                         }
                         details name="client" {
                             summary { "ChatGPT" }

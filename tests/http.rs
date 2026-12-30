@@ -3565,6 +3565,8 @@ async fn publishers_get_the_site_connector_and_a_first_prompt() {
     assert!(page.contains(r#"<code id="mcp-url">https://site.test/mcp</code>"#));
     assert!(page.contains(r#"data-copy="first-prompt""#));
     assert!(!page.contains("toolsite.ai/mcp"));
+    assert!(page.contains("Add MCP Server"));
+    assert!(!page.contains("Install the Toolsite plugin") && !page.contains("toolsite.ai/plugins/"));
 
     // Follow the guide with a publishing client, including the shell-free path.
     let token = mcp_token_for(&config, "editor@example.com", "correct horse").await;
