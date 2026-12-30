@@ -137,7 +137,8 @@ on them.
 2. Restore the cluster, catalog, volume and any bucket to an isolated
    environment. Check that `TOOLSITE_APPS_DATABASE_URL` points to the
    **restored database** before starting Toolsite. An empty database can
-   initialize successfully with a different namespace and no app data.
+   initialize successfully, but existing apps will fail to open because
+   their schema registrations are missing.
 3. Start one runner with the original site key and matching version.
    Block production routes and outbound integrations. Confirm a known
    record, a scoped read as its owner and a read as another account.

@@ -336,6 +336,21 @@ a site that stores its accounts in PostgreSQL. Keep one Toolsite runner.
    derives app logins from it and checks it when opening the apps database.
    Use a direct endpoint because identity belongs to a physical connection.
 
+#### Start a local app database with Docker Compose
+
+For local development, set `APPS_POSTGRES_PASSWORD` to the output of
+`openssl rand -hex 24` in your private `.env`. Use the same value in
+`TOOLSITE_APPS_DATABASE_URL` below and keep the site key described above.
+
+```dotenv
+TOOLSITE_APPS_DATABASE_URL=postgres://toolsite_apps:<apps-password>@app-postgres:5432/toolsite_apps?sslmode=disable
+```
+
+Run `docker compose --profile app-postgres up -d --build`. This starts
+a separate PostgreSQL 16 service with a persistent volume and no published
+database port. Add `--profile postgres` if you have also configured platform
+PostgreSQL and the bucket.
+
 #### Deploy a new app
 
 Choose the engine **before the first migration or SQL call**. Put this
@@ -379,7 +394,7 @@ database is disabled, PostgreSQL calls fail without creating a local file.
 #### SQL and operating limits
 
 - Use the same `db.query`, `db.batch`, scoped variants and `run_sql` APIs.
-  Write PostgreSQL SQL. Use `$1`, `$2` for bound scalar parameters. Toolsite
+  Use PostgreSQL syntax and `$1`, `$2` for bound scalar parameters. Toolsite
   also accepts `?` and `?1` placeholders. Use one style per statement.
   For generated IDs, use an identity column and `RETURNING id`.
 - Reads, row changes, CTEs and common schema migrations work. Toolsite
@@ -405,7 +420,8 @@ database is disabled, PostgreSQL calls fail without creating a local file.
 
 ### Postgres on Railway
 
-These steps cover platform state. For apps that select PostgreSQL, provision a separate service using [PostgreSQL for individual apps](#postgresql-for-individual-apps).
+These steps cover platform state. For apps that select PostgreSQL, provision
+a separate service using [PostgreSQL for individual apps](#postgresql-for-individual-apps).
 
 1. In the project, **+ New, Database, PostgreSQL**. Add a **Bucket** too if
    the service has none.
@@ -504,7 +520,7 @@ export TOOLSITE_URL=https://yourdomain.com TOOLSITE_TOKEN=<TOOLSITE_MCP_TOKEN>
 |---|---|
 | `toolsite init <name> [--react] [--spa] [--handler]` | Scaffolds an app with its base path set. The generated manifest leaves access unchanged. New apps inherit site and project rules. `--react` writes a Vite + React + Tailwind project that builds unmodified; `--handler` adds a wasm handler with its own database. |
 | `toolsite init <name> --example <example>` | Starts from a named example. Review its `toolsite.toml` before publishing since examples can explicitly set public access. `curl <site>/examples` lists them. Needs `--url` or `TOOLSITE_URL`, not a token. |
-| `toolsite deploy [dir] [--slug s]` | Runs the project's build, applies migrations and `toolsite.toml`, uploads the bundle, handler, notes and source, then fetches the page to check it. |
+| `toolsite deploy [dir] [--slug s]` | Runs the project's build, applies `toolsite.toml` and then migrations, uploads the bundle, handler, notes and source, then fetches the page to check it. |
 | `toolsite fetch` | Unpacks the project a previous deploy kept with the app, so a later session carries on. |
 | `toolsite sql <app> "<sql>" [--param v]` | Runs SQL against that app's database. Values are bound. |
 | `toolsite list [--all]` | What is published, newest first. |

@@ -61,6 +61,10 @@ services:
       #   TOOLSITE_BLOB_S3_SECRET_ACCESS_KEY=<password>
       #   TOOLSITE_BLOB_S3_PATH_STYLE=1
       # and set POSTGRES_PASSWORD to the same <password>.
+      # Optional independent app storage. With --profile app-postgres use:
+      # TOOLSITE_APPS_DATABASE_URL=postgres://toolsite_apps:<apps-password>@app-postgres:5432/toolsite_apps?sslmode=disable
+      # Set APPS_POSTGRES_PASSWORD to the same URL-safe password.
+      - TOOLSITE_APPS_DATABASE_URL=${TOOLSITE_APPS_DATABASE_URL:-}
       - DATABASE_URL=${DATABASE_URL:-}
       - TOOLSITE_SECRET_KEY=${TOOLSITE_SECRET_KEY:-}
       - TOOLSITE_BLOB_S3_ENDPOINT=${TOOLSITE_BLOB_S3_ENDPOINT:-}
@@ -71,6 +75,9 @@ services:
 
     # Started first when the postgres profile is on; ignored when it is off.
     depends_on:
+      app-postgres:
+        condition: service_healthy
+        required: false
       postgres:
         condition: service_healthy
         required: false
@@ -112,6 +119,23 @@ services:
       timeout: 3s
       retries: 20
 
+  # Dedicated cluster for apps that explicitly choose PostgreSQL.
+  app-postgres:
+    image: postgres:16
+    profiles: [app-postgres]
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=toolsite_apps
+      - POSTGRES_DB=toolsite_apps
+      - POSTGRES_PASSWORD=${APPS_POSTGRES_PASSWORD:-}
+    volumes:
+      - toolsite-app-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "toolsite_apps", "-d", "toolsite_apps"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
   # MinIO no longer publishes minio/minio on Docker Hub; Chainguard's build
   # is public.
   minio:
@@ -138,4 +162,5 @@ services:
 volumes:
   toolsite-data:
   toolsite-postgres:
+  toolsite-app-postgres:
   toolsite-minio:
