@@ -1,6 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="178" height="36" viewBox="0 0 178 36">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="183" height="40" viewBox="0 0 183 40">
   <title>Docker / VPS guide</title>
-  <rect x=".5" y=".5" width="177" height="35" rx="7" fill="#191816" stroke="#4d4943"/>
+  <rect x=".5" y=".5" width="182" height="39" rx="6" fill="#191816" stroke="#4d4943"/>
+  <g transform="translate(2 2)">
   <rect x="10" y="4" width="28" height="28" rx="6" fill="white"/><image x="13" y="7" width="22" height="22" xlink:href="data:image/svg+xml;base64,PHN2ZyB2aWV3Qm94PSIwIDAgMTI1MS43NCA3NTQuNjciIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHBhdGggZD0ibTEwNzcuNzYgMGMtNzUuODEgMC0xMzcuMjcgNjEuNDYtMTM3LjI3IDEzNy4yNy0uMDEtNzUuODEtNjEuNDctMTM3LjI3LTEzNy4yOC0xMzcuMjdoLTE3My45OHYxMTAuNTFjMCA4NC43NyA2OC43MiAxNTMuNDkgMTUzLjQ5IDE1My40OWg4Ni45N3Y4Mi4yNmgtODQuMzdjLTEzMS41OSAwLTIzOC4yOC0xMDYuNjYtMjM4LjI4LTIzOC4yNXYtMTA4LjAxaC0zMjMuNThjLTEyMy40MiAwLTIyMy40NiAxMDAuMDMtMjIzLjQ2IDIyMy40M3YzMDcuOGMwIDEyMy40IDEwMC4wNCAyMjMuNDMgMjIzLjQ2IDIyMy40M2g1NjEuODdjMTIzLjQyIDAgMjIzLjQ2LTEwMC4wMyAyMjMuNDYtMjIzLjQzdi0yNjcuMjNoODkuNDZjODQuNzcgMCAxNTMuNDktNjguNzIgMTUzLjQ5LTE1My40OXYtMTEwLjUxeiIgZmlsbD0iIzEwMTAxMCIvPjwvc3ZnPg=="/>
   <text x="46" y="23" font-family="Arial, sans-serif" font-size="13" font-weight="600" fill="#fffaf2">Docker / VPS guide</text>
+  </g>
 </svg>

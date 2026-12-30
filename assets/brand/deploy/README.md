@@ -1,6 +1,6 @@
 # Deployment artwork
 
-Railway and Render supply their own badges. The Vercel button pairs the original triangle with an explicit destination. The guide links use provider marks for identification. Each mark belongs to its respective owner.
+Railway and Render supply the original badges. The Render badge has extra padding to match the 183 × 40 grid. The Vercel button pairs the original triangle with an explicit destination. The guide links use provider marks for identification. Each mark belongs to its respective owner.
 
 - [Railway button](https://railway.com/button.svg)
 - [Render button](https://render.com/images/deploy-to-render-button.svg)

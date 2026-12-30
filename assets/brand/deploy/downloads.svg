@@ -1,6 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="178" height="36" viewBox="0 0 178 36">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="183" height="40" viewBox="0 0 183 40">
   <title>Downloads</title>
-  <rect x=".5" y=".5" width="177" height="35" rx="7" fill="#191816" stroke="#4d4943"/>
+  <rect x=".5" y=".5" width="182" height="39" rx="6" fill="#191816" stroke="#4d4943"/>
+  <g transform="translate(2 2)">
   <path d="M24 9v12m-5-5 5 5 5-5M15 22v4h18v-4" stroke="white" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="2"/>
   <text x="46" y="23" font-family="Arial, sans-serif" font-size="13" font-weight="600" fill="#fffaf2">Downloads</text>
+  </g>
 </svg>
