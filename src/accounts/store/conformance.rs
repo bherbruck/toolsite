@@ -49,7 +49,44 @@ pub(crate) fn run(store: &dyn AccountStore) {
     a_scope_tree_is_matched_by_its_text_never_as_a_pattern(store);
     two_step_rows_belong_to_one_account(store);
     single_use_writes_let_exactly_one_caller_through(store);
+    directory_queries_apply_filters_before_limits(store);
     every_row_comes_back_and_goes_in_as_it_is(store);
+}
+
+fn directory_queries_apply_filters_before_limits(store: &dyn AccountStore) {
+    let before = store.list_users().unwrap().len();
+    let d = person(store, "d@dir.example");
+    let c = person(store, "c@dir.example");
+    let b = person(store, "b_@dir.example");
+    let a = person(store, "a%@dir.example");
+    store.set_disabled(&a.email, Some(NOW)).unwrap();
+    store.set_scope(&b.id, "sales", "viewer", None, NOW).unwrap();
+    store.set_grant(&c.id, "report", "viewer").unwrap();
+    store.begin_mfa(&d.id, "sealed", "setup").unwrap();
+    assert!(store.enable_mfa(&d.id, NOW).unwrap());
+
+    let first = store.user_page("@dir.example", 0, 3).unwrap();
+    assert_eq!((first.count, first.total, first.page, first.pages), (before + 4, 4, 1, 2));
+    assert_eq!(first.rows.len(), 3);
+    assert_eq!((&first.rows[0].email, first.rows[0].disabled_at), (&a.email, Some(NOW)));
+    let last = store.user_page("@dir.example", usize::MAX, 3).unwrap();
+    assert_eq!((last.page, last.pages, last.rows.len()), (2, 2, 1));
+    assert_eq!(last.rows[0].email, d.email);
+    assert!(last.rows[0].mfa);
+    let empty = store.user_page("@missing.example", 2, 3).unwrap();
+    assert_eq!((empty.count, empty.total, empty.page, empty.pages, empty.rows.len()), (before + 4, 0, 1, 1, 0));
+    let all = store.user_page("", 1, 3).unwrap();
+    assert_eq!((all.count, all.total, all.rows.len()), (before + 4, before + 4, 3));
+
+    assert_eq!(store.user_detail(&a.email).unwrap(), Some((a.id, first.rows[0].clone())));
+    assert_eq!(store.user_detail("missing@example.com").unwrap(), None);
+    assert_eq!(store.grants_for(&c.id).unwrap(), vec![("report".to_owned(), "viewer".to_owned())]);
+    assert!(store.grants_for(&d.id).unwrap().is_empty());
+    assert_eq!(store.search_emails("@dir.example", 2).unwrap(), vec![a.email.clone(), b.email.clone()]);
+    assert_eq!(store.search_emails("_@dir.example", 2).unwrap(), vec![b.email]);
+    assert_eq!(store.user_page("%@dir.example", 1, 5).unwrap().total, 1);
+    assert_eq!(store.candidate_emails("@dir.example", "sales", Some("report"), 1).unwrap(), vec![d.email]);
+    assert_eq!(store.candidate_emails("@dir.example", "sales", None, 1).unwrap(), vec![c.email]);
 }
 
 fn people_come_back_as_they_went_in(store: &dyn AccountStore) {

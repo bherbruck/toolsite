@@ -644,34 +644,13 @@ pub async fn candidates(
     }
     let q = query.q.as_deref().unwrap_or("").trim().to_lowercase();
     let app = query.app.filter(|a| !a.is_empty());
-    let config2 = config.clone();
-    let found = tokio::task::spawn_blocking(move || {
-        let mut taken: Vec<String> = users::list_scopes(&config2)
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|row| row.prefix == path)
-            .map(|row| row.email)
-            .collect();
-        if let Some(app) = &app {
-            taken.extend(
-                users::list_grants(&config2)
-                    .unwrap_or_default()
-                    .into_iter()
-                    .filter(|(granted, _, _)| granted == app)
-                    .map(|(_, email, _)| email),
-            );
-        }
-        users::list_accounts(&config2)
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|account| account.is_active && !taken.contains(&account.email))
-            .filter(|account| q.is_empty() || account.email.contains(&q))
-            .take(MAX_CANDIDATES)
-            .map(|account| Candidate { value: account.email.clone(), label: account.email })
-            .collect::<Vec<_>>()
-    })
-    .await
-    .unwrap_or_default();
+    let result = tokio::task::spawn_blocking(move || {
+        users::candidate_emails(&config, &q, &path, app.as_deref(), MAX_CANDIDATES)
+    }).await;
+    let Ok(Ok(emails)) = result else {
+        return (StatusCode::INTERNAL_SERVER_ERROR, [admin::no_store()]).into_response();
+    };
+    let found: Vec<_> = emails.into_iter().map(|email| Candidate { value: email.clone(), label: email }).collect();
     ([admin::no_store()], Json(found)).into_response()
 }
 

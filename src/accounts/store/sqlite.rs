@@ -2,7 +2,7 @@
 //! `DATABASE_URL` has always used. The ladder in `accounts::schema` shapes
 //! the file; each method opens it, so a call holds no lock past its return.
 
-use super::{AccountStore, PendingRow, ScopeRow, UserRow};
+use super::{AccountStore, PendingRow, ScopeRow, UserPage, UserRow};
 use crate::{
     accounts::users::User,
     config::Config,
@@ -32,6 +32,16 @@ pub(crate) fn open(config: &Config) -> Result<Connection, String> {
 
 fn user(row: &rusqlite::Row<'_>) -> rusqlite::Result<User> {
     Ok(User { id: row.get(0)?, email: row.get(1)?, is_admin: row.get::<_, i64>(2)? != 0 })
+}
+
+fn user_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<UserRow> {
+    Ok(UserRow {
+        email: row.get(0)?,
+        created_at: row.get(1)?,
+        is_admin: row.get(2)?,
+        disabled_at: row.get(3)?,
+        mfa: row.get(4)?,
+    })
 }
 
 fn err(e: rusqlite::Error) -> String {
@@ -173,18 +183,60 @@ impl AccountStore for SqliteAccounts {
                    from users order by email",
             )
             .map_err(err)?;
-        let rows = statement
-            .query_map([], |row| {
-                Ok(UserRow {
-                    email: row.get(0)?,
-                    created_at: row.get(1)?,
-                    is_admin: row.get::<_, i64>(2)? != 0,
-                    disabled_at: row.get(3)?,
-                    mfa: row.get::<_, i64>(4)? != 0,
-                })
-            })
-            .map_err(err)?;
-        Ok(rows.filter_map(Result::ok).collect())
+        let rows = statement.query_map([], user_row).map_err(err)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(err)
+    }
+
+    fn user_page(&self, q: &str, page: usize, size: usize) -> Result<UserPage<UserRow>, String> {
+        let mut conn = self.open()?;
+        let tx = conn.transaction().map_err(err)?;
+        let (count, total) = if q.is_empty() {
+            let count = tx.query_row("select count(*) from users", [], |row| row.get(0)).map_err(err)?;
+            (count, count)
+        } else {
+            tx.query_row(
+                "select count(*), count(*) filter (where instr(email, ?) > 0) from users",
+                [q],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            ).map_err(err)?
+        };
+        let mut result = UserPage::new(count, total, page, size);
+        result.rows = tx.prepare(
+            "select email, created_at, is_admin, disabled_at,
+                    exists(select 1 from mfa where mfa.user_id = users.id and mfa.enabled_at is not null)
+               from users where ?1 = '' or instr(email, ?1) > 0 order by email limit ?2 offset ?3",
+        ).map_err(err)?
+            .query_map(rusqlite::params![q, size as i64, result.offset(size)], user_row).map_err(err)?
+            .collect::<Result<Vec<_>, _>>().map_err(err)?;
+        tx.commit().map_err(err)?;
+        Ok(result)
+    }
+
+    fn search_emails(&self, q: &str, limit: i64) -> Result<Vec<String>, String> {
+        self.strings("select email from users where instr(email, ?) > 0 order by email limit ?", rusqlite::params![q, limit])
+    }
+
+    fn candidate_emails(&self, q: &str, path: &str, app: Option<&str>, limit: i64) -> Result<Vec<String>, String> {
+        self.strings(
+            "select email from users where disabled_at is null and instr(email, ?) > 0
+                and not exists (select 1 from scopes where user_id = users.id and prefix = ?)
+                and not exists (select 1 from grants where user_id = users.id and app = ?)
+              order by email limit ?",
+            rusqlite::params![q, path, app, limit],
+        )
+    }
+
+    fn user_detail(&self, email: &str) -> Result<Option<(String, UserRow)>, String> {
+        self.open()?
+            .query_row(
+                "select email, created_at, is_admin, disabled_at,
+                        exists(select 1 from mfa where mfa.user_id = users.id and mfa.enabled_at is not null), id
+                   from users where email = ?",
+                [email],
+                |row| Ok((row.get(5)?, user_row(row)?)),
+            )
+            .optional()
+            .map_err(err)
     }
 
     fn link_identity(&self, provider: &str, provider_id: &str, user_id: &str) -> Result<(), String> {
@@ -348,6 +400,13 @@ impl AccountStore for SqliteAccounts {
             })
             .optional()
             .map_err(err)
+    }
+
+    fn grants_for(&self, user_id: &str) -> Result<Vec<(String, String)>, String> {
+        let conn = self.open()?;
+        let mut statement = conn.prepare("select app, role from grants where user_id = ? order by app").map_err(err)?;
+        let rows = statement.query_map([user_id], |row| Ok((row.get(0)?, row.get(1)?))).map_err(err)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(err)
     }
 
     fn list_grants(&self) -> Result<Vec<(String, String, String)>, String> {

@@ -81,6 +81,26 @@ pub struct UserRow {
     pub mfa: bool,
 }
 
+/// Totals and page rows come from the same snapshot.
+pub struct UserPage<T> {
+    pub count: usize,
+    pub total: usize,
+    pub page: usize,
+    pub pages: usize,
+    pub rows: Vec<T>,
+}
+
+impl UserPage<UserRow> {
+    fn new(count: i64, total: i64, requested: usize, size: usize) -> Self {
+        let pages = (total as usize).div_ceil(size.max(1)).max(1);
+        Self { count: count as usize, total: total as usize, page: requested.clamp(1, pages), pages, rows: Vec::new() }
+    }
+
+    fn offset(&self, size: usize) -> i64 {
+        ((self.page - 1) * size) as i64
+    }
+}
+
 /// One scope row, with the account's email.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ScopeRow {
@@ -131,6 +151,14 @@ pub trait AccountStore: Send + Sync {
     fn set_admin(&self, email: &str, is_admin: bool) -> Result<Option<String>, String>;
     /// Every account, by email.
     fn list_users(&self) -> Result<Vec<UserRow>, String>;
+    /// One page in email order. The query is a normalised, literal substring.
+    fn user_page(&self, q: &str, page: usize, size: usize) -> Result<UserPage<UserRow>, String>;
+    /// Account picker suggestions, including disabled accounts.
+    fn search_emails(&self, q: &str, limit: i64) -> Result<Vec<String>, String>;
+    /// Active accounts without an existing grant at this prefix or app.
+    fn candidate_emails(&self, q: &str, path: &str, app: Option<&str>, limit: i64) -> Result<Vec<String>, String>;
+    /// The id and admin view of one account, including disabled accounts.
+    fn user_detail(&self, email: &str) -> Result<Option<(String, UserRow)>, String>;
 
     // --- identities at providers ---
 
@@ -171,6 +199,8 @@ pub trait AccountStore: Send + Sync {
     fn set_grant(&self, user_id: &str, app: &str, role: &str) -> Result<(), String>;
     fn delete_grant(&self, user_id: &str, app: &str) -> Result<(), String>;
     fn grant_of(&self, user_id: &str, app: &str) -> Result<Option<String>, String>;
+    /// One account's grants, by app.
+    fn grants_for(&self, user_id: &str) -> Result<Vec<(String, String)>, String>;
     /// Every grant: app, email, role; by app then email.
     fn list_grants(&self) -> Result<Vec<(String, String, String)>, String>;
 

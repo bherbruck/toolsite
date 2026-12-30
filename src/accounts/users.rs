@@ -1869,20 +1869,70 @@ pub fn is_same_email(email: &str, user: &User) -> bool {
     normalise(email) == user.email
 }
 
+fn account_from_row(row: store::UserRow) -> Account {
+    let days = now().saturating_sub(row.created_at as u64) / 86_400;
+    Account {
+        email: row.email,
+        created: match days {
+            0 => "Today".into(),
+            1 => "1 day ago".into(),
+            n => format!("{n} days ago"),
+        },
+        is_admin: row.is_admin,
+        is_active: row.disabled_at.is_none(),
+        mfa: row.mfa,
+    }
+}
+
 pub fn list_accounts(config: &Config) -> Result<Vec<Account>, String> {
-    Ok(store::of(config)
-        .list_users()?
+    Ok(store::of(config).list_users()?.into_iter().map(account_from_row).collect())
+}
+
+pub type AccountPage = store::UserPage<Account>;
+
+pub fn account_page(config: &Config, q: &str, requested: usize, size: usize) -> Result<AccountPage, String> {
+    let size = size.clamp(1, i64::MAX as usize);
+    let result = store::of(config).user_page(&normalise(q), requested, size)?;
+    Ok(AccountPage {
+        count: result.count,
+        total: result.total,
+        page: result.page,
+        pages: result.pages,
+        rows: result.rows.into_iter().map(account_from_row).collect(),
+    })
+}
+
+pub fn search_emails(config: &Config, q: &str, limit: usize) -> Result<Vec<String>, String> {
+    store::of(config).search_emails(&normalise(q), limit.min(i64::MAX as usize) as i64)
+}
+
+pub fn candidate_emails(config: &Config, q: &str, path: &str, app: Option<&str>, limit: usize) -> Result<Vec<String>, String> {
+    store::of(config).candidate_emails(&normalise(q), path, app, limit.min(i64::MAX as usize) as i64)
+}
+
+pub struct AccountDetail {
+    pub account: Account,
+    pub grants: Vec<(String, String)>,
+    pub scopes: Vec<ScopeGrant>,
+}
+
+/// Fetch only this person's access, even when their account is disabled.
+pub fn account_detail(config: &Config, email: &str) -> Result<Option<AccountDetail>, String> {
+    let accounts = store::of(config);
+    let Some((user_id, row)) = accounts.user_detail(&normalise(email))? else {
+        return Ok(None);
+    };
+    let grants = accounts.grants_for(&user_id)?;
+    let scopes = accounts.scopes_for(&user_id)?
         .into_iter()
-        .map(|row| Account {
-            email: row.email,
-            // Whole days is all this needs to convey; anything finer
-            // would mean a date-formatting dependency.
-            created: format!("{} days ago", (now().saturating_sub(row.created_at as u64)) / 86_400),
-            is_admin: row.is_admin,
-            is_active: row.disabled_at.is_none(),
-            mfa: row.mfa,
-        })
-        .collect())
+        .filter_map(|(prefix, word)| Scope::parse(&word).map(|scope| ScopeGrant {
+            email: row.email.clone(),
+            user_id: user_id.clone(),
+            prefix,
+            scope,
+        }))
+        .collect();
+    Ok(Some(AccountDetail { account: account_from_row(row), grants, scopes }))
 }
 
 /// Every grant on the site: app, account, role.

@@ -9,7 +9,7 @@
 //! spending one step, one recovery code or one invitation queue on the row,
 //! and the second finds the condition already false.
 
-use super::{AccountStore, PendingRow, ScopeRow, UserRow};
+use super::{AccountStore, PendingRow, ScopeRow, UserPage, UserRow};
 use crate::{
     accounts::users::User,
     state::{
@@ -45,6 +45,16 @@ impl PostgresAccounts {
 
 fn user(row: &Row) -> User {
     User { id: row.get(0), email: row.get(1), is_admin: row.get(2) }
+}
+
+fn user_row(row: &Row) -> UserRow {
+    UserRow {
+        email: row.get(0),
+        created_at: row.get(1),
+        is_admin: row.get(2),
+        disabled_at: row.get(3),
+        mfa: row.get(4),
+    }
 }
 
 /// `prefix = path or prefix starts with path/`.
@@ -168,16 +178,69 @@ impl AccountStore for PostgresAccounts {
                     &[],
                 )
                 .await?;
-            Ok(rows
-                .iter()
-                .map(|row| UserRow {
-                    email: row.get(0),
-                    created_at: row.get(1),
-                    is_admin: row.get(2),
-                    disabled_at: row.get(3),
-                    mfa: row.get(4),
-                })
-                .collect())
+            Ok(rows.iter().map(user_row).collect())
+        })
+    }
+
+    fn user_page(&self, q: &str, page: usize, size: usize) -> Result<UserPage<UserRow>, String> {
+        self.run(async |c| {
+            let tx = c.build_transaction()
+                .isolation_level(tokio_postgres::IsolationLevel::RepeatableRead)
+                .read_only(true)
+                .start().await?;
+            let counts = tx.query_one(
+                "select count(*), count(*) filter (where $1 = '' or strpos(email, $1) > 0) from accounts.users",
+                &[&q],
+            ).await?;
+            let mut result = UserPage::new(counts.get(0), counts.get(1), page, size);
+            // Apply the limit before checking two-step status, even on deep pages.
+            let rows = tx.query(
+                "select email, created_at, is_admin, disabled_at,
+                        exists(select 1 from accounts.mfa where mfa.user_id = users.id and mfa.enabled_at is not null)
+                   from (select id, email, created_at, is_admin, disabled_at
+                           from accounts.users where $1 = '' or strpos(email, $1) > 0
+                          order by email collate \"C\" limit $2 offset $3) users
+                  order by email collate \"C\"",
+                &[&q, &(size as i64), &result.offset(size)],
+            ).await?;
+            tx.commit().await?;
+            result.rows = rows.iter().map(user_row).collect();
+            Ok(result)
+        })
+    }
+
+    fn search_emails(&self, q: &str, limit: i64) -> Result<Vec<String>, String> {
+        self.run(async |c| {
+            let rows = c.query(
+                "select email from accounts.users where strpos(email, $1) > 0 order by email collate \"C\" limit $2",
+                &[&q, &limit],
+            ).await?;
+            Ok(rows.iter().map(|row| row.get(0)).collect())
+        })
+    }
+
+    fn candidate_emails(&self, q: &str, path: &str, app: Option<&str>, limit: i64) -> Result<Vec<String>, String> {
+        self.run(async |c| {
+            let rows = c.query(
+                "select email from accounts.users where disabled_at is null and strpos(email, $1) > 0
+                    and not exists (select 1 from accounts.scopes where user_id = users.id and prefix = $2)
+                    and not exists (select 1 from accounts.grants where user_id = users.id and app = $3)
+                  order by email collate \"C\" limit $4",
+                &[&q, &path, &app, &limit],
+            ).await?;
+            Ok(rows.iter().map(|row| row.get(0)).collect())
+        })
+    }
+
+    fn user_detail(&self, email: &str) -> Result<Option<(String, UserRow)>, String> {
+        self.run(async |c| {
+            let row = c.query_opt(
+                "select email, created_at, is_admin, disabled_at,
+                        exists(select 1 from accounts.mfa where mfa.user_id = users.id and mfa.enabled_at is not null), id
+                   from accounts.users where email = $1",
+                &[&email],
+            ).await?;
+            Ok(row.map(|row| (row.get(5), user_row(&row))))
         })
     }
 
@@ -356,6 +419,16 @@ impl AccountStore for PostgresAccounts {
                 .query_opt("select role from accounts.grants where user_id = $1 and app = $2", &[&user_id, &app])
                 .await?;
             Ok(row.map(|row| row.get(0)))
+        })
+    }
+
+    fn grants_for(&self, user_id: &str) -> Result<Vec<(String, String)>, String> {
+        self.run(async |c| {
+            let rows = c.query(
+                "select app, role from accounts.grants where user_id = $1 order by app collate \"C\"",
+                &[&user_id],
+            ).await?;
+            Ok(rows.iter().map(|row| (row.get(0), row.get(1))).collect())
         })
     }
 
