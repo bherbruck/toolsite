@@ -5,7 +5,7 @@ services:
     runtime: image
     plan: standard
     image:
-      url: ghcr.io/bherbruck/toolsite:v0.1.0
+      url: ghcr.io/bherbruck/toolsite:v0.2.0
     healthCheckPath: /healthz
     numInstances: 1
     disk:

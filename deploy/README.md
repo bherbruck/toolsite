@@ -1,6 +1,6 @@
 # Deploy Toolsite
 
-For a new team site, start with **one server and a persistent volume**. The v0.1.0 container uses `/data` for accounts, apps and SQLite databases. Keep that volume even if PostgreSQL stores platform data, since apps can still use SQLite. [Vercel](vercel/README.md#deploy) requires external storage and runs without local SQLite or background schedules.
+For a new team site, start with **one server and a persistent volume**. The v0.2.0 container uses `/data` for accounts, apps and SQLite databases. Keep that volume even if PostgreSQL stores platform data, since apps can still use SQLite. [Vercel](vercel/README.md#deploy) requires external storage and runs without local SQLite or background schedules.
 
 To scale app workers separately, see [Railway, Render and Fly.io](workers.md) or [Kubernetes](helm/README.md#autoscaling-worker-pools). For optional [server-side builds](../docs/builders.md), use a separate Linux builder.
 
@@ -20,16 +20,16 @@ For a new installation, choose one public HTTPS origin such as `https://tools.ex
 
 ## Docker Compose
 
-In an empty directory on a host with Docker Compose v2, download the [release file](https://github.com/bherbruck/toolsite/releases/download/v0.1.0/compose.yml). Replace the host and email in the commands below. For a local trial, set the base URL to `http://localhost:8080`.
+In an empty directory on a host with Docker Compose v2, download the [release file](https://github.com/bherbruck/toolsite/releases/download/v0.2.0/compose.yml). Replace the host and email in the commands below. For a local trial, set the base URL to `http://localhost:8080`.
 
 ```sh
-curl -fL https://github.com/bherbruck/toolsite/releases/download/v0.1.0/compose.yml -o compose.yml
+curl -fL https://github.com/bherbruck/toolsite/releases/download/v0.2.0/compose.yml -o compose.yml
 export TOOLSITE_BASE_URL=https://tools.example.com
 docker compose up -d --wait
 docker compose exec toolsite toolsite user add you@example.com --admin
 ```
 
-The [Compose file](docker/compose.yml) pulls `ghcr.io/bherbruck/toolsite:v0.1.0` and publishes only on loopback. For a team site, forward HTTPS to `127.0.0.1:8080` from a reverse proxy on the same host. Preserve the Host header and support WebSocket upgrades. [Finish signing in](#first-sign-in) with the link printed by the last command.
+The [Compose file](docker/compose.yml) pulls `ghcr.io/bherbruck/toolsite:v0.2.0` and publishes only on loopback. For a team site, forward HTTPS to `127.0.0.1:8080` from a reverse proxy on the same host. Preserve the Host header and support WebSocket upgrades. [Finish signing in](#first-sign-in) with the link printed by the last command.
 
 Keep the same directory, Compose project name and volume on upgrades. Export the same base URL when you return to manage the service, or save it in `.env` beside `compose.yml`.
 
@@ -79,7 +79,7 @@ Once the service is healthy, open **Shell** in the Render dashboard and [create 
 The [Helm chart](helm/toolsite/) provides a ClusterIP Service, a single Deployment using `Recreate`, and a retained 5 GiB claim. Use a cluster with a default storage class or supply `--set storage.storageClass=NAME`. Route HTTPS through your ingress controller to `my-tools-toolsite:8080`.
 
 ```sh
-helm upgrade --install my-tools https://github.com/bherbruck/toolsite/releases/download/v0.1.0/toolsite-0.1.0.tgz \
+helm upgrade --install my-tools https://github.com/bherbruck/toolsite/releases/download/v0.2.0/toolsite-0.2.0.tgz \
   --set-string baseUrl=https://tools.example.com
 kubectl rollout status deployment/my-tools-toolsite
 kubectl exec -it deployment/my-tools-toolsite -- toolsite user add you@example.com --admin
@@ -87,19 +87,19 @@ kubectl exec -it deployment/my-tools-toolsite -- toolsite user add you@example.c
 
 The chart uses the published image matching its app version. Override `image.repository` and `image.tag` to use your own build. Use `storage.existingClaim` for an existing volume writable by UID 10001. Use `existingSecret` to read `TOOLSITE_SECRET_KEY` from a Secret in the same namespace. Uninstalling retains the claim. To reattach it on reinstall set `storage.existingClaim=my-tools-toolsite`.
 
-To run apps in separate [autoscaling worker pools](helm/README.md#autoscaling-worker-pools), use the worker guide and a worker-capable build. The v0.1.0 release above runs a single server.
+For [autoscaling worker pools](helm/README.md#autoscaling-worker-pools), configure shared storage and a site key before enabling workers. The chart runs a single server by default.
 
 ## Native downloads
 
-[Verify your download](../docs/releases.md#verify-a-download) against the [v0.1.0 release](https://github.com/bherbruck/toolsite/releases/tag/v0.1.0) before running it.
+[Verify your download](../docs/releases.md#verify-a-download) against the [v0.2.0 release](https://github.com/bherbruck/toolsite/releases/tag/v0.2.0) before running it.
 
 | Machine | Server | Publishing CLI |
 | --- | --- | --- |
-| Linux x64 | [Server .tar.gz](https://github.com/bherbruck/toolsite/releases/download/v0.1.0/toolsite-server-v0.1.0-linux-amd64.tar.gz) | [CLI .tar.gz](https://github.com/bherbruck/toolsite/releases/download/v0.1.0/toolsite-cli-v0.1.0-linux-amd64.tar.gz) |
-| Linux ARM64 | [Server .tar.gz](https://github.com/bherbruck/toolsite/releases/download/v0.1.0/toolsite-server-v0.1.0-linux-arm64.tar.gz) | [CLI .tar.gz](https://github.com/bherbruck/toolsite/releases/download/v0.1.0/toolsite-cli-v0.1.0-linux-arm64.tar.gz) |
-| Mac with Apple Silicon | [Server .tar.gz](https://github.com/bherbruck/toolsite/releases/download/v0.1.0/toolsite-server-v0.1.0-macos-arm64.tar.gz) | [CLI .tar.gz](https://github.com/bherbruck/toolsite/releases/download/v0.1.0/toolsite-cli-v0.1.0-macos-arm64.tar.gz) |
-| Mac with Intel | [Server .tar.gz](https://github.com/bherbruck/toolsite/releases/download/v0.1.0/toolsite-server-v0.1.0-macos-amd64.tar.gz) | [CLI .tar.gz](https://github.com/bherbruck/toolsite/releases/download/v0.1.0/toolsite-cli-v0.1.0-macos-amd64.tar.gz) |
-| Windows x64 | [Docker Desktop or WSL2](#docker-compose) | [CLI .zip](https://github.com/bherbruck/toolsite/releases/download/v0.1.0/toolsite-cli-v0.1.0-windows-amd64.zip) |
+| Linux x64 | [Server .tar.gz](https://github.com/bherbruck/toolsite/releases/download/v0.2.0/toolsite-server-v0.2.0-linux-amd64.tar.gz) | [CLI .tar.gz](https://github.com/bherbruck/toolsite/releases/download/v0.2.0/toolsite-cli-v0.2.0-linux-amd64.tar.gz) |
+| Linux ARM64 | [Server .tar.gz](https://github.com/bherbruck/toolsite/releases/download/v0.2.0/toolsite-server-v0.2.0-linux-arm64.tar.gz) | [CLI .tar.gz](https://github.com/bherbruck/toolsite/releases/download/v0.2.0/toolsite-cli-v0.2.0-linux-arm64.tar.gz) |
+| Mac with Apple Silicon | [Server .tar.gz](https://github.com/bherbruck/toolsite/releases/download/v0.2.0/toolsite-server-v0.2.0-macos-arm64.tar.gz) | [CLI .tar.gz](https://github.com/bherbruck/toolsite/releases/download/v0.2.0/toolsite-cli-v0.2.0-macos-arm64.tar.gz) |
+| Mac with Intel | [Server .tar.gz](https://github.com/bherbruck/toolsite/releases/download/v0.2.0/toolsite-server-v0.2.0-macos-amd64.tar.gz) | [CLI .tar.gz](https://github.com/bherbruck/toolsite/releases/download/v0.2.0/toolsite-cli-v0.2.0-macos-amd64.tar.gz) |
+| Windows x64 | [Docker Desktop or WSL2](#docker-compose) | [CLI .zip](https://github.com/bherbruck/toolsite/releases/download/v0.2.0/toolsite-cli-v0.2.0-windows-amd64.zip) |
 
 Linux builds target Ubuntu 24.04 or compatible glibc systems. The Linux CLI also needs OpenSSL 3. Use a separate extraction directory for each archive. The macOS and Windows builds have release-level signatures. They do not carry Apple notarization or Windows Authenticode signatures.
 
@@ -116,7 +116,7 @@ Put the HTTP service behind an HTTPS proxy and restrict direct access to port 80
 
 **CLI** archives contain `toolsite` or `toolsite.exe`. Put the binary on your PATH and try `toolsite init coffee`. The [publishing CLI](../docs/reference.md#the-cli) is optional for MCP clients.
 
-- **npm** users can install the matching `toolsite-npm-*.tgz` release asset with `npm install -g --ignore-scripts ./toolsite-npm-v0.1.0-linux-amd64.tgz`. Substitute your version and platform. It bundles the executable and has no package dependencies.
+- **npm** users can install the matching `toolsite-npm-*.tgz` release asset with `npm install -g --ignore-scripts ./toolsite-npm-v0.2.0-linux-amd64.tgz`. Substitute your version and platform. It bundles the executable and has no package dependencies.
 - **Homebrew** users can place the verified `toolsite.rb` release asset in a local tap. Run `brew tap-new local/toolsite`, copy the file into `$(brew --repository local/toolsite)/Formula/`, then run `brew install local/toolsite/toolsite`.
 
 ## First sign-in

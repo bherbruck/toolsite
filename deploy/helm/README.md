@@ -13,7 +13,7 @@ Each pool keeps its current replicas ready until a replacement starts. Reserve r
 ### Before installing
 
 - Use Kubernetes 1.23 or later, a default StorageClass, a network plugin that enforces NetworkPolicy and a working resource metrics API. Check `kubectl top pods` in a namespace with running pods. Metrics Server is one way to supply that API.
-- The v0.1.0 server predates workers. The example pins a [worker-enabled build](https://github.com/bherbruck/toolsite/commit/762bcfd52065e354f210bb66864d5495fe905eab) for Linux amd64 nodes. For other architectures build the same revision and set both `image.repository` and `image.tag`.
+- The example uses the [v0.2.0 release](https://github.com/bherbruck/toolsite/releases/tag/v0.2.0) on Linux amd64 or arm64 nodes. Use the same version on the control pod and all workers.
 - Use two PostgreSQL services and an S3-compatible bucket. The app service needs a dedicated, initially empty PostgreSQL 15+ database that permits role creation. Size connection limits for the control pod, all pools at maximum size and rolling update surge pods. Each pod has its own connection pools.
 - Keep the pod network private. The chart allows ingress to worker ports 8081 and 8082 from this release's control pod only. Other policies in the namespace can add permissions. HTTP inside the cluster carries credentials. Use an encrypted pod network or transparent mTLS when the underlying network is untrusted.
 

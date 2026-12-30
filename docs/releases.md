@@ -1,6 +1,6 @@
 # Releasing Toolsite
 
-A manual run of [Release](../.github/workflows/release.yml) builds and tests the packages. Only pushing a stable version tag such as `v0.1.0` runs the signing and publishing job. This workflow never deploys a site.
+A manual run of [Release](../.github/workflows/release.yml) builds and tests the packages. Only pushing a stable version tag such as `v0.2.0` runs the signing and publishing job. This workflow never deploys a site.
 
 ## Rehearse
 
@@ -11,11 +11,11 @@ A manual run of [Release](../.github/workflows/release.yml) builds and tests the
 
 ## Publish
 
-After the rehearsal passes, push the matching tag from the tested commit. For example, for version 0.1.0 run `git tag -a v0.1.0 -m "Toolsite 0.1.0"` and `git push origin v0.1.0`. Limit who can create release tags using repository rulesets.
+After the rehearsal passes, push the matching tag from the tested commit. For example, for version 0.2.0 run `git tag -a v0.2.0 -m "Toolsite 0.2.0"` and `git push origin v0.2.0`. Limit who can create release tags using repository rulesets.
 
 The publish job uses GitHub's short-lived token and OIDC identity. It signs the checksum file with Cosign, publishes a Linux amd64/arm64 image to GHCR, signs the image by digest and creates the GitHub release. It moves `latest` when GitHub reports the new tag as the latest release. No permanent signing key is needed.
 
-For the first release, check the GHCR package visibility before announcing. A newly created package can be private even for a public repository. Verify a pull without registry credentials and check both platforms with `docker buildx imagetools inspect ghcr.io/bherbruck/toolsite:v0.1.0`. A failed publish can leave an image on GHCR. Check the job log and registry before retrying. Never reuse a published tag for different source.
+For the first release, check the GHCR package visibility before announcing. A newly created package can be private even for a public repository. Verify a pull without registry credentials and check both platforms with `docker buildx imagetools inspect ghcr.io/bherbruck/toolsite:v0.2.0`. A failed publish can leave an image on GHCR. Check the job log and registry before retrying. Never reuse a published tag for different source.
 
 ## Verify a download
 
@@ -23,7 +23,7 @@ Download the desired file, `SHA256SUMS` and `SHA256SUMS.bundle` from the same re
 
 ```sh
 set -eu
-tag=v0.1.0
+tag=v0.2.0
 file="toolsite-cli-$tag-linux-amd64.tar.gz"
 identity="https://github.com/bherbruck/toolsite/.github/workflows/release.yml@refs/tags/$tag"
 issuer=https://token.actions.githubusercontent.com

@@ -3,7 +3,7 @@
     "b476151b-0304-4cdf-8289-710a27ca6831": {
       "name": "Toolsite",
       "source": {
-        "image": "ghcr.io/bherbruck/toolsite:railway-762bcfd52065e354f210bb66864d5495fe905eab"
+        "image": "ghcr.io/bherbruck/toolsite:v0.2.0"
       },
       "deploy": {
         "healthcheckPath": "/healthz",
@@ -126,7 +126,7 @@
     "d3072fbc-ab73-44bf-97d2-8bd9fd686566": {
       "name": "Workers",
       "source": {
-        "image": "ghcr.io/bherbruck/toolsite:railway-762bcfd52065e354f210bb66864d5495fe905eab"
+        "image": "ghcr.io/bherbruck/toolsite:v0.2.0"
       },
       "deploy": {
         "healthcheckPath": null,

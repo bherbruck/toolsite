@@ -5,9 +5,11 @@ For a gateway with separately scalable app workers, use the [worker template](..
 The [Railway template](https://railway.com/new/template/TrkPi9) creates a fresh
 installation with a public HTTPS address. Review the estimated charges before
 deploying. Wait for **Toolsite**, **PlatformDB** and **AppsDB** to be healthy.
-Railway pulls the prebuilt image `ghcr.io/bherbruck/toolsite:v0.1.0` from
-[GitHub Container Registry](https://github.com/bherbruck/toolsite/pkgs/container/toolsite).
-The version stays pinned until you change the image tag.
+The [template in this repository](postgres.template.json) pins the prebuilt
+image `ghcr.io/bherbruck/toolsite:v0.2.0`. Check the Toolsite service image
+in Railway before deploying. A previously published template can still
+point to an earlier version. Changing the repository does not update an
+existing installation.
 
 ## First sign-in
 

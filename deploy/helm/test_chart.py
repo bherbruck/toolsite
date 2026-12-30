@@ -68,8 +68,8 @@ class ChartTest(unittest.TestCase):
             pod = template["spec"]
             self.assertFalse(pod["automountServiceAccountToken"])
             [container] = pod["containers"]
-            self.assertEqual(pod["nodeSelector"]["kubernetes.io/arch"], "amd64")
-            self.assertRegex(container["image"], r"^ghcr\.io/bherbruck/toolsite:railway-[a-f0-9]{40}$")
+            self.assertNotIn("nodeSelector", pod)
+            self.assertEqual(container["image"], "ghcr.io/bherbruck/toolsite:v0.2.0")
             settings = env(container)
             self.assertEqual(settings["TOOLSITE_ROLE"], "control,edge" if control else "worker")
             self.assertEqual(settings["PORT"], "8080" if control else "8081")

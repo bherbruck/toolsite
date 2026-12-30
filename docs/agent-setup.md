@@ -33,7 +33,7 @@ Check that the Compose project name and port are free. Pick different values if 
 export COMPOSE_PROJECT_NAME=toolsite-local
 export PORT=8080
 export TOOLSITE_BASE_URL="http://localhost:$PORT"
-export TOOLSITE_IMAGE=ghcr.io/bherbruck/toolsite:v0.1.0
+export TOOLSITE_IMAGE=ghcr.io/bherbruck/toolsite:v0.2.0
 docker compose -f deploy/docker/compose.yml up -d --wait
 docker compose -f deploy/docker/compose.yml port toolsite 8080
 ```

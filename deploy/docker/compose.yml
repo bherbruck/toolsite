@@ -1,7 +1,7 @@
 # Prebuilt image for a host with a local reverse proxy.
 services:
   toolsite:
-    image: ${TOOLSITE_IMAGE:-ghcr.io/bherbruck/toolsite:v0.1.0}
+    image: ${TOOLSITE_IMAGE:-ghcr.io/bherbruck/toolsite:v0.2.0}
     restart: unless-stopped
     ports:
       - "127.0.0.1:${PORT:-8080}:8080"
