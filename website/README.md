@@ -26,9 +26,9 @@ Open [the homepage](http://localhost:8080) or [the guides](http://localhost:8081
 - Edit guides in [docs](../docs/) and [deploy](../deploy/). The build renders the Markdown, copies images, rewrites links and indexes headings for search. Design notes and repository files stay on GitHub.
 - Add navigation entries in [build.mjs](build.mjs). [Content tests](content.test.mjs) check that links and heading anchors resolve.
 
-## Publish with Cloudflare Pages
+## Production on Cloudflare Pages
 
-Connect two [Pages projects to the same repository](https://developers.cloudflare.com/pages/configuration/monorepos/). Set the production branch to `main`, the root directory to the repository root, the framework preset to None and `NODE_VERSION` to `24`. Use the same command in both projects.
+Both [Pages projects](https://developers.cloudflare.com/pages/configuration/monorepos/) deploy from `main` in this repository. Both use the repository root, no framework preset, `NODE_VERSION=24` and the same build command.
 
 ```sh
 npm ci --prefix website && npm test --prefix website && npm run build --prefix website
@@ -39,4 +39,10 @@ npm ci --prefix website && npm test --prefix website && npm run build --prefix w
 | toolsite-home | `website/dist/site` | `toolsite.ai` |
 | toolsite-docs | `website/dist/docs` | `docs.toolsite.ai` |
 
-Check each project on its temporary Pages URL before attaching its [custom domain](https://developers.cloudflare.com/pages/configuration/custom-domains/). Cross-site links point at the production domains. Set up both before announcing. Publish only the specified output directories. Each includes a sitemap and a custom 404 page.
+Each project publishes only its own output directory, including a sitemap and a custom 404 page. Check the latest deployment and its commit in [Workers & Pages](https://dash.cloudflare.com/?to=/:account/workers-and-pages).
+
+## Traffic and performance
+
+Open [Cloudflare Web Analytics](https://dash.cloudflare.com/?to=/:account/web-analytics) and select `toolsite.ai` or `docs.toolsite.ai`. Filter by hostname to exclude traffic to staging URLs. Page views, visits, referrers and Core Web Vitals are measured in browsers that load the analytics script. Use the zone’s HTTP traffic dashboard for requests and bandwidth, including clients without JavaScript.
+
+Each Pages project adds its own analytics script at deployment. Keep the script and reporting origins in [the content security policy](_headers). Adding another snippet to the HTML or enabling automatic injection across the zone can double-count views. Local builds do not include analytics.
