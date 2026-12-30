@@ -5,7 +5,7 @@ Run **one server with a persistent volume**. Toolsite keeps accounts, apps and t
 | Where | Start here |
 | --- | --- |
 | Local machine or VPS | [Docker Compose](#docker-compose) |
-| Railway | [Single-service template setup](railway/README.md) |
+| Railway | [Deploy with PostgreSQL](railway/README.md) or [use one service](railway/README.md#single-service-alternative) |
 | Coolify or Dokploy | [Compose behind the platform proxy](#coolify-and-dokploy) |
 | Fly.io | [Fly Machine and volume](#flyio) |
 | Render | [Blueprint with a disk](#render) |
