@@ -52,6 +52,14 @@ fn main() {
             let path = format!("{}", relative.display());
             builder.append_data(&mut header, path, body.as_slice()).expect("append to the tarball");
         }
+        // The starter can be distributed under the author's own terms.
+        // Carry the notice for the parts supplied by Toolsite with the files.
+        let notice = include_bytes!("LICENSE-MIT");
+        let mut header = tar::Header::new_gnu();
+        header.set_size(notice.len() as u64);
+        header.set_mode(0o644);
+        header.set_cksum();
+        builder.append_data(&mut header, "TOOLSITE-MIT.txt", &notice[..]).expect("append starter notice");
         let tar = builder.into_inner().expect("finish the tarball");
         let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
         gz.write_all(&tar).expect("compress the tarball");

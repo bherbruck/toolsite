@@ -1502,6 +1502,7 @@ async fn an_agent_can_fetch_the_contract_and_a_crate_that_builds_against_it() {
         [
             "notes-handler/Cargo.toml",
             "notes-handler/README.md",
+            "notes-handler/TOOLSITE-MIT.txt",
             "notes-handler/migrations/001_initial.sql",
             "notes-handler/src/lib.rs",
             "notes-handler/wit/toolsite.wit",

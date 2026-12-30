@@ -1,3 +1,6 @@
+// Toolsite is licensed under AGPL-3.0-only with the additional permission
+// in APPLICATION-EXCEPTION.md at the repository root.
+
 //! `toolsite` — publish pages, apps and handlers from a shell.
 //!
 //! Everything here could be done with curl; the point is that the parts that

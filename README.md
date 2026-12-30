@@ -52,3 +52,7 @@ One container includes the MCP server, web host and local storage. Start with [D
 | Manage who can do what | [Accounts](docs/reference.md#accounts) · [Projects](docs/reference.md#projects-and-scopes) · [Access](docs/reference.md#gates) |
 | Operate a site | [Deployment checks](docs/reference.md#deployment-checks) · [Configuration](docs/reference.md#environment-variables) · [Backups](docs/backup.md) · [Monitoring](docs/monitoring.md) |
 | Use the logo or share Toolsite | [Brand assets](assets/brand/) |
+
+## License
+
+**You can sell your apps and keep their source private.** Toolsite uses [AGPL-3.0-only](LICENSE) with an [application exception](APPLICATION-EXCEPTION.md). The WIT contract, starter code and Toolsite-authored examples use the [MIT License](LICENSE-MIT). See [licensing and commercial hosting](LICENSING.md) for details.

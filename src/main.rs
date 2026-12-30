@@ -1,3 +1,6 @@
+// Toolsite is licensed under AGPL-3.0-only with the additional permission
+// in APPLICATION-EXCEPTION.md at the repository root.
+
 mod security;
 
 use std::{path::PathBuf, sync::Arc};

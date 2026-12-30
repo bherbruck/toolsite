@@ -106,6 +106,7 @@ whoever is signed in. No filesystem, no network, no environment.
         ("migrations/001_initial.sql", HANDLER_MIGRATION.to_string()),
         ("wit/toolsite.wit", WIT.to_string()),
         ("README.md", readme),
+        ("TOOLSITE-MIT.txt", include_str!("../../LICENSE-MIT").to_string()),
     ];
 
     let mut builder = tar::Builder::new(Vec::new());

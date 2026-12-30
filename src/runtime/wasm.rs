@@ -1,3 +1,6 @@
+// Toolsite is licensed under AGPL-3.0-only with the additional permission
+// in APPLICATION-EXCEPTION.md at the repository root.
+
 //! The sandbox published apps run their server-side code in.
 //!
 //! Three limits matter, and none of them are advisory:

@@ -66,6 +66,8 @@ COPY --from=browser /opt/browser /opt/browser
 # Read only when the file exists, so an image without the browser is fine.
 ENV TOOLSITE_BROWSER=/opt/browser/chrome-headless-shell-linux64/chrome-headless-shell
 COPY --from=builder /app/target/release/toolsite /usr/local/bin/toolsite
+COPY LICENSE LICENSE-MIT LICENSING.md APPLICATION-EXCEPTION.md /usr/share/doc/toolsite/
+COPY assets/fonts/*OFL.txt /usr/share/doc/toolsite/assets/fonts/
 
 ENV TOOLSITE_DATA_DIR=/data
 EXPOSE 8080

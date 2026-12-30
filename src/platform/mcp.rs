@@ -1,3 +1,6 @@
+// Toolsite is licensed under AGPL-3.0-only with the additional permission
+// in APPLICATION-EXCEPTION.md at the repository root.
+
 use crate::{
     accounts::users::{self, Scope},
     config::Config,

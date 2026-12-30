@@ -19,6 +19,7 @@ pub fn init(name: &str, spa: bool, handler: bool, react: bool) -> Result<()> {
     let spa = spa || react;
 
     std::fs::create_dir_all(root)?;
+    std::fs::write(root.join("TOOLSITE-MIT.txt"), include_str!("../../LICENSE-MIT"))?;
     std::fs::write(root.join("toolsite.toml"), manifest(name, spa, handler))?;
     if react {
         react::write(root, name)?;
