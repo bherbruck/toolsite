@@ -1,7 +1,7 @@
 slug = "orders"
 spa = false
 icon = "📦"
-gate = "authenticated"
+# Inherit project and site access. Use a restricted project for team orders.
 
 # An approver decides submitted orders. Everyone else places their own.
 roles = ["approver"]

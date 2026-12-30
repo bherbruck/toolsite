@@ -19,13 +19,19 @@ person can place orders from their AI assistant.
 
 ## Start it
 
+Choose a restricted project for team orders. The example leaves general access
+to the site and project rules on first publish. Check **Access** before adding
+real data. Updating an existing app keeps its current access settings.
+
 ```sh
 toolsite init my-orders --example orders
 cd my-orders
 toolsite deploy
 ```
 
-Grant someone the `approver` role to see the Approval queue tab.
+In the app's **Access** tab, give a reviewer access and select
+`approver` under **Role in app**. Have them open **Approval queue** to
+review a submitted order.
 
 ## Use it from an assistant
 
