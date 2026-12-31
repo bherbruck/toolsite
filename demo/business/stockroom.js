@@ -99,11 +99,13 @@ function render() {
     ['stock', 'Stock on hand'],
     ['orders', 'Purchasing'],
     ['scan', 'Scan barcode', 'scan'],
+    ['labels', 'Shelf labels', 'grid'],
     ['events', 'Activity'],
   ];
   const [mode, title] = views.find((v) => v[0] === location.hash.slice(1).split('?')[0]) || views[0];
   workspaceNav(views, mode);
   if (mode === 'scan') return renderScanner();
+  if (mode === 'labels') return renderLabels();
   const { all, items, orders, events } = inventory();
   const toBuy = all.filter((i) => i.suggest),
     open = orders.filter((o) => o.open),
