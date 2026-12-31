@@ -1,18 +1,4 @@
 const accounts = ['Cash', 'Receivables', 'Equipment', 'Payables', 'Equity', 'Sales', 'Supplies', 'Rent'];
-const seed = () => ({
-  rows: [
-    [-26, 'Owner contribution', 0, 4, 1800000],
-    [-24, 'Workshop lease', 7, 0, 210000],
-    [-20, 'Equipment on credit', 2, 3, 328000],
-    [-18, 'Retail receipts', 0, 5, 468000],
-    [-13, 'Packing supplies', 6, 0, 53500],
-    [-7, 'Design invoice', 1, 5, 182000],
-    [-3, 'Supplier payment', 3, 0, 100000],
-    [-1, 'Customer deposit on invoice', 0, 1, 90000],
-  ].map(([d, memo, debit, credit, amount]) => ({ date: day(d), memo, debit, credit, amount, id: id() })),
-});
-let view = 'Journal',
-  account = '';
 const choices = (n) =>
   accounts
     .map(
@@ -20,129 +6,573 @@ const choices = (n) =>
         '<option value="' + i + '" ' + (i === n ? 'selected' : '') + '>' + label + '</option>',
     )
     .join('');
+const pages = {
+  invoices: 'Invoices',
+  customers: 'Customers',
+  journal: 'Journal',
+  trial: 'Trial balance',
+  profit: 'Profit & loss',
+  balance: 'Balance sheet',
+};
+const cents = (v) => Math.round(Number(v) * 100);
+const total = (items) => items.reduce((s, i) => s + i.quantity * i.price, 0);
+const number = (n) => 'INV-' + String(n).padStart(4, '0');
+const dateLabel = (s) => short(s) + ', ' + s.slice(0, 4);
+const issue = (invoice, date) => ({
+  id: id(),
+  date,
+  invoice,
+  amount: total(invoice.items),
+  debit: 1,
+  credit: 5,
+  memo: (number(invoice.number) + ' · ' + invoice.customer).slice(0, 90),
+});
+function seed() {
+  const seller = 'Maple Works';
+  const a = issue(
+    {
+      seller,
+      customer: 'Greenbank Studio',
+      number: 1001,
+      due: day(-4),
+      items: [
+        { name: 'Design work', quantity: 12, price: 13500 },
+        { name: 'Prototype', quantity: 1, price: 20000 },
+      ],
+    },
+    day(-18),
+  );
+  const b = issue(
+    {
+      seller,
+      customer: 'Copper Press',
+      number: 1002,
+      due: day(6),
+      items: [{ name: 'Display stands', quantity: 8, price: 5600 }],
+    },
+    day(-8),
+  );
+  const c = issue(
+    {
+      seller,
+      customer: 'Fairview Books',
+      number: 1003,
+      due: day(4),
+      items: [{ name: 'Oak shelf', quantity: 4, price: 8000 }],
+    },
+    day(-3),
+  );
+  const row = (d, memo, debit, credit, amount) => ({
+    date: day(d),
+    memo,
+    debit,
+    credit,
+    amount,
+    id: id(),
+  });
+  return {
+    rows: [
+      row(-26, 'Owner contribution', 0, 4, 1800000),
+      row(-24, 'Workshop lease', 7, 0, 210000),
+      row(-20, 'Equipment on credit', 2, 3, 328000),
+      a,
+      row(-16, 'Retail receipts', 0, 5, 468000),
+      row(-13, 'Packing supplies', 6, 0, 53500),
+      b,
+      { ...row(-6, 'INV-1002 · Bank transfer', 0, 1, b.amount), payment: b.id },
+      row(-4, 'Supplier payment', 3, 0, 100000),
+      c,
+      { ...row(-1, 'INV-1001 · Partial payment', 0, 1, 90000), payment: a.id },
+    ],
+  };
+}
+function ledger(rows) {
+  const bills = new Map(),
+    byID = new Map(),
+    reversed = new Set();
+  for (const r of rows) {
+    byID.set(r.id, r);
+    const original = r.reverse ? byID.get(r.reverse) : r;
+    if (r.reverse) reversed.add(r.reverse);
+    if (r.invoice) bills.set(r.id, { ...r, paid: 0, payments: [] });
+    const bill = bills.get(original.payment || original.id);
+    if (!bill) continue;
+    bill.last = r.date;
+    if (original.payment) {
+      bill.payments.push(r);
+      bill.paid += (r.reverse ? -1 : 1) * r.amount;
+    } else if (r.reverse) bill.void = true;
+    bill.open = bill.void ? 0 : bill.amount - bill.paid;
+    bill.status = bill.void
+      ? 'Void'
+      : !bill.open
+        ? 'Paid'
+        : bill.invoice.due < day(0)
+          ? 'Overdue'
+          : bill.paid
+            ? 'Partial'
+            : 'Unpaid';
+  }
+  return { bills, byID, reversed };
+}
+function balances(rows) {
+  const b = accounts.map(() => 0);
+  for (const r of rows) {
+    b[r.debit] += r.amount;
+    b[r.credit] -= r.amount;
+  }
+  return b;
+}
+let nextCustomer = '',
+  account = '',
+  statusFilter = 'All invoices',
+  search = '',
+  from = '',
+  to = '';
+addEventListener('hashchange', () => {
+  dlg.close();
+  search = nextCustomer;
+  nextCustomer = '';
+  statusFilter = 'All invoices';
+  if (state?.doc) render();
+});
+const route = () => (Object.hasOwn(pages, location.hash.slice(1)) ? location.hash.slice(1) : 'invoices');
 function render() {
   const rows = state.doc.rows,
-    balance = accounts.map(() => 0),
-    reversed = new Set();
-  rows.forEach((r) => {
-    balance[r.debit] += r.amount;
-    balance[r.credit] -= r.amount;
-    if (r.reverse) reversed.add(r.reverse);
-  });
-  const income = -balance[5],
-    expenses = balance[6] + balance[7];
-  const list = rows
-    .filter((r) => account === '' || r.debit === +account || r.credit === +account)
-    .reverse()
-    .sort((a, b) => b.date.localeCompare(a.date));
-  const journal =
-    '<tr><th>Date</th><th style="text-align:left">Description</th><th>Debit</th><th>Credit</th><th>Amount</th><th></th></tr></thead><tbody>' +
-    list
-      .map(
-        (r) =>
-          '<tr><td>' +
-          short(r.date) +
-          ', ' +
-          r.date.slice(0, 4) +
-          '</td><td style="text-align:left">' +
-          esc(r.memo) +
-          '</td><td>' +
-          accounts[r.debit] +
-          '</td><td>' +
-          accounts[r.credit] +
-          '</td><td><b>' +
-          money(r.amount) +
-          '</b></td><td>' +
-          (r.reverse
-            ? '<small>Reversal</small>'
-            : reversed.has(r.id)
-              ? '<small>Reversed</small>'
-              : '<button data-id="' + esc(r.id) + '">Reverse</button>') +
-          '</td></tr>',
-      )
-      .join('');
-  const trial =
-    '<tr><th>Account</th><th>Debit</th><th>Credit</th></tr></thead><tbody>' +
-    accounts
-      .map(
-        (a, i) =>
-          '<tr><td>' +
-          a +
-          '</td><td>' +
-          money(Math.max(0, balance[i])) +
-          '</td><td>' +
-          money(Math.max(0, -balance[i])) +
-          '</td></tr>',
-      )
-      .join('') +
-    '</tbody><tfoot><tr><td>Totals</td>' +
-    [1, -1]
-      .map((k) => '<td>' + money(balance.reduce((s, n) => s + Math.max(0, n * k), 0)) + '</td>')
-      .join('') +
-    '</tr></tfoot>';
-  const report =
-    '<tr><th>Profit and loss</th><th>All dates</th></tr></thead><tbody>' +
-    [
-      ['Sales', income],
-      ['Supplies', -balance[6]],
-      ['Rent', -balance[7]],
-      ['Net income', income - expenses],
-    ]
-      .map(([k, v]) => '<tr><td>' + k + '</td><td><strong>' + money(v) + '</strong></td></tr>')
-      .join('');
-  $('screen').innerHTML =
-    '<div class="toolbar"><div><div class="eyebrow">Accounting · USD</div><h1>General ledger</h1><p>Double-entry books for a small workshop</p></div><div class="actions"><button id="export">Export CSV</button><button class="primary" id="add">+ New entry</button></div></div><section id="stats" class="stats"></section>' +
-    '<div class="filters"><div class="tabs">' +
-    ['Journal', 'Trial balance', 'Profit & loss']
-      .map((v) => '<button data-tab="' + v + '" aria-pressed="' + (view === v) + '">' + v + '</button>')
-      .join('') +
-    '</div><span class="grow"></span>' +
-    (view === 'Journal'
-      ? '<select aria-label="Account" id="filter"><option value="">All accounts</option>' +
-        choices(+account) +
-        '</select>'
-      : '') +
-    '</div>' +
-    '<section class="panel scroll"><table><thead>' +
-    (view === 'Journal' ? journal : view === 'Trial balance' ? trial : report) +
-    '</table></section>';
-  stats([
-    ['Cash balance', money(balance[0])],
-    ['Receivables', money(balance[1])],
-    ['Payables', money(-balance[3])],
-    ['Net income', money(income - expenses), income < expenses],
-  ]);
-  if ($('filter')) {
-    $('filter').value = account;
-    $('filter').onchange = (e) => {
-      account = e.target.value;
+    view = route();
+  workspaceNav(Object.entries(pages), view);
+  const { bills, reversed, byID } = ledger(rows);
+  const all = [...bills.values()];
+  const period = rows.filter((r) => (!to || r.date <= to) && (!from || r.date >= from));
+  const closing = balances(rows.filter((r) => !to || r.date <= to)),
+    activity = balances(period);
+  const pnl = (b) => -b[5] - b[6] - b[7];
+  const invoices = view === 'invoices',
+    journal = view === 'journal',
+    sales = invoices || view === 'customers',
+    asOf = view === 'balance' || view === 'trial';
+  $('screen').innerHTML = `
+ <div class="toolbar"><div><div class="eyebrow">Accounting · USD</div><h1>${pages[view]}</h1></div>
+ <div class="actions"><button id="export">Export CSV</button><button class="${sales ? '' : 'primary'}" id="add">+ New entry</button>${sales ? '<button class="primary" id="issue">+ New invoice</button>' : ''}</div></div>
+ <section class="stats" id="stats"></section>
+ <div class="filters">
+ ${sales || journal ? `<input type="search" id="search" aria-label="Search" placeholder="${journal ? 'Search descriptions' : 'Customer or invoice #'}" value="${esc(search)}">` : ''}
+ ${
+   sales
+     ? invoices
+       ? `<select id="status" aria-label="Status">${['All invoices', 'Outstanding', 'Overdue', 'Paid', 'Void'].map((v) => '<option ' + (statusFilter === v ? 'selected' : '') + '>' + v + '</option>').join('')}</select>`
+       : ''
+     : `${journal ? `<select aria-label="Account" id="filter"><option value="">All accounts</option>${choices(account === '' ? -1 : +account)}</select>` : ''}
+ ${asOf ? '' : `<label>From ${dateField(from)}</label>`}<label>${asOf ? 'As of' : 'To'} ${dateField(to)}</label>
+ <button id="month">${asOf ? 'Today' : 'This month'}</button><button id="clear">All dates</button>`
+ }
+ <span class="grow"></span><small id="count"></small></div>
+ <section class="panel" id="results"></section>`;
+  if (sales) {
+    const sum = (f) => all.reduce((s, r) => s + (f(r) ? r.open : 0), 0);
+    const overdue = sum((r) => r.status === 'Overdue');
+    stats([
+      ['Outstanding', money(sum(() => true))],
+      ['Overdue', money(overdue), !!overdue],
+      ['Due within 7 days', money(sum((r) => r.invoice.due >= day(0) && r.invoice.due <= day(7)))],
+      ['Collected', money(all.reduce((s, r) => s + r.paid, 0))],
+    ]);
+    $('issue').onclick = () => newInvoice(all);
+  } else {
+    stats([
+      ['Cash balance', money(closing[0])],
+      ['Receivables', money(closing[1])],
+      ['Payables', money(-closing[3] || 0)],
+      [
+        asOf ? 'Net income to date' : 'Period net income',
+        money(pnl(asOf ? closing : activity) || 0),
+        pnl(asOf ? closing : activity) < 0,
+      ],
+    ]);
+    const dates = [...document.querySelectorAll('.filters input[type=date]')];
+    for (const input of dates) input.required = false;
+    const end = dates.at(-1),
+      start = asOf ? null : dates[0];
+    if (start) {
+      if (to) start.max = to;
+      if (from) end.min = from;
+      start.onchange = () => {
+        if (!start.value || start.reportValidity()) {
+          from = start.value;
+          render();
+        }
+      };
+    }
+    end.onchange = () => {
+      if (!end.value || end.reportValidity()) {
+        to = end.value;
+        if (asOf && from > to) from = '';
+        render();
+      }
+    };
+    $('clear').onclick = () => {
+      from = to = '';
+      render();
+    };
+    $('month').onclick = () => {
+      to = day(0);
+      from = asOf ? '' : to.slice(0, 8) + '01';
       render();
     };
   }
   $('add').onclick = () => entry();
-  $('export').onclick = () =>
-    download('journal', [
-      ['Date', 'Description', 'Debit', 'Credit', 'USD'],
-      ...rows.map((r) => [
-        r.date,
-        r.memo,
-        accounts[r.debit],
-        accounts[r.credit],
-        (r.amount / 100).toFixed(2),
-      ]),
-    ]);
-  document.querySelectorAll('[data-tab]').forEach(
-    (el) =>
-      (el.onclick = () => {
-        view = el.dataset.tab;
-        render();
-      }),
-  );
-  document
-    .querySelectorAll('[data-id]')
-    .forEach((el) => (el.onclick = () => entry(rows.find((r) => r.id === el.dataset.id))));
+  function table(headers, body, exportRows) {
+    $('results').innerHTML =
+      `<div class="scroll"><table class="${view}"><thead><tr>${headers.map((h) => '<th>' + h + '</th>').join('')}</tr></thead><tbody>${body}</tbody></table></div>` +
+      (body ? '' : '<div class="empty">No matches. Try another filter or add a record.</div>');
+    $('export').onclick = () => download(view, exportRows);
+    $('export').disabled = !body;
+  }
+
+  function list() {
+    const match = (s) => s.toLowerCase().includes(search.trim().toLowerCase());
+    if (sales) {
+      const shown = all
+        .filter(
+          (r) =>
+            (statusFilter === 'All invoices' ||
+              statusFilter === r.status ||
+              (statusFilter === 'Outstanding' && r.open)) &&
+            match(number(r.invoice.number) + ' ' + r.invoice.customer),
+        )
+        .sort((a, b) => Number(!a.open) - Number(!b.open) || a.invoice.due.localeCompare(b.invoice.due));
+      $('count').textContent = shown.length + ' of ' + all.length + ' invoices';
+      if (invoices) {
+        table(
+          ['Invoice', 'Customer', 'Due', 'Status', 'Total', 'Balance', ''],
+          shown
+            .map(
+              (r) => `
+ <tr><td><button class="link" data-bill="${esc(r.id)}">${number(r.invoice.number)}</button><small>${dateLabel(r.date)}</small></td>
+ <td>${esc(r.invoice.customer)}</td><td>${dateLabel(r.invoice.due)}</td>
+ <td><span class="tag ${r.status}">${r.status}</span></td><td>${money(r.amount)}</td>
+ <td><b>${money(r.open)}</b></td><td>${r.open ? `<button data-pay="${esc(r.id)}">Record payment</button>` : `<button data-bill="${esc(r.id)}">View</button>`}</td></tr>`,
+            )
+            .join(''),
+          [
+            ['Number', 'Customer', 'Issued', 'Due', 'Status', 'Total USD', 'Paid USD', 'Balance USD'],
+            ...shown.map((r) => [
+              number(r.invoice.number),
+              r.invoice.customer,
+              r.date,
+              r.invoice.due,
+              r.status,
+              r.amount / 100,
+              r.paid / 100,
+              r.open / 100,
+            ]),
+          ],
+        );
+        document
+          .querySelectorAll('[data-pay]')
+          .forEach((el) => (el.onclick = () => payment(bills.get(el.dataset.pay))));
+        document
+          .querySelectorAll('[data-bill]')
+          .forEach((el) => (el.onclick = () => detail(bills.get(el.dataset.bill), reversed)));
+      } else {
+        const groups = new Map();
+        for (const r of shown) {
+          const k = r.invoice.customer;
+          const sums = groups.get(k) || [0, 0, 0, 0];
+          const days = (Date.parse(day(0)) - Date.parse(r.invoice.due)) / 86400000;
+          sums[days <= 0 ? 0 : days <= 30 ? 1 : 2] += r.open;
+          sums[3] += r.open;
+          groups.set(k, sums);
+        }
+        const clients = [...groups.entries()].sort((a, b) => b[1][3] - a[1][3]);
+        const headers = ['Customer', 'Current', '1–30 days late', '31+ days late', 'Outstanding'];
+        table(
+          headers,
+          clients
+            .map(
+              ([name, sums]) =>
+                `<tr><td><button class="link" data-client="${esc(name)}">${esc(name)}</button></td>${sums.map((v) => '<td>' + money(v) + '</td>').join('')}</tr>`,
+            )
+            .join(''),
+          [headers, ...clients.map(([name, sums]) => [name, ...sums.map((v) => v / 100)])],
+        );
+        document.querySelectorAll('[data-client]').forEach(
+          (el) =>
+            (el.onclick = () => {
+              nextCustomer = el.dataset.client;
+              location.hash = 'invoices';
+            }),
+        );
+      }
+    } else if (journal) {
+      const shown = period
+        .filter(
+          (r) => (account === '' || r.debit === +account || r.credit === +account) && match(r.memo),
+        )
+        .reverse()
+        .sort((a, b) => b.date.localeCompare(a.date));
+      $('count').textContent = shown.length + ' of ' + rows.length + ' entries';
+      const label = (r) => (r.reverse ? 'Reversal' : reversed.has(r.id) ? 'Reversed' : '');
+      table(
+        ['Date', 'Description', 'Debit', 'Credit', 'Amount', ''],
+        shown
+          .map(
+            (r) => `
+ <tr><td>${dateLabel(r.date)}</td><td>${esc(r.memo)}</td><td>${accounts[r.debit]}</td><td>${accounts[r.credit]}</td>
+ <td><b>${money(r.amount)}</b></td><td>${label(r) || `<button data-id="${esc(r.id)}">Reverse</button>`}</td></tr>`,
+          )
+          .join(''),
+        [
+          ['Date', 'Description', 'Debit', 'Credit', 'USD', 'Status', 'ID', 'Reverses', 'Invoice ID'],
+          ...shown.map((r) => [
+            r.date,
+            r.memo,
+            accounts[r.debit],
+            accounts[r.credit],
+            r.amount / 100,
+            label(r),
+            r.id,
+            r.reverse || '',
+            r.payment || (r.invoice ? r.id : ''),
+          ]),
+        ],
+      );
+      document.querySelectorAll('[data-id]').forEach(
+        (el) =>
+          (el.onclick = () => {
+            const row = byID.get(el.dataset.id);
+            entry(row, bills.get(row.payment || row.id));
+          }),
+      );
+    }
+  }
+  if (sales || journal) {
+    $('search').oninput = (e) => {
+      search = e.target.value;
+      list();
+    };
+    if (invoices)
+      $('status').onchange = (e) => {
+        statusFilter = e.target.value;
+        list();
+      };
+    if (journal)
+      $('filter').onchange = (e) => {
+        account = e.target.value;
+        list();
+      };
+    list();
+  } else {
+    const b = closing;
+    const trial = view === 'trial';
+    const columns = trial ? ['Account', 'Debit', 'Credit'] : [pages[view], 'USD'];
+    const sums = (k) => b.reduce((s, n) => s + Math.max(0, n * k), 0);
+    const report = trial
+      ? [
+          ...accounts.map((a, i) => [a, Math.max(0, b[i]), Math.max(0, -b[i])]),
+          ['Total', sums(1), sums(-1)],
+        ]
+      : asOf
+        ? [
+            ['Cash', b[0]],
+            ['Receivables', b[1]],
+            ['Equipment', b[2]],
+            ['Total assets', b[0] + b[1] + b[2]],
+            ['Payables', -b[3]],
+            ['Equity', -b[4]],
+            ['Accumulated income', pnl(b)],
+            ['Total liabilities and equity', -b[3] - b[4] + pnl(b)],
+          ]
+        : [
+            ['Sales', -activity[5]],
+            ['Supplies', -activity[6]],
+            ['Rent', -activity[7]],
+            ['Net income', pnl(activity)],
+          ];
+    const range = asOf
+      ? 'Through ' + (to || 'all dates')
+      : (from || 'First entry') + ' to ' + (to || 'last entry');
+    $('count').textContent = range;
+    table(
+      columns,
+      report
+        .map(
+          ([label, ...values]) =>
+            `<tr class="${/^(Total|Net)/.test(label) ? 'sum' : ''}"><td>${label}</td>${values.map((v) => '<td>' + money(v || 0) + '</td>').join('')}</tr>`,
+        )
+        .join(''),
+      [
+        [pages[view], range],
+        columns,
+        ...report.map(([label, ...values]) => [label, ...values.map((v) => v / 100)]),
+      ],
+    );
+  }
 }
-function entry(old) {
+function addRow(r) {
+  return save({ ...state.doc, rows: [...state.doc.rows, r] });
+}
+function newInvoice(all) {
+  const n = 1 + Math.max(0, ...all.map((r) => r.invoice.number));
+  modal(
+    'New invoice',
+    fields(
+      [
+        'From',
+        '<input name="seller" maxlength="80" required value="' + esc(all.at(-1)?.invoice.seller) + '">',
+      ],
+      [
+        'Bill to',
+        '<input name="customer" list="customers" maxlength="80" required placeholder="Customer"><datalist id="customers">' +
+          [...new Set(all.map((r) => r.invoice.customer))]
+            .map((c) => '<option value="' + esc(c) + '"></option>')
+            .join('') +
+          '</datalist>',
+      ],
+    ) +
+      '<div class="triple">' +
+      fields(
+        [
+          'Number',
+          '<input name="number" type="number" min="1" max="999999" required value="' + n + '">',
+        ],
+        ['Issued', dateField()],
+        ['Due', dateField(day(30)).replace('name="date"', 'name="due"')],
+      ) +
+      '</div>' +
+      '<section id="items"></section><div class="row"><button id="line" type="button">+ Add item</button><strong>Total <output id="total"></output></strong></div><p>Posts to receivables and sales. Use a reversal to correct an issued invoice.</p>',
+    'Issue invoice',
+    async (f) => {
+      const invoice = {
+        seller: f.seller.trim(),
+        customer: f.customer.trim(),
+        number: +f.number,
+        due: f.due,
+        items: read(),
+      };
+      if (!invoice.seller || !invoice.customer || invoice.items.some((i) => !i.name))
+        throw Error('Enter names for both parties and every item.');
+      if (all.some((r) => r.invoice.number === invoice.number))
+        throw Error('Choose a different invoice number.');
+      if (f.date > f.due) throw Error('Due date must be on or after issue.');
+      if (total(invoice.items) > 1000000000) throw Error('Invoice limit is $10,000,000.');
+      await addRow(issue(invoice, f.date));
+      statusFilter = 'All invoices';
+      search = '';
+      location.hash = 'invoices';
+      render();
+      notice('Invoice issued.');
+    },
+  );
+  const read = () =>
+    Array.from($('items').children, (row) => ({
+      name: row.querySelector('[name=item]').value.trim(),
+      quantity: +row.querySelector('[name=qty]').value,
+      price: cents(row.querySelector('[name=price]').value),
+    }));
+  function recalc() {
+    $('total').textContent = money(total(read()));
+    $('line').disabled = read().length >= 20;
+    $('items')
+      .querySelectorAll('button')
+      .forEach((el) => (el.disabled = read().length === 1));
+  }
+  $('items').oninput = recalc;
+  $('line').onclick = () => {
+    $('items').insertAdjacentHTML(
+      'beforeend',
+      '<div class="item">' +
+        fields(
+          ['Description', '<input name="item" maxlength="80" required>'],
+          ['Qty', '<input name="qty" type="number" required min="1" max="100000" value="1">'],
+          ['Price (USD)', moneyField('price')],
+        ) +
+        '<button type="button" aria-label="Remove item">×</button></div>',
+    );
+    const row = $('items').lastElementChild;
+    row.querySelector('button').onclick = () => {
+      row.remove();
+      recalc();
+    };
+    recalc();
+  };
+  $('line').click();
+}
+
+function detail(r, reversed) {
+  const i = r.invoice;
+  modal(
+    number(i.number),
+    `<div class="row"><strong>${esc(i.seller)}</strong><span class="tag ${r.status}">${r.status}</span></div>
+ <div class="row"><div><small>Bill to</small><h2>${esc(i.customer)}</h2></div><p>Issued ${dateLabel(r.date)}<br>Due ${dateLabel(i.due)}</p></div>
+ <div class="scroll"><table class="paper"><thead><tr><th>Description</th><th>Qty</th><th>Price</th><th>Amount</th></tr></thead><tbody>
+ ${i.items.map((l) => `<tr><td>${esc(l.name)}</td><td>${l.quantity}</td><td>${money(l.price)}</td><td>${money(l.quantity * l.price)}</td></tr>`).join('')}</tbody></table></div>
+ <div class="row"><b>Total</b><b>${money(r.amount)}</b></div>
+ ${r.payments.map((p) => `<div class="row"><div><small>${dateLabel(p.date)}</small><div>${esc(p.memo)}</div></div><b>${money(p.reverse ? p.amount : -p.amount)}</b>${p.reverse || reversed.has(p.id) ? '' : `<button type="button" data-undo="${esc(p.id)}">Reverse</button>`}</div>`).join('')}
+ <div class="row due"><b>Balance due</b><b>${money(r.open)}</b></div>`,
+    'Done',
+    async () => {},
+    `<button type="button" id="print">Print / PDF</button>${r.open && !r.paid ? '<button type="button" id="void">Void</button>' : ''}${r.open ? '<button type="button" id="pay">Record payment</button>' : ''}`,
+  );
+  if ($('pay')) $('pay').onclick = () => payment(r);
+  if ($('void')) $('void').onclick = () => entry(r, r);
+  document.querySelectorAll('[data-undo]').forEach(
+    (el) =>
+      (el.onclick = () =>
+        entry(
+          r.payments.find((p) => p.id === el.dataset.undo),
+          r,
+        )),
+  );
+  $('print').onclick = () => {
+    const paper = document.createElement('section');
+    paper.id = 'printout';
+    paper.innerHTML = form.innerHTML;
+    paper.querySelectorAll('button,.actions,#warn').forEach((el) => el.remove());
+    document.body.append(paper);
+    window.print();
+    paper.remove();
+  };
+}
+function payment(r) {
+  const i = r.invoice;
+  modal(
+    'Record payment',
+    `<p>${number(i.number)} · ${esc(i.customer)} · ${money(r.open)} outstanding</p>` +
+      fields(
+        ['Date', dateField(r.last > day(0) ? r.last : day(0))],
+        ['Amount (USD)', moneyField('amount', 0.01, r.open / 100)],
+        [
+          'Payment reference',
+          '<input name="memo" maxlength="60" placeholder="Check or transfer reference">',
+        ],
+      ) +
+      '<p>Partial payments are welcome. Cash increases and receivables decrease.</p>',
+    'Record payment',
+    async (f) => {
+      if (f.date < r.last) throw Error('Use a date on or after ' + dateLabel(r.last) + '.');
+      const amount = cents(f.amount);
+      await addRow({
+        id: id(),
+        date: f.date,
+        amount,
+        memo: number(i.number) + ' · ' + (f.memo.trim() || 'Payment'),
+        debit: 0,
+        credit: 1,
+        payment: r.id,
+      });
+      notice(money(amount) + ' received. ' + money(r.open - amount) + ' remaining.');
+    },
+  );
+  form.elements.amount.value = (r.open / 100).toFixed(2);
+}
+
+function entry(old, bill) {
+  if (old?.invoice && bill.paid) {
+    notice('Reverse payments on this invoice before voiding it.', true);
+    return;
+  }
+  const earliest = bill?.last || old?.date || '2000-01-01';
   const details = old
     ? '<p>Reverse ' +
       esc(old.memo) +
@@ -165,9 +595,11 @@ function entry(old) {
       '</div>';
   modal(
     old ? 'Reverse entry' : 'New entry',
-    fields(['Date', dateField()]) + details,
+    fields(['Date', dateField(earliest > day(0) ? earliest : day(0))]) + details,
     old ? 'Post reversal' : 'Post entry',
     async (f) => {
+      if (f.date < earliest) throw Error('Use a date on or after ' + dateLabel(earliest) + '.');
+      if (!old && !f.memo.trim()) throw Error('Enter a description.');
       if (!old && f.debit === f.credit) throw Error('Select two different accounts.');
       const row = old
         ? {
@@ -179,13 +611,14 @@ function entry(old) {
           }
         : {
             memo: f.memo.trim(),
-            amount: Math.round(Number(f.amount) * 100),
+            amount: cents(f.amount),
             debit: +f.debit,
             credit: +f.credit,
           };
-      await save({ rows: [...state.doc.rows, { ...row, date: f.date, id: id() }] });
-      view = 'Journal';
-      account = '';
+      await addRow({ ...row, date:f.date, id:id() });
+      search = account = from = to = '';
+      location.hash = 'journal';
+
       render();
       notice('Entry posted.');
     },

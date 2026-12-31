@@ -2,7 +2,7 @@
   {
     "name": "read_ledger",
     "title": "Read Ledger",
-    "description": "Read your USD journal, including reversals. Amounts are cents. Account numbers 0 to 7 are Cash, Receivables, Equipment, Payables, Equity, Sales, Supplies and Rent.",
+    "description": "Read your USD journal. Invoice lines use quantity times unit price. Payments reference invoice row IDs, reversals reference original row IDs. Amounts are cents. Account numbers 0 to 7 are Cash, Receivables, Equipment, Payables, Equity, Sales, Supplies and Rent.",
     "path": "/api/tools/read_ledger",
     "read_only": true,
     "idempotent": true,

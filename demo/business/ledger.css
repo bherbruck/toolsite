@@ -1,0 +1,223 @@
+#screen {
+  container-type: inline-size;
+}
+.stats strong {
+  font-size: clamp(18px, 2.45cqi, 32px);
+  overflow-wrap: anywhere;
+}
+.filters label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 550;
+  font-size: 14px;
+}
+.filters input[type='date'] {
+  min-width: 0;
+  font-size: 14px;
+}
+.filters input {
+  padding: 8px 10px;
+}
+.tag.Overdue {
+  background: color-mix(in srgb, var(--bad) 10%, var(--card));
+  color: var(--bad);
+}
+.tag.Void,
+.tag.Unpaid,
+.tag.Partial {
+  background: var(--bg);
+  color: var(--sub);
+}
+.sum {
+  background: var(--tint);
+  font-weight: 680;
+}
+.link {
+  border: 0;
+  background: none;
+  text-align: left;
+  padding: 4px 0;
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 660;
+  overflow-wrap: anywhere;
+}
+.link:hover {
+  text-decoration: underline;
+}
+td {
+  min-width: 0;
+}
+td:first-child {
+  min-width: 100px;
+}
+.invoices :is(th, td):nth-child(2),
+.journal :is(th, td):nth-child(2) {
+  text-align: left;
+}
+.invoices td:last-child,
+.journal td:last-child {
+  white-space: nowrap;
+}
+dialog {
+  width: min(610px, 94vw);
+  max-width: 94vw;
+  overflow-wrap: anywhere;
+}
+#edit {
+  grid-template-columns: minmax(0, 1fr);
+}
+#edit .row p {
+  width: auto;
+}
+.triple,
+.item {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 10px;
+}
+.item {
+  grid-template-columns: minmax(0, 1fr) 76px 120px auto;
+  align-items: end;
+}
+#items {
+  display: grid;
+  gap: 12px;
+}
+.due {
+  background: var(--tint);
+  padding: 12px;
+  border-radius: 10px;
+}
+#printout {
+  display: none;
+}
+@container (max-width:990px) {
+  td,
+  th {
+    padding: 11px 10px;
+  }
+  .stats div {
+    padding: 13px;
+  }
+}
+@container (max-width:760px) {
+  .stats {
+    grid-template-columns: 1fr 1fr;
+  }
+  .stats strong {
+    font-size: clamp(18px, 5.5cqi, 28px);
+  }
+  :is(.journal, .invoices, .customers) thead {
+    display: none;
+  }
+  :is(.journal, .invoices, .customers) tbody,
+  :is(.journal, .invoices, .customers) {
+    display: block;
+  }
+  :is(.journal, .invoices, .customers) tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-items: center;
+    gap: 7px 10px;
+    padding: 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  :is(.journal, .invoices, .customers) td {
+    min-width: 0;
+    max-width: none;
+    padding: 0;
+    border: 0;
+  }
+  :is(.journal, .invoices, .customers) td:nth-child(odd) {
+    text-align: left;
+  }
+  :is(.journal, .invoices) td:nth-child(2) {
+    text-align: right;
+  }
+  td button {
+    min-height: 38px;
+  }
+  .invoices td:nth-child(3)::before {
+    content: 'Due ';
+  }
+  .invoices td:nth-child(5)::before {
+    content: 'Total ';
+  }
+  .invoices td:nth-child(6)::before {
+    content: 'Due ';
+  }
+  .invoices td:last-child,
+  .customers td:first-child {
+    grid-column: 1/-1;
+  }
+  .customers td:nth-child(2)::before {
+    content: 'Current ';
+  }
+  .customers td:nth-child(3)::before {
+    content: '1–30 days ';
+  }
+  .customers td:nth-child(4)::before {
+    content: '31+ days ';
+  }
+  .customers td:nth-child(5)::before {
+    content: 'Open ';
+  }
+  .journal td:nth-child(3)::before {
+    content: 'Debit ';
+  }
+  .journal td:nth-child(4)::before {
+    content: 'Credit ';
+  }
+  td::before {
+    font-size: 12px;
+    color: var(--sub);
+  }
+}
+@media (max-width: 570px) {
+  .triple,
+  .item {
+    grid-template-columns: 1fr 1fr;
+  }
+  .item {
+    grid-template-columns: 1fr 1fr auto;
+  }
+  .triple label:first-child,
+  .item label:first-child {
+    grid-column: 1/-1;
+  }
+  .paper td,
+  .paper th {
+    padding: 9px 5px;
+    min-width: 0;
+  }
+  .paper {
+    font-size: 12px;
+  }
+  #edit input[type='date'] {
+    padding: 7px 4px;
+    min-width: 0;
+  }
+}
+@media print {
+  :root {
+    color-scheme: light;
+  }
+  body:has(#printout) > :not(#printout),
+  button,
+  .actions {
+    display: none !important;
+  }
+  #printout {
+    display: grid;
+    gap: 24px;
+    overflow-wrap: anywhere;
+  }
+  #printout .scroll {
+    overflow: visible;
+  }
+  dialog::backdrop {
+    display: none;
+  }
+}
