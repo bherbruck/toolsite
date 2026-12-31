@@ -9,15 +9,70 @@ type Problem = (u16, &'static str);
 type ResultOf<T> = Result<T, Problem>;
 const BUSY: Problem = (503, "The workspace is busy. Please retry.");
 const INVALID: Problem = (400, "Check the fields and try again.");
+const CONFLICT: Problem = (
+    409,
+    "Someone else just changed this. The latest version is loading, so try again.",
+);
+const FULL: Problem = (507, "Storage is full until tonight's reset.");
 const DENIED: Problem = (403, "Join this workspace with a valid invitation first.");
 struct Work;
 export!(Work);
 
+// Each app supplies its tables and these functions:
+//   TABLES                  its tables, with dependent ones first
+//   apply(ws, rev, base, changes)  write records and check the rules between them
+//   export(ws, since)       records changed after a revision, as JSON fields
+//   report(ws, arguments)   the answer for its MCP tool
+
 fn txt(s: &str) -> db::Value {
     Text(s.to_string())
 }
+#[cfg(not(test))]
+fn run(sql: &str, args: &[db::Value]) -> Result<Vec<Vec<db::Value>>, String> {
+    db::query(sql, args)
+        .map(|r| r.values)
+        .map_err(|e| match e {
+            db::Error::Failed(why) | db::Error::Denied(why) => why,
+        })
+}
 fn query(sql: &str, args: &[db::Value]) -> ResultOf<Vec<Vec<db::Value>>> {
-    db::query(sql, args).map(|x| x.values).map_err(|_| BUSY)
+    run(sql, args).map_err(|why| {
+        if why.contains("invoices.number") {
+            (409, "That invoice number was just used. Choose the next one.")
+        } else if why.contains("products.sku") {
+            (409, "That SKU already exists.")
+        } else if why.contains("purchase_orders.po") {
+            (409, "That purchase order number was just used. Try again.")
+        } else if why.contains("project_name") || why.contains("projects.name") {
+            (409, "Choose a unique project name.")
+        } else if why.contains("constraint") || why.contains("cannot store") || why.contains("malformed JSON") {
+            INVALID
+        } else if why.contains("is full") {
+            FULL
+        } else {
+            BUSY
+        }
+    })
+}
+// A rule between records. The query finds rows that break it.
+fn none(sql: &str, args: &[db::Value], problem: Problem) -> ResultOf<()> {
+    match query(sql, args)?.is_empty() {
+        true => Ok(()),
+        false => Err(problem),
+    }
+}
+fn one(sql: &str, args: &[db::Value]) -> ResultOf<String> {
+    let rows = query(sql, args)?;
+    string(rows.first().and_then(|r| r.first()).ok_or(BUSY)?).map(str::to_string)
+}
+// Nothing is kept unless the whole edit is valid.
+fn transaction<T>(work: impl FnOnce() -> ResultOf<T>) -> ResultOf<T> {
+    query("begin immediate", &[])?;
+    let result = work().and_then(|v| query("commit", &[]).map(|_| v));
+    if result.is_err() {
+        let _ = query("rollback", &[]);
+    }
+    result
 }
 fn string(v: &db::Value) -> ResultOf<&str> {
     if let Text(s) = v {
@@ -33,22 +88,21 @@ fn int(v: &db::Value) -> ResultOf<i64> {
         Err(BUSY)
     }
 }
-fn setup() -> ResultOf<()> {
-    query("CREATE TABLE IF NOT EXISTS spaces(id INTEGER PRIMARY KEY,owner TEXT UNIQUE NOT NULL,rev INTEGER NOT NULL DEFAULT 0,doc TEXT NOT NULL DEFAULT 'null',invite TEXT UNIQUE,expires INTEGER)",&[])?;
-    query("CREATE TABLE IF NOT EXISTS people(id INTEGER PRIMARY KEY,space INTEGER NOT NULL,account TEXT NOT NULL,alias TEXT NOT NULL,UNIQUE(space,account))",&[])?;
-    query(
-        "CREATE INDEX IF NOT EXISTS member_boards ON people(account,space)",
-        &[],
-    )?;
-    query("CREATE TABLE IF NOT EXISTS versions(id INTEGER PRIMARY KEY,space INTEGER NOT NULL,at INTEGER NOT NULL DEFAULT (unixepoch()),doc TEXT NOT NULL)",&[])?;
-    Ok(())
+// A list of changes, as text for SQLite's json_each to read.
+fn records(list: &Value) -> ResultOf<Option<db::Value>> {
+    match list.as_array() {
+        Some(a) if a.is_empty() => Ok(None),
+        Some(_) => Ok(Some(Text(list.to_string()))),
+        None if list.is_null() => Ok(None),
+        None => Err(INVALID),
+    }
 }
 fn boards(uid: &str) -> ResultOf<Vec<Vec<db::Value>>> {
-    query("SELECT s.id,s.owner=?,p.id,o.alias FROM people p JOIN spaces s ON s.id=p.space JOIN people o ON o.space=s.id AND o.account=s.owner WHERE p.account=? ORDER BY s.owner=? DESC,s.id LIMIT 13",&[txt(uid),txt(uid),txt(uid)])
+    query("SELECT w.id,w.owner=?1,m.id,o.alias FROM members m JOIN workspaces w ON w.id=m.workspace JOIN members o ON o.workspace=w.id AND o.account=w.owner WHERE m.account=?1 ORDER BY w.owner=?1 DESC,w.id",&[txt(uid)])
 }
 fn members(id: i64) -> ResultOf<Vec<Value>> {
     query(
-        "SELECT id,alias FROM people WHERE space=? ORDER BY id",
+        "SELECT id,alias FROM members WHERE workspace=? ORDER BY id",
         &[Integer(id)],
     )?
     .iter()
@@ -56,135 +110,98 @@ fn members(id: i64) -> ResultOf<Vec<Value>> {
     .chain(TEAMMATES.iter().map(|&(id, name)| Ok(json!({"id":id,"name":name,"sample":true}))))
     .collect()
 }
-fn kept(id: i64) -> ResultOf<Vec<Value>> {
-    query(
-        "SELECT id,at FROM versions WHERE space=? ORDER BY id DESC",
-        &[Integer(id)],
-    )?
-    .iter()
-    .map(|r| Ok(json!({"id":int(&r[0])?,"at":int(&r[1])?})))
-    .collect()
+struct Workspace {
+    id: i64,
+    owner: bool,
+    me: i64,
+    rev: i64,
+    epoch: i64,
+    seeded: bool,
 }
-// Resetting swaps the document, so the one it replaces is kept to go back to.
-const KEPT: i64 = 5;
-fn replace(id: i64, rev: i64, old: &Value, doc: &Value) -> ResultOf<bool> {
-    let saved = query(
-        "UPDATE spaces SET rev=rev+1,doc=? WHERE id=? AND rev=? RETURNING rev",
-        &[txt(&doc.to_string()), Integer(id), Integer(rev)],
-    )?;
-    if saved.is_empty() {
-        return Ok(false);
-    }
-    query(
-        "INSERT INTO versions(space,doc) VALUES(?,?)",
-        &[Integer(id), txt(&old.to_string())],
-    )?;
-    query("DELETE FROM versions WHERE space=? AND id NOT IN (SELECT id FROM versions WHERE space=? ORDER BY id DESC LIMIT ?)",&[Integer(id),Integer(id),Integer(KEPT)])?;
-    Ok(true)
-}
-fn text(v: &Value, n: usize) -> bool {
-    v.as_str()
-        .is_some_and(|s| !s.trim().is_empty() && s.chars().count() <= n)
-}
-fn num(v: &Value, min: i64, max: i64) -> bool {
-    v.as_i64().is_some_and(|n| n >= min && n <= max)
-}
-fn date(v: &Value) -> bool {
-    let d = v.as_str().unwrap_or("");
-    d.len() == 10
-        && d.bytes().enumerate().all(|(i, b)| {
-            if i == 4 || i == 7 {
-                b == b'-'
-            } else {
-                b.is_ascii_digit()
-            }
+impl Workspace {
+    fn load(row: &[db::Value]) -> ResultOf<Self> {
+        let id = int(&row[0])?;
+        let now = query(
+            "SELECT rev,epoch,seeded FROM workspaces WHERE id=?",
+            &[Integer(id)],
+        )?;
+        let now = now.first().ok_or(BUSY)?;
+        Ok(Self {
+            id,
+            owner: int(&row[1])? == 1,
+            me: int(&row[2])?,
+            rev: int(&now[0])?,
+            epoch: int(&now[1])?,
+            seeded: int(&now[2])? == 1,
         })
-        && ("2000-01-01"..="2100-12-31").contains(&d)
-        && (1..=12).contains(&d[5..7].parse().unwrap_or(0))
-        && {
-            let y: u32 = d[..4].parse().unwrap_or(0);
-            let days = match &d[5..7] {
-                "04" | "06" | "09" | "11" => 30,
-                "02" if y % 4 == 0 && (y % 100 != 0 || y % 400 == 0) => 29,
-                "02" => 28,
-                _ => 31,
-            };
-            (1..=days).contains(&d[8..].parse().unwrap_or(0))
-        }
+    }
+    // Everything the browser lacks: all records the first time, then only
+    // those changed since the revision it already has.
+    fn reply(&self, list: &[Vec<db::Value>], since: i64, epoch: i64) -> ResultOf<String> {
+        let full = epoch != self.epoch || since <= 0;
+        let boards = list
+            .iter()
+            .map(|r| Ok(json!({"id":int(&r[0])?,"name":string(&r[3])?,"mine":int(&r[1])?==1})))
+            .collect::<ResultOf<Vec<_>>>()?;
+        let info = json!({"board":self.id,"mine":self.owner,"me":self.me,"people":members(self.id)?,
+            "boards":boards,"rev":self.rev,"epoch":self.epoch,"seeded":self.seeded,"full":full});
+        let info = info.to_string();
+        let data = export(self.id, if full { 0 } else { since })?;
+        Ok(format!("{},\"data\":{data}}}", &info[..info.len() - 1]))
+    }
+    fn advance(&mut self) -> ResultOf<()> {
+        self.rev += 1;
+        self.seeded = true;
+        query(
+            "UPDATE workspaces SET rev=?,epoch=?,seeded=1 WHERE id=?",
+            &[Integer(self.rev), Integer(self.epoch), Integer(self.id)],
+        )?;
+        Ok(())
+    }
 }
-fn valid(doc: &Value, old: &Value, people: &[Value]) -> bool {
-    let Some(rows) = doc["rows"].as_array() else {
-        return false;
-    };
-    if rows.len() > 500 || doc.to_string().len() > 131072 {
-        return false;
-    }
-    // Stockroom also accepts purchasing records alongside movements.
-    if KIND == "stockroom" {
-        return valid_extra(doc, old, people);
-    }
-    if KIND == "planner" && !doc["order"].is_null() {
-        let Some(order) = doc["order"].as_array() else {
-            return false;
-        };
-        if order.len() != 4 || !(0..4).all(|n| order.contains(&json!(n))) {
-            return false;
+// Return every workspace to its samples. The browser writes a new set, dated
+// around that day, the next time someone opens the app.
+fn reset_all() -> ResultOf<String> {
+    let ids = transaction(|| {
+        for table in TABLES {
+            query(&format!("DELETE FROM {table}"), &[])?;
         }
-    }
-    if KIND != "planner" {
-        if let Some(prior) = old["rows"].as_array() {
-            let statement = KIND == "ledger" && doc["statements"] != old["statements"];
-            if !rows.starts_with(prior) || rows.len() != prior.len() + usize::from(!statement) {
-                return false;
+        let mut ids: Vec<i64> = vec![];
+        // A query returns a limited number of rows, so read them in pages.
+        loop {
+            let page = query(
+                "SELECT id FROM workspaces WHERE seeded=1 AND id>? ORDER BY id LIMIT 500",
+                &[Integer(ids.last().copied().unwrap_or(0))],
+            )?;
+            if page.is_empty() {
+                break;
+            }
+            for row in &page {
+                ids.push(int(&row[0])?);
             }
         }
+        query("UPDATE workspaces SET rev=rev+1,epoch=epoch+1,seeded=0", &[])?;
+        Ok(ids)
+    })?;
+    for id in &ids {
+        notify(*id);
     }
-    let mut ids = std::collections::HashSet::new();
-    let mut reversed = std::collections::HashSet::new();
-    for (i, r) in rows.iter().enumerate() {
-        if !text(&r["id"], 48) || !ids.insert(r["id"].as_str().unwrap()) || !date(&r["date"]) {
-            return false;
-        }
-        let ok = match KIND {
-            "planner" => {
-                text(&r["title"], 100)
-                    && text(&doc["name"], 60)
-                    && num(&r["lane"], 0, 3)
-                    && num(&r["priority"], 0, 2)
-                    && date(&r["end"])
-                    && r["date"].as_str() <= r["end"].as_str()
-                    && r["note"].as_str().is_some_and(|s| s.chars().count() <= 500)
-                    && (r["owner"].is_null() || people.iter().any(|p| p["id"] == r["owner"]))
-            }
-            "ledger" => {
-                text(&r["memo"], 90)
-                    && num(&r["debit"], 0, 11)
-                    && num(&r["credit"], 0, 11)
-                    && r["debit"] != r["credit"]
-                    && num(&r["amount"], 1, 1_000_000_000)
-                    && (r["reverse"].is_null()
-                        || rows[..i].iter().any(|p| {
-                            p["id"] == r["reverse"]
-                                && p["reverse"].is_null()
-                                && p["debit"] == r["credit"]
-                                && p["credit"] == r["debit"]
-                                && p["amount"] == r["amount"]
-                                && reversed.insert(p["id"].as_str().unwrap())
-                        }))
-            }
-            _ => false,
-        };
-        if !ok {
-            return false;
-        }
-    }
-    (KIND != "planner" || text(&doc["name"], 60)) && valid_extra(doc, old, people)
+    Ok(json!({"reset":ids.len()}).to_string())
 }
 
-fn handle(req: Request) -> ResultOf<Value> {
+fn handle(req: Request) -> ResultOf<String> {
+    // The host sets this header for a job and strips it from visitors.
+    if req.path == "/api/nightly" {
+        if !req.headers.iter().any(|(k, _)| k == "x-toolsite-scheduled") {
+            return Err((404, "Not found."));
+        }
+        return reset_all();
+    }
     let u = identity::current_user().ok_or((401, "Sign in to continue."))?;
-    let uid = &u.id;
     let alias = u.email.strip_suffix("@demo.invalid").unwrap_or("Member");
+    serve(&req, &u.id, alias)
+}
+fn serve(req: &Request, uid: &str, alias: &str) -> ResultOf<String> {
     let tool = req.path == format!("/api/tools/read_{KIND}") && req.method == "POST";
     let get = req.path == "/api/state" && req.method == "GET";
     if !get
@@ -197,35 +214,42 @@ fn handle(req: Request) -> ResultOf<Value> {
     {
         return Err(INVALID);
     }
-    if req.body.len() > 140000 {
-        return Err((413, "This demo workspace is full."));
+    // Bounds one edit. A workspace itself has no limit.
+    if req.body.len() > 1_000_000 {
+        return Err((413, "That edit is too large. Save it in smaller parts."));
     }
     let b: Value = serde_json::from_slice(&req.body).unwrap_or_default();
-    setup()?;
     let mut list = boards(uid)?;
     if list.is_empty() {
         if tool {
-            return Ok(json!({"message":"Open the app to start your sample workspace."}));
+            return Ok(json!({"message":"Open the app to start your sample workspace."}).to_string());
         }
-        query("INSERT OR IGNORE INTO spaces(owner) VALUES(?)", &[txt(uid)])?;
-        query("INSERT OR IGNORE INTO people(space,account,alias) SELECT id,owner,? FROM spaces WHERE owner=?",&[txt(alias),txt(uid)])?;
+        transaction(|| {
+            query("INSERT OR IGNORE INTO workspaces(owner) VALUES(?)", &[txt(uid)])?;
+            query("INSERT OR IGNORE INTO members(workspace,account,alias) SELECT id,owner,? FROM workspaces WHERE owner=?",&[txt(alias),txt(uid)])
+        })?;
         list = boards(uid)?;
     }
     if req.path == "/api/join" {
-        if list.len() >= 13 {
-            return Err((409, "You already belong to 12 shared boards."));
-        }
         let code = b["code"].as_str().ok_or(INVALID)?;
-        let joined=query("INSERT OR IGNORE INTO people(space,account,alias) SELECT id,?,? FROM spaces WHERE invite=? AND expires>unixepoch() AND (SELECT count(*) FROM people WHERE space=spaces.id)<20 RETURNING space",&[txt(uid),txt(alias),txt(code)])?;
-        let row=joined.first().ok_or((409,"Check the invite code. It may have expired, the workspace may be full, or you may already be a member."))?;
+        let joined=query("INSERT OR IGNORE INTO members(workspace,account,alias) SELECT id,?,? FROM workspaces WHERE invite=? AND expires>unixepoch() RETURNING workspace",&[txt(uid),txt(alias),txt(code)])?;
+        let row = joined.first().ok_or((
+            409,
+            "Check the invite code. It may have expired, or you may already be a member.",
+        ))?;
         let id = int(&row[0])?;
         notify(id);
-        return Ok(json!({"board":id}));
+        return Ok(json!({"board":id}).to_string());
     }
-    let requested = if get {
+    let field = |name: &str| {
         req.query
-            .strip_prefix("board=")
-            .and_then(|n| n.parse::<i64>().ok())
+            .split('&')
+            .filter_map(|p| p.split_once('='))
+            .find(|(k, _)| *k == name)
+            .and_then(|(_, v)| v.parse::<i64>().ok())
+    };
+    let requested = if get {
+        field("board")
     } else if tool {
         b["arguments"]["board"].as_i64()
     } else {
@@ -235,85 +259,87 @@ fn handle(req: Request) -> ResultOf<Value> {
         .iter()
         .find(|r| requested.is_none() || int(&r[0]).ok() == requested)
         .ok_or(DENIED)?;
-    let id = int(&row[0])?;
-    let owner = int(&row[1])? == 1;
-    if owner && req.path == "/api/invite" {
-        let rows=query("UPDATE spaces SET invite=lower(hex(randomblob(12))),expires=unixepoch()+3600 WHERE id=? AND owner=? RETURNING invite",&[Integer(id),txt(uid)])?;
-        return Ok(json!({"code":string(&rows.first().ok_or(DENIED)?[0])?}));
-    }
-    let data = query("SELECT rev,doc FROM spaces WHERE id=?", &[Integer(id)])?;
-    let data = data.first().ok_or(BUSY)?;
-    let rev = int(&data[0])?;
-    let old: Value = serde_json::from_str(string(&data[1])?).map_err(|_| BUSY)?;
-    let people = members(id)?;
-    if tool || get {
-        let options = list
+    if tool {
+        let ws = Workspace::load(row)?;
+        if !ws.seeded {
+            return Ok(json!({"message":"This workspace was reset. Open the app to load fresh samples."}).to_string());
+        }
+        let boards = list
             .iter()
             .map(|r| Ok(json!({"id":int(&r[0])?,"name":string(&r[3])?,"mine":int(&r[1])?==1})))
             .collect::<ResultOf<Vec<_>>>()?;
-        return Ok(
-            json!({"kept":kept(id)?,"board":id,"mine":owner,"me":int(&row[2])?,"people":people,"boards":options,"rev":rev,"doc":old}),
-        );
-    }
-    let swap = matches!(req.path.as_str(), "/api/reset" | "/api/restore");
-    if !(swap || req.path == "/api/save") || requested != Some(id) {
-        return Err(INVALID);
-    }
-    if swap && !owner {
-        return Err((403, "Only the workspace owner can replace its data."));
-    }
-    let conflict = (409, "Another edit arrived first. Refresh and try again.");
-    if b["rev"] != rev {
-        return Err(conflict);
-    }
-    if swap {
-        let doc = if req.path == "/api/reset" {
-            // A reset starts over, so there are no earlier entries to extend.
-            if !valid(&b["doc"], &Value::Null, &people) {
-                return Err(INVALID);
-            }
-            b["doc"].clone()
-        } else {
-            let version = b["version"].as_i64().ok_or(INVALID)?;
-            let found = query(
-                "SELECT doc FROM versions WHERE id=? AND space=?",
-                &[Integer(version), Integer(id)],
-            )?;
-            let row = found
-                .first()
-                .ok_or((404, "That earlier version is no longer kept."))?;
-            serde_json::from_str(string(&row[0])?).map_err(|_| BUSY)?
-        };
-        if !replace(id, rev, &old, &doc)? {
-            return Err(conflict);
-        }
-        notify(id);
-        return Ok(json!({"rev":rev+1}));
-    }
-    if !valid(&b["doc"], &old, &people) {
-        return Err((
-            400,
-            "Invalid entry or demo limit reached. Check your values.",
+        let info = json!({"board":ws.id,"me":ws.me,"people":members(ws.id)?,"boards":boards});
+        let info = info.to_string();
+        return Ok(format!(
+            "{},{}}}",
+            &info[..info.len() - 1],
+            report(ws.id, &b["arguments"])?
         ));
     }
-    let saved = query(
-        "UPDATE spaces SET rev=rev+1,doc=? WHERE id=? AND rev=? RETURNING rev",
-        &[txt(&b["doc"].to_string()), Integer(id), Integer(rev)],
-    )?;
-    if saved.is_empty() {
-        return Err(conflict);
+    if get {
+        // One transaction, so the revision matches the records sent with it.
+        query("begin", &[])?;
+        let reply = Workspace::load(row).and_then(|ws| {
+            ws.reply(&list, field("since").unwrap_or(0), field("epoch").unwrap_or(0))
+        });
+        query("commit", &[])?;
+        return reply;
     }
+    if requested.is_none() {
+        return Err(INVALID);
+    }
+    if req.path == "/api/invite" && int(&row[1])? == 1 {
+        let code = one("UPDATE workspaces SET invite=lower(hex(randomblob(12))),expires=unixepoch()+3600 WHERE id=? AND owner=? RETURNING invite",&[row[0].clone(),txt(uid)])?;
+        return Ok(json!({"code":code}).to_string());
+    }
+    let (id, reply) = transaction(|| {
+        let mut ws = Workspace::load(row)?;
+        let base = b["rev"].as_i64().ok_or(INVALID)?;
+        match req.path.as_str() {
+            "/api/save" => {
+                if b["epoch"] != ws.epoch || !ws.seeded || base > ws.rev {
+                    return Err((409, "This workspace was reset. Loading the new samples."));
+                }
+                ws.advance()?;
+                apply(ws.id, ws.rev, base, &b["changes"])?;
+                Ok((ws.id, ws.reply(&list, base, ws.epoch)?))
+            }
+            "/api/seed" => {
+                // Anyone may fill an empty workspace. Only its owner may start over.
+                if ws.seeded && b["replace"] != true {
+                    return Err(CONFLICT);
+                }
+                if ws.seeded && !ws.owner {
+                    return Err((403, "Only the workspace owner can replace its data."));
+                }
+                for table in TABLES.iter() {
+                    query(
+                        &format!("DELETE FROM {table} WHERE workspace=?"),
+                        &[Integer(ws.id)],
+                    )?;
+                }
+                ws.epoch += 1;
+                ws.advance()?;
+                apply(ws.id, ws.rev, ws.rev, &b["changes"])?;
+                Ok((ws.id, ws.reply(&list, 0, 0)?))
+            }
+            _ => Err(INVALID),
+        }
+    })?;
     notify(id);
-    Ok(json!({"rev":rev+1}))
+    Ok(reply)
 }
+#[cfg(not(test))]
 fn notify(id: i64) {
     let _ = connections::publish(&format!("board-{id}"), &Message::Text("refresh".into()));
 }
+#[cfg(test)]
+fn notify(_: i64) {}
 impl Guest for Work {
     fn handle(req: Request) -> Response {
         let (status, v) = match handle(req) {
             Ok(v) => (200, v),
-            Err((n, m)) => (n, json!({"error":m})),
+            Err((n, m)) => (n, json!({"error":m}).to_string()),
         };
         Response {
             status,
@@ -321,7 +347,7 @@ impl Guest for Work {
                 ("content-type".into(), "application/json".into()),
                 ("cache-control".into(), "no-store".into()),
             ],
-            body: v.to_string().into_bytes(),
+            body: v.into_bytes(),
         }
     }
     fn on_connection(conn: String, event: Event) -> Result<(), String> {
@@ -346,43 +372,165 @@ impl Guest for Work {
     }
 }
 
+// The tests run the same SQL against a real SQLite database.
 #[cfg(test)]
-mod tests {
+thread_local! {
+    static DB: rusqlite::Connection = {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        db.pragma_update(None, "foreign_keys", "ON").unwrap();
+        migrate(&db);
+        db
+    };
+}
+#[cfg(test)]
+fn migrate(db: &rusqlite::Connection) {
+    let shared = include_str!("../../business/migrations/shared/001_workspaces.sql");
+    db.execute_batch(shared).unwrap();
+    db.execute_batch(SCHEMA).unwrap();
+}
+#[cfg(test)]
+fn run(sql: &str, args: &[db::Value]) -> Result<Vec<Vec<db::Value>>, String> {
+    use rusqlite::types::Value as V;
+    DB.with(|db| {
+        let args = args.iter().map(|a| match a {
+            db::Value::Null => V::Null,
+            Integer(n) => V::Integer(*n),
+            db::Value::Real(n) => V::Real(*n),
+            Text(s) => V::Text(s.clone()),
+        });
+        let mut statement = db.prepare(sql).map_err(|e| e.to_string())?;
+        let width = statement.column_count();
+        let rows = statement
+            .query_map(rusqlite::params_from_iter(args), |row| {
+                (0..width)
+                    .map(|i| {
+                        Ok(match row.get(i)? {
+                            V::Null => db::Value::Null,
+                            V::Integer(n) => Integer(n),
+                            V::Real(n) => db::Value::Real(n),
+                            V::Text(s) => Text(s),
+                            V::Blob(_) => unreachable!(),
+                        })
+                    })
+                    .collect()
+            })
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
+    })
+}
+#[cfg(test)]
+mod harness {
     use super::*;
+    pub fn call(user: &str, path: &str, body: Value) -> ResultOf<Value> {
+        let (path, query) = path.split_once('?').unwrap_or((path, ""));
+        let get = path == "/api/state";
+        let req = Request {
+            method: if get { "GET" } else { "POST" }.into(),
+            path: path.into(),
+            query: query.into(),
+            headers: vec![("content-type".into(), "application/json".into())],
+            body: body.to_string().into_bytes(),
+        };
+        serve(&req, user, user).map(|s| serde_json::from_str(&s).unwrap())
+    }
+    pub fn seed(user: &str, changes: Value) -> ResultOf<Value> {
+        let s = call(user, "/api/state", Value::Null)?;
+        call(user, "/api/seed", json!({"board":s["board"],"rev":s["rev"],"replace":true,"changes":changes}))
+    }
+    pub fn save(user: &str, seen: &Value, changes: Value) -> ResultOf<Value> {
+        call(user, "/api/save", json!({"board":seen["board"],"rev":seen["rev"],"epoch":seen["epoch"],"changes":changes}))
+    }
+    pub fn state(user: &str) -> Value {
+        call(user, "/api/state", Value::Null).unwrap()
+    }
+    pub fn count(table: &str) -> i64 {
+        int(&query(&format!("SELECT count(*) FROM {table}"), &[]).unwrap()[0][0]).unwrap()
+    }
+}
+#[cfg(test)]
+mod workspace {
+    use super::{harness::*, *};
+
     #[test]
-    fn validate_records_before_writing() {
-        let first = json!({"id":"one","date":"2026-02-28","sku":"M-1","bin":"A","name":"Bag",
-            "cost":50,"min":2,"qty":3,"amount":2000,"debit":1,"credit":3,"memo":"Delivery",
-            "title":"Review","note":"","priority":1,"lane":1,"end":"2026-03-01","owner":42});
-        let mut doc = json!({"name":"Team","rows":[first]});
-        let members = [json!({"id":42})];
-        assert!(date(&json!("2024-02-29")));
-        assert!(!date(&json!("2026-02-29")));
-        assert!(valid(&doc, &Value::Null, &members));
-        let old = doc.clone();
-        match KIND {
-            "planner" => {
-                assert!(!valid(&doc, &old, &[]));
-                doc["rows"][0]["end"] = json!("2026-01-01");
-                assert!(!valid(&doc, &old, &members));
-            }
-            "ledger" => {
-                doc["rows"].as_array_mut().unwrap().push(json!({"id":"two","date":"2026-03-01","amount":2000,"debit":3,"credit":1,"memo":"Cancel","reverse":"one"}));
-                assert!(valid(&doc, &old, &members));
-                doc["rows"][1]["amount"] = json!(1000);
-                assert!(!valid(&doc, &old, &members));
-                doc["rows"][1]["debit"] = json!(1);
-                assert!(!valid(&doc, &Value::Null, &members));
-            }
-            "stockroom" => {
-                doc["rows"].as_array_mut().unwrap().push(
-                    json!({"id":"two","date":"2026-03-01","sku":"M-1","qty":-3,"memo":"Sent"}),
-                );
-                assert!(valid(&doc, &old, &members));
-                doc["rows"][1]["qty"] = json!(-4);
-                assert!(!valid(&doc, &old, &members));
-            }
-            _ => unreachable!(),
+    fn a_stranger_cannot_read_or_write_another_workspace() {
+        let mine = seed("ann", sample()).unwrap();
+        state("eve");
+        let path = format!("/api/state?board={}", mine["board"]);
+        assert_eq!(call("eve", &path, Value::Null).unwrap_err(), DENIED);
+        assert_eq!(save("eve", &mine, sample()).unwrap_err(), DENIED);
+        let theirs = state("eve");
+        assert_eq!(theirs["data"]["rows"], json!([]));
+    }
+
+    #[test]
+    fn a_member_can_edit_but_only_the_owner_starts_over() {
+        let mine = seed("ann", sample()).unwrap();
+        let invite = call("ann", "/api/invite", json!({"board":mine["board"]})).unwrap();
+        call("bob", "/api/join", json!({"code":invite["code"]})).unwrap();
+        let path = format!("/api/state?board={}", mine["board"]);
+        assert_eq!(call("bob", &path, Value::Null).unwrap()["data"], mine["data"]);
+        let again = json!({"board":mine["board"],"rev":mine["rev"],"replace":true,"changes":sample()});
+        assert_eq!(call("bob", "/api/seed", again.clone()).unwrap_err().0, 403);
+        assert_eq!(call("ann", "/api/seed", again).unwrap()["data"], mine["data"]);
+    }
+
+    #[test]
+    fn the_nightly_reset_empties_every_workspace_and_only_the_host_can_start_it() {
+        let ann = seed("ann", sample()).unwrap();
+        seed("bob", sample()).unwrap();
+        let visit = |headers: Vec<(String, String)>| {
+            handle(Request {
+                method: "GET".into(),
+                path: "/api/nightly".into(),
+                query: String::new(),
+                headers,
+                body: vec![],
+            })
+        };
+        assert_eq!(visit(vec![]).unwrap_err().0, 404);
+        assert!(count(TABLES[0]) + count(TABLES[TABLES.len() - 1]) > 0);
+        visit(vec![("x-toolsite-scheduled".into(), "nightly".into())]).unwrap();
+        for table in TABLES {
+            assert_eq!(count(table), 0, "{table}");
         }
+        // An edit from a tab opened before the reset must not mix into the samples.
+        assert_eq!(save("ann", &ann, sample()).unwrap_err().0, 409);
+        assert_eq!(state("ann")["seeded"], false);
+        assert_eq!(seed("ann", sample()).unwrap()["data"], ann["data"]);
+    }
+
+    #[test]
+    fn members_survive_the_move_from_text_blocks_to_tables() {
+        let old = rusqlite::Connection::open_in_memory().unwrap();
+        old.execute_batch(
+            "CREATE TABLE spaces(id INTEGER PRIMARY KEY,owner TEXT,rev INTEGER,doc TEXT);
+             CREATE TABLE people(id INTEGER PRIMARY KEY,space INTEGER,account TEXT,alias TEXT);
+             CREATE TABLE versions(id INTEGER PRIMARY KEY,space INTEGER,doc TEXT);
+             INSERT INTO spaces VALUES(7,'ann',40,'{}');
+             INSERT INTO people VALUES(1,7,'ann','ann'),(2,7,'bob','bob');",
+        )
+        .unwrap();
+        migrate(&old);
+        let found: (i64, i64, i64) = old
+            .query_row(
+                "SELECT w.id,m.id,seeded FROM workspaces w JOIN members m ON m.workspace=w.id WHERE owner='ann' AND account='bob'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(found, (7, 2, 0));
+    }
+
+    #[test]
+    fn a_failed_edit_leaves_nothing_behind() {
+        let mine = seed("ann", sample()).unwrap();
+        let mut bad = sample();
+        for row in bad["rows"]["put"].as_array_mut().unwrap() {
+            row["id"] = json!(format!("new-{}", row["id"].as_str().unwrap()));
+        }
+        bad["rows"]["put"].as_array_mut().unwrap().push(json!({"id":"broken"}));
+        assert!(save("ann", &mine, bad).is_err());
+        let now = state("ann");
+        assert_eq!((&now["rev"], &now["data"]), (&mine["rev"], &mine["data"]));
     }
 }

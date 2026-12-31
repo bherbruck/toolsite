@@ -2,7 +2,7 @@
 
 [Open the demo](https://demo.toolsite.ai) or see the [deployed branch](https://github.com/bherbruck/toolsite/tree/demo/toolsite-ai). This branch is specific to the hosted showcase. Use main for regular installations.
 
-Visitors can create a demo username and password without using a real email address. Internally the username has a reserved @demo.invalid suffix. No recovery email is sent. Use a unique password and sample data only. Real provider email addresses and password handles are separate identities. The demo keeps account records on the private volume. The work apps below store records in app-specific SQLite databases on the demo volume.
+Visitors can create a demo username and password without using a real email address. Internally the username has a reserved @demo.invalid suffix. No recovery email is sent. Use a unique password and sample data only. Real provider email addresses and password handles are separate identities. The demo keeps account records on the private volume. Each work app below has its own SQLite database on the demo volume, with a table for each kind of record. The schemas are numbered migrations in [demo/business/migrations](business/migrations), applied with Toolsite's `app_migrations` tool. Saving writes only the records you changed, and the browser then downloads only what is new.
 
 ## Compare scenarios
 
@@ -22,15 +22,15 @@ Press **Ctrl K** or **⌘ K** to find a page or record. Open **Quick guide** in 
 
 ### Reset the samples
 
-Each app starts with sample data. The workspace owner can open **Sample data** to load it again. The last five replaced versions are kept there, so a reset or restore can be reversed. Workspaces created before this version keep their records until their owner loads the new samples.
+Each app starts with sample data. A scheduled job clears every workspace at 08:00 UTC each night, and the next visit loads fresh samples dated around that day. Members and accounts stay. The workspace owner can also open **Sample data** to start over at any time.
 
 ### Invite a teammate
 
 Each workspace starts private. Open **Team** in Planner or **Members** in Ledger and Stockroom. Select **Create invite code** and send it to a signed-in teammate. They can choose **Join another workspace** in Planner or **Join workspace** in the other apps. Codes expire after one hour. Generating a new code replaces the previous one.
 
-Everyone who joins can see the workspace’s records and demo usernames. Members can edit all projects in a shared Planner workspace or add entries to the shared journal. Changes sync over WebSockets. Invite only people you trust. The demo supports 20 members and up to 500 records or 128 KiB per workspace. Use sample data only. There is no retention guarantee.
+Everyone who joins can see the workspace’s records and demo usernames. Members can edit all projects in a shared Planner workspace or add entries to the shared journal. Changes sync over WebSockets. Invite only people you trust. Two people can edit different tasks at the same time. If they edit the same one, the second save is refused and the latest version loads. Workspaces have no member or record limit. Use sample data only, since records are cleared each night.
 
-Each work app offers a read-only MCP tool for the signed-in user's workspaces. Pass the `board` ID for a shared workspace.
+Each work app offers a read-only MCP tool for the signed-in user's workspaces. Pass the `board` ID for a shared workspace. Balances, stock and open orders are calculated in SQL.
 
 Each of the three calculators uses the same WebAssembly component for its UI and its read-only MCP calculation. Open **Connect AI** inside an app to connect to its own OAuth-protected endpoint. No download is needed. The personal connector at https://demo.toolsite.ai/me/mcp can also call app tools with the visitor's existing rights.
 
@@ -79,4 +79,4 @@ For Google, use an external audience and a support address approved for display.
 
 ## Tests
 
-Run `node --test demo/games/tests/*.test.*js` with Node 22.7 or newer to check browser prediction, uneven packet delivery and solo flight. `demo/games/tests/paths.json` holds one recorded drive per racing game. The browser and Rust tests both replay it, so a change to the driving physics on one side fails until the other matches. Run `cargo test --locked --manifest-path demo/handler/Cargo.toml --examples` to check app data rules and game mechanics. Run `TOOLSITE_DEMO=1 cargo test --locked --test hosted_demo` for the visitor lifecycle and `cargo test --locked --test hosted_demo` for the disabled flow. Build the calculation component with `cargo build --manifest-path demo/handler/Cargo.toml --locked --release --lib --examples --target wasm32-wasip2`.
+Run `node --test demo/games/tests/*.test.*js` with Node 22.7 or newer to check browser prediction, uneven packet delivery and solo flight. `demo/games/tests/paths.json` holds one recorded drive per racing game. The browser and Rust tests both replay it, so a change to the driving physics on one side fails until the other matches. Run `cargo test --locked --manifest-path demo/handler/Cargo.toml --examples` to check game mechanics and the data rules, which run each app's SQL against SQLite. Run `TOOLSITE_DEMO=1 cargo test --locked --test hosted_demo` for the visitor lifecycle and `cargo test --locked --test hosted_demo` for the disabled flow. Build the calculation component with `cargo build --manifest-path demo/handler/Cargo.toml --locked --release --lib --examples --target wasm32-wasip2`.

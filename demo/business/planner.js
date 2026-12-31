@@ -45,7 +45,7 @@ function seed() {
     task('training', 'Train the front desk team', 0, 2, 10, 10, amara, 8, 'desk classes'),
     task('soft', 'Soft opening for friends', 0, 2, 11, 12, me, 10, 'training signs', ['Invite 30 friends', 'Collect feedback cards']),
     task('open', 'Launch day', 0, 2, 13, 13, me, 8, 'soft photos welcome'),
-  ];
+  ].map((t) => ({ ...t, project: 'main' }));
   const trip = [
     task('lodges', 'Shortlist three lodges', 3, 1, -8, -5, priya, 5),
     task('diet', 'Collect dietary needs', 3, 0, -4, -2, amara, 2),
@@ -67,13 +67,16 @@ function seed() {
     task('access', 'Run an accessibility review', 0, 2, 13, 14, me, 6, 'build'),
     task('publish', 'Publish and redirect old links', 0, 2, 15, 15, jun, 3, 'access copy shots'),
   ].map((t) => ({ ...t, project: website }));
+  const ordered = (list) => list.map((r, i) => ({ ...r, position: i + 1 }));
   return {
-    name: 'Studio launch',
-    projects: [
-      { id: website, name: 'Website refresh' },
-      { id: retreat, name: 'Spring retreat' },
-    ],
-    rows: [...launch, ...trip, ...site],
+    projects: {
+      put: ordered([
+        { id: 'main', name: 'Studio launch' },
+        { id: website, name: 'Website refresh' },
+        { id: retreat, name: 'Spring retreat' },
+      ]).map((p) => ({ ...p, order: [0, 1, 2, 3] })),
+    },
+    rows: { put: ordered([...launch, ...trip, ...site]) },
   };
 }
 function who(n) {
@@ -106,17 +109,15 @@ function avatar(owner) {
     : `<span class="avatar" style="--who:var(--v${index % 5})">${esc(who(owner)[0].toUpperCase())}</span>`;
 }
 const byId = (key) => state.doc.rows.find((t) => t.id === key);
-// Projects in a workspace share its members. Original tasks belong to its first project.
+// Projects in a workspace share its members.
 let project = 'main',
   filter = '',
   search = '',
   currentBoard;
-const projects = () => [
-  { id: 'main', name: state.doc.name, order: state.doc.order },
-  ...(state.doc.projects || []),
-];
+const projects = () => state.doc.projects;
+const nextPosition = (list) => 1 + Math.max(0, ...list.map((r) => r.position));
 const projectInfo = () => projects().find((p) => p.id === project);
-const tasksInProject = () => state.doc.rows.filter((t) => (t.project || 'main') === project);
+const tasksInProject = () => state.doc.rows.filter((t) => t.project === project);
 const pending = (t) => t.lane !== 3;
 const late = (t) => pending(t) && t.end < day(0);
 const upcoming = (t) => pending(t) && t.end >= day(0) && t.end <= day(6);
@@ -140,13 +141,7 @@ function changeProject(key) {
   resetFilters();
   anchor = initialAnchor();
 }
-function projectDoc(changes) {
-  if (project === 'main') return { ...state.doc, ...changes };
-  return {
-    ...state.doc,
-    projects: state.doc.projects.map((p) => (p.id === project ? { ...p, ...changes } : p)),
-  };
-}
+const saveProject = (changes) => save({ projects: { put: [{ ...projectInfo(), ...changes }] } });
 function editProject(create) {
   modal(
     create ? 'New project' : 'Rename project',
@@ -166,10 +161,10 @@ function editProject(create) {
         )
       )
         throw Error('Choose a unique project name.');
-      if (!create) return save(projectDoc({ name }));
-      if (projects().length >= 24) throw Error('This workspace already has 24 projects.');
+      if (!create) return saveProject({ name });
       const key = id();
-      await save({ ...state.doc, projects: [...(state.doc.projects || []), { id: key, name }] });
+      const created = { id: key, name, order: [0, 1, 2, 3], position: nextPosition(projects()) };
+      await save({ projects: { put: [created] } });
       changeProject(key);
       history.pushState(null, '', '#board');
       render();
@@ -455,7 +450,7 @@ function paint() {
       if (lane === undefined) return;
       try {
         await saveWithUndo(
-          { ...state.doc, rows: state.doc.rows.map((r) => (r === row ? { ...r, lane } : r)) },
+          { rows: { put: [{ ...row, lane }] } },
           row.title + ' moved to ' + lanes[lane] + '.',
         );
         const card = [...document.querySelectorAll('.board .card')].find(
@@ -487,7 +482,7 @@ function portfolio() {
     '<div class="toolbar"><h1>Projects</h1><button id="createProject" class="primary">+ New project</button></div><div class="portfolio">' +
     projects()
       .map((p) => {
-        const all = state.doc.rows.filter((t) => (t.project || 'main') === p.id);
+        const all = state.doc.rows.filter((t) => t.project === p.id);
         const open = all.filter(pending),
           done = all.length - open.length,
           finish = all.map((t) => t.end).sort().at(-1),
@@ -630,14 +625,14 @@ function taskList(list) {
     '</div>'
   );
 }
-const order = () => projectInfo().order || [0, 1, 2, 3];
+const order = () => projectInfo().order;
 async function moveLane(from, to) {
   const next = [...order()];
   const target = next.indexOf(to);
   next.splice(next.indexOf(from), 1);
   next.splice(target, 0, from);
   try {
-    if (from !== to) await save(projectDoc({ order: next }));
+    if (from !== to) await saveProject({ order: next });
     else render();
   } catch (e) {
     render();
@@ -860,6 +855,7 @@ function edit(t, lane = 0) {
     owner: person && person !== 'none' ? +person : null,
     date: day(0),
     end: day(2),
+    position: nextPosition(state.doc.rows),
   };
   const others = tasksInProject().filter((item) => item !== t);
   const successors = others.filter((item) => item.depends?.includes(row.id));
@@ -952,10 +948,7 @@ function edit(t, lane = 0) {
         lane: +f.lane,
         priority: +f.priority,
       };
-      await save({
-        ...state.doc,
-        rows: t ? state.doc.rows.map((r) => (r === t ? updated : r)) : [...state.doc.rows, updated],
-      });
+      await save({ rows: { put: [updated] } });
       if (!t) {
         resetFilters();
         render();
@@ -1022,12 +1015,10 @@ function edit(t, lane = 0) {
         try {
           await saveWithUndo(
             {
-              ...state.doc,
-              rows: state.doc.rows
-                .filter((r) => r !== t)
-                .map((r) =>
-                  r.depends?.includes(t.id) ? { ...r, depends: r.depends.filter((k) => k !== t.id) } : r,
-                ),
+              rows: {
+                gone: [t.id],
+                put: successors.map((r) => ({ ...r, depends: r.depends.filter((key) => key !== t.id) })),
+              },
             },
             t.title + ' deleted.',
           );
@@ -1112,6 +1103,17 @@ window.addEventListener('pointermove', (e) => {
   );
   d.before?.classList.add('before');
 });
+// Moving a task writes only that task, with a position between its neighbors.
+// Halving a gap runs out eventually, and then the project is numbered again.
+function placeBefore(task, next) {
+  const others = tasksInProject().filter((t) => t.id !== task.id);
+  const at = next ? others.indexOf(next) : others.length;
+  const low = others[at - 1]?.position ?? 0,
+    high = next ? next.position : low + 2,
+    position = (low + high) / 2;
+  if (low < position && position < high) return [{ ...task, position }];
+  return others.toSpliced(at, 0, task).map((t, i) => ({ ...t, position: i + 1 }));
+}
 async function finish(e) {
   const d = drag;
   if (!d || e.pointerId !== d.pointer) return;
@@ -1131,24 +1133,23 @@ async function finish(e) {
   }
   if (d.column) return moveLane(+d.column.dataset.lane, +d.zone.dataset.lane);
   const { task } = d;
-  let rows, message;
+  let put, message;
   if (d.change) {
     if ([...d.plan.values()].some((t) => t.end > '2100-12-31' || t.date < '2000-01-01')) {
       render();
       return notice('This exceeds the date range.', true);
     }
     if (d.change.date === task.date && d.change.end === task.end) return render();
-    rows = state.doc.rows.map((t) => (d.plan.has(t.id) ? { ...t, ...d.plan.get(t.id) } : t));
+    put = state.doc.rows.filter((t) => d.plan.has(t.id)).map((t) => ({ ...t, ...d.plan.get(t.id) }));
     const others = d.plan.size - 1;
     message = `${task.title} is now ${short(d.change.date)} to ${short(d.change.end)}${others ? `, with ${others} dependent ${others === 1 ? 'task' : 'tasks'} moved` : ''}.`;
   } else {
     const lane = view === 'board' ? +d.zone.dataset.lane : task.lane;
-    rows = state.doc.rows.filter((t) => t !== task);
-    rows.splice(d.before ? rows.indexOf(byId(d.before.dataset.id)) : rows.length, 0, { ...task, lane });
+    put = placeBefore({ ...task, lane }, d.before && byId(d.before.dataset.id));
     message = lane === task.lane ? task.title + ' reordered.' : `${task.title} moved to ${lanes[lane]}.`;
   }
   try {
-    await saveWithUndo({ ...state.doc, rows }, message);
+    await saveWithUndo({ rows: { put } }, message);
   } catch (e) {
     render();
     notice(e.message, true);
@@ -1163,7 +1164,7 @@ quickActions = () => [
 ];
 findRecords = () =>
   state.doc.rows.map((t) => {
-    const info = projects().find((p) => p.id === (t.project || 'main'));
+    const info = projects().find((p) => p.id === t.project);
     return {
       icon: 'tasks',
       label: t.title,

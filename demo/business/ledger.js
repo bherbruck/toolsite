@@ -116,7 +116,7 @@ function seed() {
     after = date;
     return { date, balance, ids: cash.map((r) => r.id) };
   });
-  return { rows, statements };
+  return { rows: { put: rows }, statements };
 }
 function ledger(rows) {
   const bills = new Map(),
@@ -589,7 +589,7 @@ function overview(rows) {
   );
 }
 function addRow(r) {
-  return save({ ...state.doc, rows: [...state.doc.rows, r] });
+  return save({ rows: { put: [r] } });
 }
 function newInvoice(all) {
   const n = 1 + Math.max(0, ...all.map((r) => r.invoice.number));
@@ -841,7 +841,7 @@ start();
 // pending matches to another workspace or a different opening balance.
 let statementDraft;
 function reconcile(rows) {
-  const statements = state.doc.statements || [],
+  const statements = state.doc.statements,
     previous = statements.at(-1);
   const cleared = new Set(statements.flatMap((s) => s.ids));
   const opening = previous?.balance || 0;
@@ -862,8 +862,12 @@ function reconcile(rows) {
   const ending = document.querySelector('.filters input[type=date]'),
     close = document.querySelector('.filters [name=close]');
   ending.min = earliest;
-  if (statementDraft?.board !== state.board || statementDraft?.count !== statements.length) {
-    statementDraft = { board: state.board, count: statements.length, ids: new Set() };
+  if (
+    statementDraft?.board !== state.board ||
+    statementDraft.epoch !== state.epoch ||
+    statementDraft.count !== statements.length
+  ) {
+    statementDraft = { board: state.board, epoch: state.epoch, count: statements.length, ids: new Set() };
   }
   if (statementDraft.date) ending.value = statementDraft.date;
   if (statementDraft.close) close.value = statementDraft.close;
@@ -942,7 +946,7 @@ function reconcile(rows) {
       `<p>Confirm ${ids.length} matches through ${dateLabel(statement.date)}. The closing balance of ${money(statement.balance)} becomes your next opening balance. Closed statements are permanent.</p>`,
       'Confirm',
       async () => {
-        await save({ ...state.doc, statements: [...statements, statement] });
+        await save({ statements: [statement] });
         notice('Statement reconciled.');
       },
     );

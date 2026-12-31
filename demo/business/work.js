@@ -345,48 +345,18 @@ function guide() {
   );
 }
 $('help').onclick = guide;
-// Swap the whole workspace for fresh samples or for a version kept by an earlier swap.
-async function swap(path, extra, message) {
-  const r = await api(path, { board: state.board, rev: state.rev, ...extra });
-  state = { ...(await api('state?board=' + state.board)) };
-  if (state.rev < r.rev) throw Error('Refresh to see the change.');
-  render();
-  notice(message);
-}
-$('resetData').onclick = () => {
-  const versions = state.kept || [];
+$('resetData').onclick = () =>
   modal(
     'Sample data',
-    `<p>Start over with a fresh set of sample records dated around today. ${state.people.filter((p) => !p.sample).length > 1 ? 'This affects everyone in this workspace. ' : ''}Your current records are kept, so you can switch back.</p>
-     ${
-       versions.length
-         ? '<div><h3>Kept versions</h3>' +
-           versions
-             .map(
-               (v) =>
-                 `<div class="row version"><span>Replaced ${esc(new Date(v.at * 1000).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }))}</span><button type="button" data-version="${v.id}">Bring back</button></div>`,
-             )
-             .join('') +
-           '<p>The five most recent versions are kept.</p></div>'
-         : ''
-     }`,
+    `<p>Every workspace goes back to its sample data at 08:00 UTC each night.</p>
+     <p>You can also start over now, with samples dated around today. ${state.people.filter((p) => !p.sample).length > 1 ? 'This replaces the records for everyone in this workspace.' : 'This replaces your current records.'}</p>`,
     'Load fresh samples',
-    () => swap('reset', { doc: seed() }, 'Fresh samples loaded.'),
+    async () => {
+      adopt(await fill(state, true));
+      render();
+      notice('Fresh samples loaded.');
+    },
   );
-  form.querySelectorAll('[data-version]').forEach(
-    (button) =>
-      (button.onclick = async () => {
-        button.disabled = true;
-        try {
-          await swap('restore', { version: +button.dataset.version }, 'Earlier version restored.');
-          dlg.close();
-        } catch (e) {
-          button.disabled = false;
-          $('warn').textContent = e.message;
-        }
-      }),
-  );
-};
 
 $('connect').onclick = () => {
   const endpoint = location.origin + '/p/' + app + '/mcp';
@@ -468,15 +438,28 @@ function notice(message, err = false, undo) {
   window.clearTimeout(notice.timeout);
   if (!err) notice.timeout = setTimeout(() => ($('message').textContent = ''), undo ? 8000 : 3500);
 }
-// Save a change and offer to take it back while nobody has edited since.
-async function saveWithUndo(doc, message) {
-  const before = state.doc;
-  await save(doc);
-  const rev = state.rev;
+// What would put these records back as they are now.
+function inverse(changes) {
+  const back = {};
+  for (const [name, { put = [], gone = [] }] of Object.entries(changes)) {
+    const now = new Map(state.doc[name].map((r) => [r.id, r]));
+    const ids = [...put.map((r) => r.id), ...gone];
+    back[name] = {
+      put: ids.filter((key) => now.has(key)).map((key) => now.get(key)),
+      gone: ids.filter((key) => !now.has(key)),
+    };
+  }
+  return back;
+}
+// Save a change and offer to take it back. The server refuses if a teammate
+// has edited the same records since.
+async function saveWithUndo(changes, message) {
+  const back = inverse(changes);
+  await save(changes);
+  const { rev, epoch } = state;
   notice(message, false, async () => {
     try {
-      if (state.rev !== rev) throw Error('The workspace changed since then, so this can no longer be undone.');
-      await save(before);
+      await save(back, { rev, epoch });
       notice('Undone.');
     } catch (e) {
       notice(e.message, true);
@@ -498,14 +481,40 @@ async function api(path, data) {
   }
   return v;
 }
-async function save(doc) {
+// The server sends whole workspaces once, then only the records that changed.
+function adopt(next) {
+  let doc = next.data;
+  if (!next.full) {
+    doc = { ...state.doc };
+    for (const [name, list] of Object.entries(next.data)) {
+      if (name === 'gone') continue;
+      const all = new Map(doc[name].map((r) => [r.id || r.date, r]));
+      for (const r of list) all.set(r.id || r.date, r);
+      if (name === 'rows') for (const key of next.data.gone || []) all.delete(key);
+      doc[name] = [...all.values()];
+      if (app === 'planner') doc[name].sort((a, b) => a.position - b.position || (a.id < b.id ? -1 : 1));
+    }
+  }
+  state = { ...next, data: null, doc };
+}
+// Give an empty workspace its samples.
+async function fill(next, replace = false) {
+  if (next.seeded && !replace) return next;
+  try {
+    return await api('seed', { board: next.board, rev: next.rev, replace, changes: seed() });
+  } catch (e) {
+    // Someone else opened it first. Use the samples they saved.
+    if (replace || e.status !== 409) throw e;
+    return api('state?board=' + next.board);
+  }
+}
+// changes holds only the records to write: {rows: {put, gone}}.
+async function save(changes, from = state) {
   if (busy) throw Error('Wait for the previous edit to finish.');
   busy = true;
   $('saveState').textContent = 'Saving…';
   try {
-    const r = await api('save', { board: state.board, rev: state.rev, doc });
-    state.doc = doc;
-    state.rev = r.rev;
+    adopt(await api('save', { board: state.board, rev: from.rev, epoch: from.epoch, changes }));
     render();
     $('saveState').classList.remove('offline');
     $('saveState').textContent = watch?.readyState === WebSocket.OPEN ? 'Live' : 'Saved';
@@ -533,8 +542,8 @@ async function sync() {
   }
   const old = state;
   try {
-    const next = await api('state?board=' + old.board);
-    if (state !== old || next.rev < state.rev) return;
+    const next = await fill(await api(`state?board=${old.board}&since=${old.rev}&epoch=${old.epoch}`));
+    if (state !== old) return;
     if (busy || command.open || dlg.open || interacting) {
       refreshSoon = true;
       return;
@@ -543,7 +552,7 @@ async function sync() {
       const field = document.activeElement;
       const searchID = field.matches('.filters input[type=search]') && field.id;
       const caret = searchID ? field.selectionStart : 0;
-      state = next;
+      adopt(next);
       render();
       if (searchID && $(searchID)) {
         $(searchID).focus({ preventScroll: true });
@@ -580,16 +589,9 @@ async function start(board) {
   try {
     if (busy) return;
     const next = await api('state' + (board ? '?board=' + board : ''));
-    state = next;
-    if (!state.doc)
-      try {
-        await save(seed());
-      } catch (e) {
-        // Another tab opened this new workspace first. Use the samples it saved.
-        if (e.status !== 409) throw e;
-        refreshSoon = false;
-        state = await api('state?board=' + state.board);
-      }
+    // The samples assign work to whoever opens them.
+    if (!next.seeded) state = next;
+    adopt(await fill(next));
     render();
     $('saveState').textContent = 'Saved';
     subscribe();

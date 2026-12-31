@@ -2,14 +2,24 @@
   {
     "name": "read_stockroom",
     "title": "Read Stockroom",
-    "description": "Read your inventory journal. Sum qty by SKU for on-hand units, including cycle count adjustments. Opening rows give cost in cents, bin and reorder threshold. The latest move row for a SKU gives its current bin. For each PO and SKU subtract receipt qty from ordered units, excluding canceled lines, to find incoming stock and compare due dates.",
+    "description": "Read stock on hand, bins, reorder points, recent usage and costs in cents for each product, with the units still open on each purchase order line and its due date. latest_movements holds the last 200 journal rows.",
     "path": "/api/tools/read_stockroom",
     "read_only": true,
     "idempotent": true,
     "input": {
       "type": "object",
       "additionalProperties": false,
-      "properties": {"board":{"type":"integer","minimum":1,"description":"Optional shared workspace ID from boards. Defaults to your own workspace."}}
+      "properties": {
+        "board": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Optional shared workspace ID from boards. Defaults to your own workspace."
+        },
+        "sku": {
+          "type": "string",
+          "description": "Optional SKU. Defaults to every product."
+        }
+      }
     }
   }
 ]

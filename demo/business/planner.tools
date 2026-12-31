@@ -2,7 +2,7 @@
   {
     "name": "read_planner",
     "title": "Read Planner",
-    "description": "Read all projects, tasks, assignees, dates, hours, checklists and dependencies. Missing project IDs and main refer to doc.name. Additional projects are in doc.projects. Each depends entry references a predecessor task ID. People marked sample are fictional teammates. Lane 0 is Backlog, 1 In progress, 2 Review and 3 Done. Pass a board ID to read another workspace you joined.",
+    "description": "Read projects and tasks with assignees, dates, hours, checklists and dependencies. Each depends entry is the ID of a task that must finish first. Checklist items are [done, label]. People marked sample are fictional teammates. Lane 0 is Backlog, 1 In progress, 2 Review and 3 Done.",
     "path": "/api/tools/read_planner",
     "read_only": true,
     "idempotent": true,
@@ -12,7 +12,12 @@
       "properties": {
         "board": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1,
+          "description": "Optional shared workspace ID from boards. Defaults to your own workspace."
+        },
+        "project": {
+          "type": "string",
+          "description": "Optional project ID. Defaults to every project."
         }
       }
     }

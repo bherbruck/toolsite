@@ -58,7 +58,7 @@ function seed() {
     stock[row.sku] = have + row.qty;
     rows.push({ id: id(), date: day(ago), ...row });
   }
-  return { rows };
+  return { rows: { put: rows } };
 }
 let filter = '',
   statusFilter = '',
@@ -143,8 +143,7 @@ function route() {
 window.addEventListener('hashchange', route);
 route();
 async function append(rows) {
-  if (rows.length + state.doc.rows.length > 500) throw Error('This demo holds 500 journal lines.');
-  await save({ rows: [...state.doc.rows, ...rows.map((r) => ({ ...r, id: id(), date: day(0) }))] });
+  await save({ rows: { put: rows.map((r) => ({ ...r, id: id(), date: day(0) })) } });
 }
 function render() {
   const views = [
