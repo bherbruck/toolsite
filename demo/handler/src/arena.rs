@@ -26,6 +26,8 @@ struct Driver {
     yaw: f64,
     speed: f64,
     score: u32,
+    elapsed: u32,
+    ack: u32,
     keys: u8,
     taps: u8,
     turn_age: u8,
@@ -48,7 +50,9 @@ impl Driver {
             z,
             yaw,
             score: 0,
+            elapsed: 0,
             speed: 0.,
+            ack: 0,
             keys: 0,
             taps: 0,
             turn_age: 0,
@@ -58,6 +62,9 @@ impl Driver {
         }
     }
     fn input(&mut self, keys: u8) {
+        // WebSocket is ordered. Count accepted masks (including keepalives)
+        // so the browser can drop exactly the inputs seen by this snapshot.
+        self.ack = self.ack.wrapping_add(1);
         // A down/up pair can arrive between two 100 ms ticks. Keep the most
         // recent direction per axis until the simulation has consumed it.
         for mask in [3, 12, 16] {
@@ -108,6 +115,9 @@ impl Driver {
             self.keys = 0
         }
         let input = self.keys | std::mem::take(&mut self.taps);
+        if self.elapsed > 0 || input & 3 != 0 {
+            self.elapsed = self.elapsed.saturating_add(1);
+        }
         let key = |mask| if input & mask != 0 { 1.0 } else { 0.0 };
         self.yaw_step = self.steering(key(8) - key(4));
         let turbo = key(16) > 0. && key(1) > 0. && self.boost >= 5;
@@ -132,7 +142,8 @@ impl Driver {
             self.z -= self.yaw.cos() * self.speed * 0.025;
             if RACE {
                 let a = (self.x / 24.).atan2(self.z / 16.);
-                let (dx, dz) = (self.x - 24. * a.sin(), self.z - 16. * a.cos());
+                let (cx, cz) = center(a);
+                let (dx, dz) = (self.x - cx, self.z - cz);
                 let dist = dx.hypot(dz);
                 // Riding the kerb should cost time. Keep low speeds usable so
                 // drivers can turn away from it without having to reverse.
@@ -142,8 +153,11 @@ impl Driver {
                 if dist > 3.65 {
                     self.x -= dx * (dist - 3.65) / dist;
                     self.z -= dz * (dist - 3.65) / dist;
-                    let (nx, nz) = (dx / 24., dz / 16.);
-                    let length = nx.hypot(nz);
+                    // A banked bend has a different normal than the base ellipse.
+                    let (before_x, before_z) = center(a - 0.001);
+                    let (after_x, after_z) = center(a + 0.001);
+                    let (nx, nz) = (before_z - after_z, after_x - before_x);
+                    let length = nx.hypot(nz).copysign(nx * dx + nz * dz);
                     self.contact(nx / length, nz / length);
                 }
                 let goal = gate(self.score);
@@ -167,12 +181,21 @@ impl Driver {
         }
     }
 }
+// Modulate the radius, preserving the polar angle used by the track limits.
+// Keep in sync with course() in driving.js.
+fn center(a: f64) -> (f64, f64) {
+    let (x, z) = (24. * a.sin(), 16. * a.cos());
+    let offset = 3.2 * (2. * a).sin().powi(2) - 1.8 * (1. - (3. * a).cos());
+    let scale = 1. + offset / x.hypot(z);
+    (x * scale, z * scale)
+}
 fn gate(score: u32) -> (f64, f64) {
     let a = TAU * ((score + 1) % GATES) as f64 / GATES as f64;
-    (24. * a.sin(), 16. * a.cos())
+    center(a)
 }
 #[derive(Default)]
 struct Room {
+    tick: u64,
     players: BTreeMap<String, Driver>,
     gems: [u8; 14],
     winner: Option<u8>,
@@ -180,12 +203,16 @@ struct Room {
 }
 impl Room {
     fn frame(&mut self) {
+        self.tick += 1;
         if self.reset > 0 {
             self.reset -= 1;
             if self.reset == 0 {
                 self.winner = None;
                 for p in self.players.values_mut() {
-                    *p = Driver::spawn(p.slot)
+                    *p = Driver {
+                        ack: p.ack,
+                        ..Driver::spawn(p.slot)
+                    };
                 }
                 self.gems.fill(0);
             }
@@ -217,7 +244,11 @@ impl Room {
                     round(p.speed),
                     p.score,
                     p.boost,
-                    round(p.yaw_step)
+                    round(p.yaw_step),
+                    p.turn_age,
+                    p.keys,
+                    p.ack,
+                    p.elapsed
                 ])
             })
             .collect();
@@ -231,13 +262,48 @@ impl Room {
                 .map(|(i, _)| i)
                 .collect()
         };
-        let frame = json!({"p":players,"g":gems,"winner":self.winner,"reset":self.reset});
+        let frame =
+            json!({"t":self.tick,"p":players,"g":gems,"winner":self.winner,"reset":self.reset});
         let _ = connections::publish(room, &Message::Text(frame.to_string()));
     }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn snapshots_count_inputs_not_ticks_and_keep_acks_across_rounds() {
+        let mut room = Room::default();
+        let mut p = Driver::spawn(0);
+        p.input(9);
+        p.input(9);
+        p.input(0);
+        room.players.insert("test".into(), p);
+        room.frame();
+        assert_eq!(room.tick, 1);
+        assert_eq!(room.players["test"].ack, 3);
+        room.reset = 1;
+        room.frame();
+        assert_eq!(room.tick, 2);
+        assert_eq!(room.players["test"].ack, 3);
+        assert_eq!(room.players["test"].keys, 0);
+    }
+
+    #[test]
+    fn the_stopwatch_begins_on_drive_and_stops_between_rounds() {
+        let mut room = Room::default();
+        room.players.insert("test".into(), Driver::spawn(0));
+        room.frame();
+        assert_eq!(room.players["test"].elapsed, 0);
+        room.players.get_mut("test").unwrap().input(1);
+        room.frame();
+        assert_eq!(room.players["test"].elapsed, 1);
+        room.reset = 2;
+        room.frame();
+        assert_eq!(room.players["test"].elapsed, 1);
+        room.frame();
+        assert_eq!(room.players["test"].elapsed, 0);
+    }
 
     #[test]
     fn short_taps_are_precise_even_between_ticks() {
@@ -298,7 +364,7 @@ mod tests {
         for _ in 0..500 {
             let (x, z) = if RACE {
                 let a = (driving.x / 24.).atan2(driving.z / 16.) + 0.25;
-                (a.sin() * 24., a.cos() * 16.)
+                center(a)
             } else {
                 GEMS[gems.iter().position(|g| *g == 0).unwrap()]
             };

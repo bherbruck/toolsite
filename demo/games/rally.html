@@ -12,6 +12,11 @@
       <a href="/">← Apps</a><img alt="" src="/icon/rally" />
       <h1>Ridge Rally</h1>
       <button id="room">Play with friends</button>
+      <button id="fullscreen" hidden aria-label="Enter full screen" title="Full screen">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5" />
+        </svg>
+      </button>
     </header>
     <main>
       <canvas id="world" aria-label="3D game view"></canvas>
@@ -21,28 +26,46 @@
           <ol id="rank"></ol>
         </section>
         <section class="goal">
+          <div id="timer">0:00.0</div>
           <strong id="score">Getting ready</strong>
           <div class="heading">
             <i id="bearing" aria-hidden="true" hidden></i><span id="guide"></span>
           </div>
+          <div class="progress"><i id="progress"></i></div>
         </section>
         <canvas id="map" width="300" height="300" aria-label="Course map"></canvas>
       </div>
       <div id="result" role="status">Starting the engine…</div>
       <div id="drive">
         <div>
-          <button data-key="4" aria-label="Left">←</button
-          ><button data-key="8" aria-label="Right">→</button>
+          <button data-key="4" aria-label="Left">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18M11 4l-8 8 8 8" /></svg>
+          </button>
+          <button data-key="8" aria-label="Right">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12H3M13 4l8 8-8 8" /></svg>
+          </button>
         </div>
         <div class="meter">
-          <b id="speed">0</b> km/h
+          <svg class="dial" viewBox="0 0 128 90" aria-hidden="true">
+            <path d="M10 81A57 57 0 1 1 118 81" />
+            <path id="dial" pathLength="100" d="M10 81A57 57 0 1 1 118 81" />
+          </svg>
+          <b id="speed">0</b> <span>km/h</span>
           <div id="tank"><i></i></div>
           <small>BOOST</small>
         </div>
         <div>
-          <button data-key="2" aria-label="Brake and reverse">↓</button>
-          <button data-key="1" aria-label="Accelerate">↑</button>
-          <button data-key="16" aria-label="Accelerate with boost">⚡</button>
+          <button data-key="2" aria-label="Brake and reverse">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21V3M4 13l8 8 8-8" /></svg>
+          </button>
+          <button data-key="1" aria-label="Accelerate">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M4 11l8-8 8 8" /></svg>
+          </button>
+          <button data-key="16" aria-label="Accelerate with boost">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M14 2 4 14h7l-1 8 10-12h-7z" />
+            </svg>
+          </button>
         </div>
       </div>
     </main>
