@@ -3,7 +3,7 @@ include!("../src/work.rs");
 
 // The immutable journal is the only source of truth. Rebuild invoice balances
 // from it so two payments cannot spend the same remaining receivable.
-fn valid_extra(doc: &Value, _: &Value, _: &[Value]) -> bool {
+fn valid_extra(doc: &Value, old: &Value, _: &[Value]) -> bool {
     use std::collections::{HashMap, HashSet};
     struct Bill<'a> {
         paid: i64,
@@ -96,7 +96,7 @@ fn valid_extra(doc: &Value, _: &Value, _: &[Value]) -> bool {
             }
         }
     }
-    true
+    valid_statements(doc, old, rows)
 }
 
 #[cfg(test)]
@@ -129,4 +129,82 @@ mod invoicing {
         duplicate["amount"] = json!(1000);
         assert!(!ok(json!([duplicate])));
     }
+}
+
+// Reconcile in cents. Each closing balance carries into the next statement,
+// while unselected cash entries remain available regardless of posting date.
+fn valid_statements(doc: &Value, old: &Value, rows: &[Value]) -> bool {
+    if doc["statements"] == old["statements"] {
+        return true;
+    }
+    let Some(statements) = doc["statements"].as_array() else {
+        return false;
+    };
+    let prior = old["statements"].as_array().map_or(&[][..], Vec::as_slice);
+    if !statements.starts_with(prior)
+        || statements.len() != prior.len() + 1
+        || old["rows"] != doc["rows"]
+    {
+        return false;
+    }
+    let mut cash = std::collections::HashMap::new();
+    for row in rows {
+        if row["debit"] == 0 || row["credit"] == 0 {
+            cash.insert(row["id"].as_str().unwrap(), row);
+        }
+    }
+    let mut balance = 0;
+    let mut last = "";
+    for s in statements {
+        let Some(ids) = s["ids"].as_array() else {
+            return false;
+        };
+        let end = s["date"].as_str().unwrap_or("");
+        if !date(&s["date"]) || end <= last || ids.is_empty() {
+            return false;
+        }
+        last = end;
+        for id in ids {
+            let Some(row) = id.as_str().and_then(|k| cash.remove(k)) else {
+                return false;
+            };
+            if row["date"].as_str().unwrap() > end {
+                return false;
+            }
+            let amount = row["amount"].as_i64().unwrap();
+            balance += if row["debit"] == 0 { amount } else { -amount };
+        }
+        if s["balance"] != balance {
+            return false;
+        }
+    }
+    true
+}
+
+#[test]
+fn closed_statements_are_immutable_and_balance_in_cents() {
+    let old = json!({"rows":[
+     {"id":"a","date":"2026-03-01","memo":"Deposit","debit":0,"credit":5,"amount":3000},
+     {"id":"b","date":"2026-03-04","memo":"Expense","debit":7,"credit":0,"amount":250},
+     {"id":"c","date":"2026-03-04","memo":"Bill","debit":7,"credit":3,"amount":250}
+    ]});
+    let mut doc = old.clone();
+    let first = json!({"date":"2026-03-03","balance":3000,"ids":["a"]});
+    doc["statements"] = json!([first]);
+    assert!(valid(&doc, &old, &[]));
+    assert!(!valid(&old, &doc, &[]));
+    let second = json!({"date":"2026-04-03","balance":2750,"ids":["b"]});
+    let mut next = doc.clone();
+    next["statements"] = json!([first, second]);
+    assert!(valid(&next, &doc, &[]));
+    next["statements"][1]["ids"] = json!(["c"]);
+    assert!(!valid(&next, &doc, &[]));
+    next["statements"][1]["ids"] = json!(["a"]);
+    next["statements"][1]["balance"] = json!(6000);
+    assert!(!valid(&next, &doc, &[]));
+    doc["statements"][0]["balance"] = json!(2999);
+    assert!(!valid(&doc, &old, &[]));
+    doc["statements"][0]["ids"] = json!(["a", "b"]);
+    doc["statements"][0]["balance"] = json!(2750);
+    assert!(!valid(&doc, &old, &[]));
 }

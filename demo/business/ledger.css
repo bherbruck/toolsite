@@ -221,3 +221,37 @@ dialog {
     display: none;
   }
 }
+.cash-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 13px 18px;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.cash-row:last-child {
+  border: none;
+}
+label.cash-row {
+  cursor: pointer;
+  flex-wrap: nowrap;
+}
+.cash-row:hover,
+.cash-row:has(:checked) {
+  background: var(--tint);
+}
+.cash-row span,
+.cash-row div {
+  flex: 1;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.cash-row input {
+  flex: none;
+}
+.cash-row small {
+  display: block;
+}
+#history h2 {
+  margin: 24px 0 12px;
+}

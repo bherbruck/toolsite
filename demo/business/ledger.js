@@ -10,6 +10,7 @@ const pages = {
   invoices: 'Invoices',
   customers: 'Customers',
   journal: 'Journal',
+  reconcile: 'Reconcile',
   trial: 'Trial balance',
   profit: 'Profit & loss',
   balance: 'Balance sheet',
@@ -141,6 +142,7 @@ function render() {
   const rows = state.doc.rows,
     view = route();
   workspaceNav(Object.entries(pages), view);
+  if (view === 'reconcile') return reconcile(rows);
   const { bills, reversed, byID } = ledger(rows);
   const all = [...bills.values()];
   const period = rows.filter((r) => (!to || r.date <= to) && (!from || r.date >= from));
@@ -615,7 +617,7 @@ function entry(old, bill) {
             debit: +f.debit,
             credit: +f.credit,
           };
-      await addRow({ ...row, date:f.date, id:id() });
+      await addRow({ ...row, date: f.date, id: id() });
       search = account = from = to = '';
       location.hash = 'journal';
 
@@ -625,3 +627,110 @@ function entry(old, bill) {
   );
 }
 start();
+
+function reconcile(rows) {
+  const statements = state.doc.statements || [],
+    previous = statements.at(-1);
+  const cleared = new Set(statements.flatMap((s) => s.ids));
+  const opening = previous?.balance || 0;
+  const transactions = rows
+    .filter((r) => (r.debit === 0 || r.credit === 0) && !cleared.has(r.id))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const earliest = previous ? plus(previous.date, 1) : '2000-01-01';
+  const movement = (r) => (r.debit === 0 ? r.amount : -r.amount);
+  $('screen').innerHTML = `
+ <div class="toolbar"><div><div class="eyebrow">Cash · USD</div><h1>Reconcile</h1></div>
+ <button id="export">Export CSV</button></div>
+ <p>Check each transaction that appears on your statement. Unchecked entries carry forward.</p>
+ <div class="filters"><label>Statement ending ${dateField(earliest > day(0) ? earliest : day(0))}</label>
+ <label>Closing balance ${moneyField('close', -5000000000, 5000000000)}</label>
+ <button class="primary" id="finish">Finish reconciliation</button></div>
+ <section class="stats" id="stats"></section>
+ <section class="panel" id="cash"></section><section id="history"></section>`;
+  const ending = document.querySelector('.filters input[type=date]'),
+    close = document.querySelector('.filters [name=close]');
+  ending.min = earliest;
+  const selected = new Set();
+  const eligible = () => transactions.filter((r) => r.date <= ending.value);
+  function update() {
+    const matches = eligible().filter((r) => selected.has(r.id));
+    const movementTotal = matches.reduce((s, r) => s + movement(r), 0);
+    const diff = cents(close.value) - opening - movementTotal;
+    const ready = close.value !== '' && close.validity.valid && ending.validity.valid;
+    stats([
+      ['Opening balance', money(opening)],
+      ['Net cleared', money(movementTotal)],
+      ['Cleared balance', money(opening + movementTotal)],
+      ['Difference', ready ? money(diff) : '…', ready && diff !== 0],
+    ]);
+    $('finish').disabled = !ready || diff !== 0 || !matches.length;
+  }
+
+  function draw() {
+    $('cash').innerHTML =
+      eligible()
+        .map(
+          (r) =>
+            `<label class="cash-row"><input type="checkbox" value="${esc(r.id)}" ${selected.has(r.id) ? 'checked' : ''}><span><small>${dateLabel(r.date)}</small>${esc(r.memo)}</span><b>${money(movement(r))}</b></label>`,
+        )
+        .join('') || '<div class="empty">No open cash transactions through this date.</div>';
+    update();
+  }
+  $('cash').onchange = (e) => {
+    if (e.target.checked) selected.add(e.target.value);
+    else selected.delete(e.target.value);
+    update();
+  };
+  ending.onchange = draw;
+  close.oninput = update;
+  draw();
+  $('export').onclick = () =>
+    download('reconciliation', [
+      ['Statement date', ending.value],
+      ['Opening balance', opening / 100],
+      ['Closing balance', close.value],
+      ['Date', 'Description', 'Transaction USD', 'Matched'],
+      ...eligible().map((r) => [r.date, r.memo, movement(r) / 100, selected.has(r.id) ? 'Yes' : 'No']),
+    ]);
+  $('finish').onclick = () => {
+    const ids = eligible()
+      .filter((r) => selected.has(r.id))
+      .map((r) => r.id);
+    const statement = { date: ending.value, balance: cents(close.value), ids };
+    modal(
+      'Close statement?',
+      `<p>Confirm ${ids.length} matches through ${dateLabel(statement.date)}. The closing balance of ${money(statement.balance)} becomes your next opening balance. Closed statements are permanent.</p>`,
+      'Confirm',
+      async () => {
+        await save({ ...state.doc, statements: [...statements, statement] });
+        notice('Statement reconciled.');
+      },
+    );
+  };
+  if (previous) {
+    $('history').innerHTML =
+      '<h2>Closed statements</h2><div class="panel">' +
+      statements
+        .map(
+          (s, i) =>
+            `<div class="cash-row"><div>${dateLabel(s.date)} · ${s.ids.length} matched</div><b>${money(s.balance)}</b><button data-statement="${i}">Export CSV</button></div>`,
+        )
+        .reverse()
+        .join('') +
+      '</div>';
+    document.querySelectorAll('[data-statement]').forEach(
+      (el) =>
+        (el.onclick = () => {
+          const i = +el.dataset.statement,
+            s = statements[i];
+          download('statement-' + s.date, [
+            ['Statement date', s.date],
+            ['Opening balance', (statements[i - 1]?.balance || 0) / 100],
+            ['Closing balance', s.balance / 100],
+            ['Date', 'Description', 'Transaction USD'],
+            ...rows.filter((r) => s.ids.includes(r.id)).map((r) => [r.date, r.memo, movement(r) / 100]),
+          ]);
+        }),
+    );
+  }
+}
