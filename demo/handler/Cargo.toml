@@ -37,3 +37,7 @@ crate-type = ["cdylib"]
 [[example]]
 name = "beacons"
 crate-type = ["cdylib"]
+
+[[example]]
+name = "skyline"
+crate-type = ["cdylib"]
