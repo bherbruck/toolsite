@@ -1,162 +1,473 @@
-#overlay {
-  width: 100%;
-  height: 100%;
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
+@font-face {
+  font-family: Inter;
+  src: url(./Inter.woff2) format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
 }
-#standings,
-#panel,
+* {
+  box-sizing: border-box;
+}
+:root {
+  color-scheme: dark;
+  --glass: #0d1828cd;
+  --accent: #9de0ff;
+}
+body {
+  margin: 0;
+  background: #09111c;
+  color: white;
+  height: 100vh;
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  font:
+    14px/1.45 Inter,
+    system-ui,
+    sans-serif;
+}
+header,
+footer,
+h1,
+nav,
+button,
+#flightStatus {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+header {
+  padding: 10px max(14px, env(safe-area-inset-left));
+  border-bottom: 1px solid #fff1;
+}
+main {
+  position: relative;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+}
+h1 {
+  font-size: 17px;
+  letter-spacing: 0.085em;
+  text-transform: uppercase;
+  font-style: italic;
+  margin: 0 12px 0 0;
+}
+h1 svg {
+  color: var(--accent);
+  transform: rotate(24deg);
+}
+.back {
+  font: 26px/1 system-ui;
+  text-decoration: none;
+  color: white;
+  padding: 0 12px 4px 2px;
+  border-right: 1px solid #ffffff47;
+  margin-right: 4px;
+}
+nav {
+  margin-left: auto;
+  gap: 6px;
+}
+button,
+input {
+  font:
+    600 13px/1.25 Inter,
+    system-ui;
+  background: #ffffff0a;
+  color: inherit;
+  border: 1px solid #ffffff35;
+  padding: 9px 13px;
+  border-radius: 7px;
+  justify-content: center;
+}
+input {
+  min-width: 0;
+  font-size: 16px;
+}
+button {
+  cursor: pointer;
+}
+button:hover {
+  background: #ffffff24;
+}
+button[aria-pressed='true'],
+#room,
+#copy {
+  background: var(--accent);
+  color: #0a2030;
+}
+#room:hover,
+#copy:hover {
+  background: white;
+}
+#audio {
+  padding: 8px;
+}
+#audio[aria-pressed='true'] .off,
+#audio[aria-pressed='false'] .on,
+[hidden] {
+  display: none;
+}
+#online,
+#flightStatus,
+#rankings,
+#prompt {
+  font:
+    600 12px/1.55 ui-monospace,
+    monospace;
+  font-variant-numeric: tabular-nums;
+}
+#online {
+  color: #bbd2e4;
+}
+#flightStatus,
+#rankings,
 #prompt {
   position: absolute;
-  border-radius: 12px;
-  padding: 10px 14px;
-  background: #081d35d9;
-  backdrop-filter: blur(5px);
-  font-size: 13px;
   pointer-events: none;
+  background: var(--glass);
+  border: 1px solid #ffffff30;
+  color: white;
+  padding: 7px 12px;
 }
-#standings {
-  top: 14px;
-  left: 14px;
-  min-width: 150px;
+#flightStatus {
+  top: 16px;
+  left: 18px;
+  border-radius: 6px;
+}
+#callsign {
+  color: var(--accent);
+}
+#rankings {
+  top: 16px;
+  right: 18px;
+  border-radius: 6px;
 }
 #rankings div {
   display: flex;
   justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  margin-top: 5px;
-  font-weight: 600;
+  gap: 18px;
 }
-#online {
-  font-size: 11px;
-  letter-spacing: 1.3px;
-  text-transform: uppercase;
-  color: #99f1df;
-}
-#panel,
 #prompt {
+  top: 19%;
   left: 50%;
   transform: translateX(-50%);
-  text-align: center;
+  max-width: 82%;
   width: max-content;
+  border-radius: 6px;
+  text-align: center;
 }
-#panel {
-  bottom: 18px;
-  font:
-    600 14px ui-monospace,
-    monospace;
-}
-#hp {
-  margin-right: 14px;
-  color: #77feca;
-}
-#prompt {
-  top: 14%;
-  max-width: 74%;
-  font-weight: 600;
-}
-#prompt:empty {
+#prompt:empty,
+#rankings:empty {
   display: none;
 }
-#stick,
-#fire,
-#thrust {
+canvas {
   position: absolute;
-  bottom: 22px;
-  touch-action: none;
+  width: 100%;
+  height: 100%;
+  inset: 0;
 }
-#stick,
-#fire,
-#thrust button {
-  border: 2px solid #ffffffac;
-  background: #0d273f90;
-  border-radius: 50%;
-  color: white;
-  box-shadow: 0 4px 16px #00173633;
-}
-#stick {
-  left: 20px;
-  width: 126px;
-  height: 126px;
-  display: grid;
-  place-items: center;
-  cursor: grab;
-}
-#stick i {
-  width: 42px;
-  height: 42px;
-  background: #ffffffca;
-  border: 2px solid white;
-  border-radius: 50%;
+#overlay {
   pointer-events: none;
 }
-#fire {
-  right: 24px;
-  width: 82px;
-  height: 82px;
-  background: #bd3516df;
-  font-size: 17px;
-  text-transform: uppercase;
+footer {
+  justify-content: center;
+  gap: 3.1vw;
+  height: 32px;
+  color: #c1d3e4;
+  font-size: 12px;
 }
-#thrust {
-  right: 120px;
+dialog {
+  width: 420px;
+  max-width: 93vw;
+  background: #122233;
+  border: 1px solid #ffffff38;
+  border-radius: 16px;
+  padding: 24px;
+  color: white;
+}
+dialog::backdrop {
+  background: #09121eaa;
+}
+dialog h2 {
+  margin: 0;
+}
+dialog p,
+dt {
+  color: #c4d3df;
+}
+dialog dl {
   display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px;
+}
+dialog dd {
+  font-weight: 600;
+  text-align: right;
+  margin: 0;
+}
+dialog .x {
+  float: right;
+  font-size: 18px;
+  padding: 3px 10px;
+}
+dialog > button {
+  margin-top: 8px;
+  width: 100%;
+}
+#join {
+  margin: 14px 0;
+}
+#join div {
+  display: flex;
   gap: 6px;
+  margin-top: 5px;
 }
-#thrust button {
-  border-radius: 14px;
+#join input {
+  flex: 1;
 }
-main button[aria-pressed='true'] {
-  background: #ea6924 !important;
+#thrust,
+#stick,
+#fire,
+#rudder {
+  display: none;
+  position: absolute;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  touch-action: none;
 }
-@media (max-width: 700px), (max-height: 520px) {
-  #standings {
-    top: 9px;
-    left: 8px;
-    padding: 7px 10px;
-    font-size: 11px;
-    min-width: 120px;
+@media (pointer: coarse), (max-width: 800px) {
+  #thrust,
+  #stick,
+  #fire,
+  #rudder {
+    display: grid;
   }
-  #panel {
-    font-size: 12px;
-    bottom: 129px;
-  }
-  #prompt {
-    top: 29%;
-    font-size: 12px;
-    padding: 6px 10px;
+  #stick,
+  #thrust button,
+  #fire,
+  #rudder button {
+    background: #101e32a6;
+    border: 1px solid #ffffffbd;
+    touch-action: none;
+    color: white;
   }
   #stick {
-    width: 102px;
-    height: 102px;
-    left: 12px;
-    bottom: 12px;
+    left: max(16px, env(safe-area-inset-left));
+    width: 112px;
+    height: 112px;
+    border-radius: 50%;
+    place-items: center;
+    background-image:
+      linear-gradient(transparent 49%, #fff4 50%, transparent 51%),
+      linear-gradient(90deg, transparent 49%, #fff4 50%, transparent 51%);
+  }
+  #stick i {
+    width: 40px;
+    height: 40px;
+    background: #e8f1f9c9;
+    border: 2px solid white;
+    border-radius: 50%;
+  }
+  #rudder {
+    left: max(18px, env(safe-area-inset-left));
+    bottom: 145px;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  #rudder button {
+    width: 48px;
+    height: 40px;
   }
   #fire {
-    width: 68px;
-    height: 68px;
-    right: 12px;
-    bottom: 18px;
+    right: max(14px, env(safe-area-inset-right));
+    height: 72px;
+    width: 72px;
+    border-radius: 50%;
+    background: #972e18d4;
+    text-transform: uppercase;
   }
   #thrust {
-    right: 88px;
-    bottom: 12px;
+    right: max(98px, calc(84px + env(safe-area-inset-right)));
+    gap: 2px;
+    text-align: center;
+    font: bold 11px monospace;
+    text-shadow: 0 1px 3px #000;
   }
   #thrust button {
-    padding: 10px;
-    font-size: 12px;
+    font-size: 18px;
+    height: 44px;
+    width: 46px;
+  }
+  main button[aria-pressed='true'] {
+    background: #ce5e20;
+  }
+  footer {
+    display: none;
+  }
+  body {
+    grid-template-rows: auto minmax(0, 1fr);
   }
 }
-@media (max-height: 520px) {
-  #panel {
-    bottom: 10px;
+@media (max-width: 800px), (max-height: 520px) {
+  header {
+    padding: 5px 8px;
+    gap: 4px;
+  }
+  nav {
+    gap: 4px;
+  }
+  #online,
+  h1 svg,
+  footer {
+    display: none;
+  }
+  h1 {
+    font-size: 13px;
+    margin: 0;
+  }
+  header button {
+    font-size: 12px;
+    padding: 8px;
+  }
+  body {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  #flightStatus,
+  #rankings {
+    font-size: 10px;
+    padding: 4px 7px;
+    top: 8px;
+  }
+  #flightStatus {
+    left: 8px;
+    display: grid;
+    gap: 0;
+  }
+  #rankings {
+    right: 8px;
   }
   #prompt {
-    top: 8%;
+    top: 24%;
+    font-size: 11px;
   }
-  #rankings div {
-    margin-top: 1px;
+}
+@media (max-width: 465px) {
+  h1 {
+    font-size: 0;
+    gap: 0;
+  }
+  h1 svg {
+    display: block;
+    width: 17px;
+  }
+  header button {
+    padding: 8px 6px;
+    font-size: 11px;
+  }
+  #audio {
+    padding: 6px;
+  }
+  .back {
+    padding-right: 6px;
+  }
+}
+@media (max-width: 352px) {
+  h1 {
+    display: none;
+  }
+  #room {
+    max-width: 72px;
+    padding: 2px 5px;
+  }
+}
+#solo {
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  display: flex;
+  gap: 5px;
+}
+#solo button {
+  padding: 6px 9px;
+  background: var(--glass);
+  font-size: 12px;
+}
+#flights button:last-child {
+  border-color: var(--accent);
+  color: var(--accent);
+  margin-top: 18px;
+}
+@media (max-width: 420px) {
+  #help {
+    font-size: 0;
+    width: 28px;
+  }
+  #help:after {
+    content: '?';
+    font-size: 15px;
+  }
+  #room {
+    max-width: none;
+    padding: 8px 6px;
+  }
+  nav {
+    gap: 3px;
+  }
+}
+[hidden] {
+  display: none !important;
+}
+@media (max-width: 500px) {
+  #thrust {
+    right: 14px;
+    bottom: 107px;
+  }
+  #thrust button {
+    width: 52px;
+  }
+  #fire {
+    height: 68px;
+    width: 68px;
+    bottom: 26px;
+  }
+  #rankings {
+    max-height: 48px;
+    overflow: auto;
+    pointer-events: auto;
+    touch-action: pan-y;
+  }
+}
+@media (max-height: 490px) {
+  #prompt {
+    top: 13%;
+  }
+  #flightStatus,
+  #rankings {
+    font-size: 10px;
+  }
+  #rudder {
+    bottom: 116px;
+    left: 12px;
+  }
+  #stick {
+    left: 12px;
+    width: 92px;
+    height: 92px;
+    bottom: 12px;
+  }
+}
+@media (max-width: 359px) {
+  #stick {
+    width: 94px;
+    height: 94px;
+    left: 10px;
+  }
+  #rudder {
+    left: 10px;
+    gap: 4px;
+    bottom: 122px;
+  }
+  #rudder button {
+    width: 44px;
   }
 }

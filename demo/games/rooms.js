@@ -1,13 +1,16 @@
 const $ = (id) => document.getElementById(id);
-export function roomMenu(dialog, releaseAll, connect, getCode) {
+export function roomMenu(dialog, releaseAll, connect, getCode, isPractice = () => false) {
   $('room').onclick = () => {
     releaseAll();
     const code = getCode();
     $('roomName').textContent = code
       ? 'Room code · ' + code
-      : 'You’re in a public match. Start a room to invite friends.';
+      : isPractice()
+        ? 'You’re flying solo. Starting or joining a match ends this flight.'
+        : 'You’re in a public match. Start a room to invite friends.';
     $('copy').hidden = !code;
-    $('public').hidden = !code;
+    $('public').hidden = !code && !isPractice();
+    $('public').textContent = isPractice() ? 'Join public match' : 'Return to public match';
     $('copy').textContent = 'Copy invite link';
     dialog.showModal();
   };

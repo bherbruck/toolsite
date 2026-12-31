@@ -2,13 +2,19 @@
 
 [Open the demo](https://demo.toolsite.ai) or see the [deployed branch](https://github.com/bherbruck/toolsite/tree/demo/toolsite-ai). This branch is specific to the hosted showcase. Use main for regular installations.
 
-Visitors can create a demo username and password without using a real email address. Internally the username has a reserved @demo.invalid suffix. No recovery email is sent. Use a unique password and sample data only. Real provider email addresses and password handles are separate identities. The demo keeps account records on the private volume. Use sample data only. The three calculators reset on reload. The work apps below store records in app-specific SQLite databases on the demo volume.
+Visitors can create a demo username and password without using a real email address. Internally the username has a reserved @demo.invalid suffix. No recovery email is sent. Use a unique password and sample data only. Real provider email addresses and password handles are separate identities. The demo keeps account records on the private volume. The work apps below store records in app-specific SQLite databases on the demo volume.
+
+## Compare scenarios
+
+Enter exact values or drag the sliders. Save a baseline, change an assumption and compare the results. You can restore any of ten saved scenarios per calculator. Reloading resets the current inputs. Saved scenarios stay in the current browser tab until you remove them or end the session.
 
 - Dispatch simulates six stops and compares 720 possible delivery orders.
 - Pressroom schedules nine orders on three presses with planned downtime.
 - Runway compares 13 weeks of cash flow under different payment assumptions.
 
 ## Work apps
+
+Press **Ctrl K** or **⌘ K** to find a page or record. Open **Quick guide** in the sidebar for a walkthrough.
 
 - [Planner](https://demo.toolsite.ai/p/planner/) keeps multiple projects in one workspace. Drag cards and columns on the Kanban board. Move a Gantt bar or drag either end to reschedule. Open a task to assign a teammate, add a checklist, set dependencies and estimate hours. Check Workload for overdue work and blocked tasks.
 - [Ledger](https://demo.toolsite.ai/p/ledger/) records itemized USD invoices and partial payments as balanced journal entries. Print an invoice, check customer aging, reconcile a bank statement or export a dated financial report. Correct mistakes with a reversing entry.
@@ -28,13 +34,25 @@ Each of the three calculators uses the same WebAssembly component for its UI and
 
 - **Ridge Rally** runs a three-lap desert circuit. Drive through the gold gates in order.
 - **Beacon Bay** is a speedboat race to collect ten crystals. Watch the map for respawns.
-- [Skyline](https://demo.toolsite.ai/p/skyline/) lets you practice against a drone until another pilot joins. Bank with A/D and climb or dive with W/S. Hold Space to fire, Shift to boost or B to brake. On touchscreens drag the stick and hold Fire. The aiming ring turns green when a target is in range. Five hits down a plane. First to five takedowns wins.
+- [Skyline](https://demo.toolsite.ai/p/skyline/) starts a flight against a training drone until another pilot joins. Hold Space to fire when the sight turns amber. Five hits down a plane. The first pilot to five takedowns wins.
 
 In Rally and Beacon Bay, tap to adjust your direction and hold for a tighter turn. Use the arrow keys, WASD or touch controls. Hold Space or the lightning button while accelerating to boost.
 
-The games match up to six players automatically. For a separate match, choose **Play with friends → Start a new room** and share the link or eight-character code. Sign in before opening an invite link. Rooms use temporary color callsigns, with no email addresses or chat.
+The games match up to six players automatically. For a separate match, choose **Play with friends** (**Invite** in Skyline), then **Start a new room**. Share the link or eight-character code. Sign in before opening an invite link. Rooms use temporary callsigns, with no email addresses or chat.
 
-Each game runs its own resident WebAssembly handler on the demo server. The browser sends inputs over the app's WebSocket. The handler advances the simulation every 100 ms and sends the whole room a snapshot. Closing the tab drops that player. Restarting the demo clears active matches. Three.js and its MIT license ship with all three games.
+### Fly Skyline
+
+Choose **Flight** to try a solo lesson or free flight. Practice runs in your browser. You can pause with P and restart with R.
+
+- **Takeoff**. Hold Shift for full power. At 84 knots, pull back gently with S or ↓.
+- **Landing**. Start on final approach to runway 36. Keep the wings level and aim for about 105 knots. Descend at less than 1,180 feet per minute. After touchdown, hold B until power reaches idle to brake.
+- **Free flight**. Bank with A/D or ←/→. Roll the other way to level the wings. Push W or ↑ to lower the nose and pull S or ↓ to raise it. Use Q/E for rudder. Shift adds power and B reduces it. C changes camera and M toggles engine sound. On touchscreens, drag the stick and hold + or − to set power.
+
+The simplified flight model includes lift, drag, stalls and inverted flight. There is no automatic leveling. Watch airspeed when climbing and lower the nose to recover from a stall.
+
+### How multiplayer works
+
+Each game runs its own resident WebAssembly handler. The server sends room snapshots over WebSockets ten times per second, with five physics steps per tick for Skyline and four movement steps for the races. The browser predicts local motion between snapshots and interpolates other players from buffered positions. Inputs go out on changes and periodic refreshes. The server decides scores. Closing the tab drops that player. Restarting the demo clears active matches. Three.js and its MIT license ship with all three games.
 
 ## Deployment
 
@@ -55,4 +73,4 @@ For Google, use an external audience and a support address approved for display.
 
 ## Tests
 
-Run `cargo test --locked --manifest-path demo/handler/Cargo.toml --examples` to check app data rules and game mechanics. Run `TOOLSITE_DEMO=1 cargo test --locked --test hosted_demo` for the visitor lifecycle and `cargo test --locked --test hosted_demo` for the disabled flow. Build the calculation component with `cargo build --manifest-path demo/handler/Cargo.toml --locked --release --lib --examples --target wasm32-wasip2`.
+Run `node --test demo/games/tests/*` with Node 22.7 or newer to check browser prediction, uneven packet delivery and solo flight. Run `cargo test --locked --manifest-path demo/handler/Cargo.toml --examples` to check app data rules and game mechanics. Run `TOOLSITE_DEMO=1 cargo test --locked --test hosted_demo` for the visitor lifecycle and `cargo test --locked --test hosted_demo` for the disabled flow. Build the calculation component with `cargo build --manifest-path demo/handler/Cargo.toml --locked --release --lib --examples --target wasm32-wasip2`.

@@ -51,7 +51,7 @@ function size() {
   renderer.setDrawingBufferSize(
     w,
     h,
-    Math.max(density * quality, Math.min(1, 360 / Math.min(w, h))),
+    Math.max(density * quality, Math.min(1, 270 / Math.min(w, h))),
   );
 
   cam.aspect = w / h;
@@ -711,11 +711,11 @@ function draw() {
     since = ms;
   }
   samples++;
-  if (ms - since > 2500) {
+  if (ms - since > 850) {
     const interval = (ms - since) / samples;
     const next =
       interval > 35
-        ? Math.max(0.55, quality - 0.15)
+        ? Math.max(0.55, quality - (interval > 45 ? 0.25 : 0.12))
         : interval < 18
           ? Math.min(1, quality + 0.05)
           : quality;

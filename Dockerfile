@@ -131,6 +131,8 @@ RUN cat node_modules/@zxing/browser/LICENSE node_modules/@zxing/library/LICENSE 
 FROM runtime AS server
 COPY --from=scenarios /app/demo/handler/target/wasm32-wasip2/release/scenario.wasm /opt/demo/handler.wasm
 COPY --from=scenarios /app/demo/handler/target/wasm32-wasip2/release/examples/*.wasm /opt/demo/
+COPY assets/fonts/Inter-latin.woff2 /opt/demo/Inter.woff2
+COPY assets/fonts/Inter-OFL.txt /opt/demo/Inter-OFL.txt
 COPY demo/business /opt/demo/business
 COPY --from=arcade /arcade/node_modules/@zxing/browser/umd/zxing-browser.min.js /arcade/zxing-licenses.txt /opt/demo/business/
 COPY --from=arcade /arcade/node_modules/three/build/three.module.min.js /arcade/node_modules/three/build/three.core.min.js /opt/demo/games/

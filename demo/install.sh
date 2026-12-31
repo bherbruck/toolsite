@@ -8,6 +8,7 @@ for app in dispatch pressroom runway planner ledger stockroom rally beacons skyl
     out="$dest/$app"
     mkdir -p "$out"
     meta='{"gate":"authenticated","listed":true}'
+    cp "$src/Inter.woff2" "$src/Inter-OFL.txt" "$out/"
     case "$app" in
         dispatch|pressroom|runway)
             assets="$src"
@@ -32,9 +33,9 @@ for app in dispatch pressroom runway planner ledger stockroom rally beacons skyl
             cp "$src/$app.wasm" "$out/handler.wasm"
             cp "$assets"/three*.js "$assets/THREE-LICENSE.txt" "$assets/rooms.js" "$assets/play.css" "$out/"
             if [ "$app" = skyline ]; then
-                cp "$assets/skyline.js" "$assets/skyline.css" "$out/"
+                cp "$assets"/skyline*.js "$assets/flight.js" "$assets/skyline.css" "$out/"
             else
-                cp "$assets/play.js" "$out/"
+                cp "$assets/play.js" "$assets/driving.js" "$out/"
             fi
             ;;
     esac
