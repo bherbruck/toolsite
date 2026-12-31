@@ -1,0 +1,15 @@
+[
+  {
+    "name": "read_ledger",
+    "title": "Read Ledger",
+    "description": "Read your USD journal, including reversals. Amounts are cents. Account numbers 0 to 7 are Cash, Receivables, Equipment, Payables, Equity, Sales, Supplies and Rent.",
+    "path": "/api/tools/read_ledger",
+    "read_only": true,
+    "idempotent": true,
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    }
+  }
+]

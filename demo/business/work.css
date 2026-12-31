@@ -1,0 +1,190 @@
+body[data-app='planner'] {
+  --accent: light-dark(#6344bb, #c4b4ff);
+  --bg: light-dark(#f5f5fa, #121319);
+}
+body[data-app='stockroom'] {
+  --accent: light-dark(#2358aa, #95befd);
+  --bg: light-dark(#f2f5f9, #101720);
+}
+#edit {
+  display: grid;
+  gap: 14px;
+}
+#edit label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+#edit input,
+#edit select,
+#edit textarea,
+.filters input {
+  border: 1px solid var(--line);
+  margin: 0;
+  width: 100%;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.3;
+}
+#edit input,
+#edit select,
+#edit textarea {
+  font: inherit;
+  font-size: 16px;
+  font-weight: 430;
+}
+#edit textarea {
+  resize: vertical;
+  min-height: 75px;
+}
+#edit p {
+  margin: 0;
+}
+#edit .close {
+  font-size: 23px;
+  line-height: 1;
+  padding: 4px 9px;
+}
+#edit p:empty,
+#message:empty {
+  display: none;
+}
+dialog {
+  width: 450px;
+  max-height: 90dvh;
+}
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  min-width: 0;
+}
+#message {
+  position: fixed;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 92vw;
+  border: 1px solid var(--line);
+  box-shadow: 0 6px 25px #0002;
+  border-radius: 10px;
+  z-index: 50;
+}
+#message:not(.error) {
+  border-left: 4px solid var(--accent);
+}
+.filters {
+  display: flex;
+  gap: 9px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 20px 0 16px;
+}
+.filters input {
+  max-width: 210px;
+  background: var(--card);
+}
+.filters select {
+  max-width: 100%;
+}
+.tabs {
+  display: inline-flex;
+  padding: 3px;
+  gap: 3px;
+  border-radius: 10px;
+  background: var(--line);
+}
+.tabs button {
+  background: none;
+  border: 0;
+  color: var(--sub);
+  padding: 7px 13px;
+}
+.tabs button[aria-pressed='true'] {
+  color: var(--text);
+  background: var(--card);
+  box-shadow: 0 1px 3px #0001;
+}
+.eyebrow {
+  color: var(--accent);
+}
+.tag {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  border-radius: 6px;
+  font-size: 12px;
+  padding: 3px 8px;
+  background: var(--tint);
+  color: var(--accent);
+  font-weight: 600;
+}
+.tag.warn {
+  background: color-mix(in srgb, var(--bad) 10%, var(--card));
+  color: var(--bad);
+}
+.empty {
+  text-align: center;
+  padding: 30px;
+  color: var(--sub);
+}
+td {
+  max-width: 340px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 100px;
+}
+td:first-child {
+  min-width: 150px;
+}
+td small {
+  display: block;
+}
+td button {
+  font-size: 13px;
+  padding: 5px 10px;
+}
+tfoot {
+  font-weight: 700;
+}
+.pad h2 {
+  margin: 0 0 14px;
+}
+footer {
+  padding-bottom: 1rem;
+}
+@media (max-width: 630px) {
+  .filters .grow {
+    display: none;
+  }
+  .filters input {
+    flex: 1;
+    min-width: 126px;
+  }
+  .pair {
+    grid-template-columns: 1fr;
+  }
+  #saveState {
+    display: none;
+  }
+  nav a:last-child {
+    display: none;
+  }
+  dialog {
+    padding: 18px;
+  }
+  .tabs button {
+    padding-inline: 10px;
+  }
+  td,
+  th {
+    padding: 10px 12px;
+  }
+}

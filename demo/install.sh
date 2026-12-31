@@ -1,15 +1,33 @@
 #!/bin/sh
-# The showcase owns exactly these three bundles. Leave site state untouched.
+# Refresh only shipped assets and metadata. Keep accounts and app databases.
 set -eu
 umask 077
 dest=${TOOLSITE_DATA_DIR:?}
 src=${DEMO_FILES:-/opt/demo}
-for app in dispatch pressroom runway; do
-    mkdir -p "$dest/$app"
-    printf '%s\n' '{"gate":"authenticated","listed":true}' > "$dest/$app.meta"
-    cp "$src/$app.tools" "$dest/$app.tools"
-    cp "$src/$app.icon" "$dest/$app.icon"
-    cp "$src/$app.html" "$dest/$app/index.html"
-    cp "$src/common.css" "$src/common.js" "$src/handler.wasm" "$dest/$app/"
+for app in dispatch pressroom runway planner ledger stockroom; do
+    out="$dest/$app"
+    mkdir -p "$out"
+    meta='{"gate":"authenticated","listed":true}'
+    case "$app" in
+        dispatch|pressroom|runway)
+            assets="$src"
+            cp "$src/handler.wasm" "$out/handler.wasm"
+            cp "$src/common.css" "$src/common.js" "$out/"
+            cp "$assets/$app.tools" "$dest/$app.tools"
+            ;;
+        planner|ledger|stockroom)
+            assets="$src/business"
+            cp "$src/$app.wasm" "$out/handler.wasm"
+            cp "$src/common.css" "$src/common.js" "$assets/work.css" "$assets/work.js" "$assets/$app.js" "$out/"
+            cp "$assets/$app.tools" "$dest/$app.tools"
+            if [ "$app" = planner ]; then
+                meta='{"gate":"authenticated","listed":true,"sockets":["/live/ws"]}'
+                cp "$assets/planner.css" "$out/"
+            fi
+            ;;
+    esac
+    printf '%s\n' "$meta" >"$dest/$app.meta"
+    cp "$assets/$app.icon" "$dest/$app.icon"
+    cp "$assets/$app.html" "$out/index.html"
 done
 exec "$@"

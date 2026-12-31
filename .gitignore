@@ -7,3 +7,6 @@
 /.claude/worktrees/
 
 /dist/
+
+/demo/games/node_modules/
+/demo/handler/target/

@@ -17,3 +17,15 @@ serde_json = "1"
 [profile.release]
 opt-level = "s"
 strip = true
+
+[[example]]
+name = "planner"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "ledger"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "stockroom"
+crate-type = ["cdylib"]

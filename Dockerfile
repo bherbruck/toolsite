@@ -120,9 +120,11 @@ WORKDIR /app
 RUN rustup target add wasm32-wasip2
 COPY wit wit
 COPY demo/handler demo/handler
-RUN cargo build --manifest-path demo/handler/Cargo.toml --target wasm32-wasip2 --locked --release
+RUN cargo build --manifest-path demo/handler/Cargo.toml --target wasm32-wasip2 --locked --release --lib --examples
 
 FROM runtime AS server
 COPY --from=scenarios /app/demo/handler/target/wasm32-wasip2/release/scenario.wasm /opt/demo/handler.wasm
+COPY --from=scenarios /app/demo/handler/target/wasm32-wasip2/release/examples/*.wasm /opt/demo/
+COPY demo/business /opt/demo/business
 COPY demo/*.html demo/*.tools demo/*.icon demo/common.* demo/install.sh /opt/demo/
 CMD ["/bin/sh", "/opt/demo/install.sh", "toolsite"]

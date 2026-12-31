@@ -1,0 +1,20 @@
+[
+  {
+    "name": "read_planner",
+    "title": "Read Planner",
+    "description": "Read the saved tasks, dates, status and project members. Lane 0 is Backlog, 1 In progress, 2 Review and 3 Done. Pass a board ID to read another project you joined.",
+    "path": "/api/tools/read_planner",
+    "read_only": true,
+    "idempotent": true,
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "board": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    }
+  }
+]
