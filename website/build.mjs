@@ -51,7 +51,7 @@ await cp(join(root,"../assets/brand/stack.svg"),join(www,"brand/stack.svg"));
 for (const name of ["orders","coffee","apps"]) await cp(join(root,"../docs/images",name+".png"),join(www,name+".png"));
 await writeFile(join(www,"index.html"),page({
   title:"Toolsite · Talk apps into existence.",
-  description:"Build internal apps in a conversation with your AI assistant. Give everyone at work one place to find them, with sign-in and permissions managed by IT.",
+  description:"Toolsite is an open source platform for building internal apps with your AI assistant. IT manages sign-in and permissions in one place.",
   body:landing({docsUrl,repo,arrow})
 }));
 // Incremental builds may still have retired installer files from a previous build.
