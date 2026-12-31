@@ -6,7 +6,7 @@ export function landing({docsUrl,repo,arrow}) {
   return `<main id="main">
 <section class="hero wrap">
   <div class="pitch">
-    <a class="source-link" href="${repo}/blob/main/LICENSING.md">Open source <span>AGPLv3 ${arrow}</span></a>
+    <a class="source-link" href="${repo}/blob/main/LICENSING.md">Open source</a>
     <h1>Talk apps<br>into existence<span>.</span></h1>
     <p>Tell your AI assistant what you need at work. Open the app, try it, then ask for changes in the same chat. IT manages access to every app in one place.</p>
     <div class="actions"><a class="button" href="${docsUrl}/getting-started/">Build your first app <span>→</span></a><a class="text-link" href="#setup">Set up with AI ↓</a></div>

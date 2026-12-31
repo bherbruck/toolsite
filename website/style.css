@@ -162,5 +162,4 @@ dialog input{flex:1;min-width:0;border:1px solid var(--rule);border-radius:6px;p
 }
 .source-link{display:inline-flex;align-items:center;gap:12px;margin-bottom:20px;color:var(--link);font-weight:760;font-size:16px;text-decoration:none}
 .source-link:before{content:"";height:10px;width:10px;border-radius:50%;background:var(--orange)}
-.source-link>span{font:600 13px/1.35 ui-monospace,monospace;color:var(--ink);padding-left:12px;border-left:1px solid var(--rule)}
 .source-link:hover{text-decoration:underline}
