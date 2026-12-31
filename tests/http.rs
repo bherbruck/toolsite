@@ -703,6 +703,21 @@ async fn a_bad_password_does_not_hand_out_a_session() {
 }
 
 #[tokio::test]
+async fn a_failed_browser_login_keeps_the_email_and_destination_but_clears_the_password() {
+    let (_dir, config) = server();
+    let mut request = form_post("/auth/login", "email=demo%40example.org&password=do-not-reflect&next=%2Fbrowse", None);
+    request.headers_mut().insert("accept", "text/html,application/xhtml+xml".parse().unwrap());
+    let (status, page, headers) = send(&config, request).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_private_response(&headers);
+    assert!(page.contains(r#"role="alert""#) && page.contains("The email or password is not correct."));
+    assert!(page.contains(r#"value="demo@example.org""#));
+    assert!(page.contains(r#"value="/browse""#));
+    assert!(!page.contains("do-not-reflect"));
+    assert!(headers.iter().all(|(k, _)| k != "set-cookie" && k != "location"));
+}
+
+#[tokio::test]
 async fn the_next_parameter_cannot_bounce_a_visitor_off_site() {
     let (_dir, config) = server();
     account(&config, "someone@example.com", "correct horse battery");

@@ -1374,55 +1374,59 @@ pub async fn login_form(
     if !config.passwords {
         return provider_buttons_page(&config, &encoded_next, StatusCode::OK);
     }
-    let markup = crate::ui::form_page(
+    password_page(&config, &next, "", "")
+}
+
+fn password_page(config: &Config, next: &str, email: &str, error: &str) -> Response {
+    let markup = crate::ui::sign_in_page(
         "Sign in",
+        None,
         maud::html! {
-            form."column" method="post" action="/auth/login" {
-                h1 { "Sign in" }
+            (crate::ui::sign_in_error(error))
+            @if !config.providers.is_empty() {
+                (provider_buttons(config, &urlencoding::encode(next)))
+                div."divider" { "or" }
+            }
+            form method="post" action="/auth/login" {
                 input type="hidden" name="next" value=(next);
-                input name="email" type="email" placeholder="Email"
-                      autocomplete="username" required autofocus;
-                input name="password" type="password" placeholder="Password"
-                      autocomplete="current-password" required;
+                div."field" {
+                    label for="email" { "Email" }
+                    input id="email" name="email" type="email" autocomplete="username" required
+                        value=(email) autofocus[error.is_empty()] autocapitalize="none" spellcheck="false";
+                }
+                div."field" {
+                    label for="password" { "Password" }
+                    input id="password" name="password" type="password" autocomplete="current-password" required;
+                }
                 button type="submit" { "Sign in" }
             }
-            // There is no mailer, so there is no reset email; an admin's
-            // setup link is the way back in, and the page says so.
-            p."muted" style="margin: .75rem 0 0; font-size: .8rem" {
-                "If you forgot your password, ask an admin for a setup link."
-            }
-            // One button per provider the deployment configured. Each goes
-            // out through /auth/login/<slug> and comes back to `next`.
-            @if !config.providers.is_empty() {
-                div."column" style="margin-top: 1rem" {
-                    p."muted" style="margin: 0 0 .5rem" { "or" }
-                    @for provider in &config.providers {
-                        a."btn quiet" href={ "/auth/login/" (provider.slug) "?next=" (encoded_next) } {
-                            "Sign in with " (provider.name)
-                        }
-                    }
-                }
-            }
+        },
+        maud::html! {
+            "If you forgot your password, ask an admin for a setup link."
         },
     );
     Html(markup.into_string()).into_response()
 }
 
-/// The sign-in page of a site with passwords off: the provider buttons and
-/// nothing to type a password into.
-fn provider_buttons_page(config: &Config, encoded_next: &str, status: StatusCode) -> Response {
-    let markup = crate::ui::form_page(
-        "Sign in",
-        maud::html! {
-            div."column" {
-                h1 { "Sign in" }
-                @for provider in &config.providers {
-                    a."btn" href={ "/auth/login/" (provider.slug) "?next=" (encoded_next) } {
-                        "Sign in with " (provider.name)
-                    }
+fn provider_buttons(config: &Config, encoded_next: &str) -> maud::Markup {
+    maud::html! {
+        div."column" {
+            @for provider in &config.providers {
+                a."btn"."quiet"[config.passwords] href={ "/auth/login/" (provider.slug) "?next=" (encoded_next) } {
+                    "Sign in with " (provider.name)
                 }
             }
-        },
+        }
+    }
+}
+
+/// The sign-in page of a site with passwords off.
+fn provider_buttons_page(config: &Config, encoded_next: &str, status: StatusCode) -> Response {
+    let markup = crate::ui::sign_in_page(
+        "Sign in",
+        None,
+        provider_buttons(config, encoded_next),
+        maud::html! {},
     );
     (status, Html(markup.into_string())).into_response()
 }
@@ -1452,6 +1456,7 @@ pub struct Credentials {
 
 pub async fn login_submit(
     State(config): State<Arc<Config>>,
+    headers: HeaderMap,
     Form(credentials): Form<Credentials>,
 ) -> Response {
     let next = safe_next(credentials.next.as_deref());
@@ -1459,6 +1464,10 @@ pub async fn login_submit(
         tracing::warn!("password sign-in refused: passwords are off on this site");
         return provider_buttons_page(&config, &urlencoding::encode(&next), StatusCode::FORBIDDEN);
     }
+    // Keep the plain-text response for non-browser clients.
+    let accepts_html = headers.get(header::ACCEPT).and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.split(',').any(|item| item.split(';').next().unwrap_or("").trim() == "text/html"));
+    let email = credentials.email.trim().to_owned();
     let worker = config.clone();
     let outcome = tokio::task::spawn_blocking(move || {
         check_password(&worker, &credentials.email, &credentials.password)
@@ -1469,6 +1478,9 @@ pub async fn login_submit(
         // The password is right; a session, a code page or a setup page
         // follows, as the account and the site's policy require.
         Ok(Ok(user)) => crate::accounts::mfa::sign_in(&config, user, crate::accounts::mfa::Primary::Password, &next).await,
+        Ok(Err(message)) if accepts_html => {
+            (StatusCode::UNAUTHORIZED, password_page(&config, &next, &email, &message)).into_response()
+        }
         Ok(Err(message)) => (StatusCode::UNAUTHORIZED, message).into_response(),
         Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, "Sign-in failed.").into_response(),
     }
