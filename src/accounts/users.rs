@@ -1412,9 +1412,7 @@ fn provider_buttons(config: &Config, encoded_next: &str) -> maud::Markup {
     maud::html! {
         div."column" {
             @for provider in &config.providers {
-                a."btn"."quiet"[config.passwords] href={ "/auth/login/" (provider.slug) "?next=" (encoded_next) } {
-                    "Sign in with " (provider.name)
-                }
+                (crate::ui::provider_button(&provider.slug, &provider.name, encoded_next))
             }
         }
     }

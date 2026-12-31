@@ -1211,6 +1211,21 @@ pub fn sign_in_page(title: &str, badge: Option<&str>, content: Markup, footer: M
     render_form(title, body, None, include_str!("signin.css"))
 }
 
+/// Keep the provider name as the accessible label, including custom OIDC names.
+pub fn provider_button(slug: &str, name: &str, encoded_next: &str) -> Markup {
+    let icon = match slug {
+        "github" => include_str!("signin/github.svg"),
+        "google" => include_str!("signin/google.svg"),
+        _ => "",
+    };
+    html! {
+        a."btn provider" href={ "/auth/login/" (slug) "?next=" (encoded_next) } {
+            (PreEscaped(icon))
+            span { "Sign in with " (name) }
+        }
+    }
+}
+
 pub fn sign_in_error(message: &str) -> Markup {
     html! {
         @if !message.is_empty() {
