@@ -1,4 +1,21 @@
-const accounts = ['Cash', 'Receivables', 'Equipment', 'Payables', 'Equity', 'Sales', 'Supplies', 'Rent'];
+// Account numbers are saved in entries. Add new ones at the end.
+const accounts = [
+  'Cash',
+  'Receivables',
+  'Equipment',
+  'Payables',
+  'Equity',
+  'Sales',
+  'Supplies',
+  'Rent',
+  'Payroll',
+  'Software',
+  'Marketing',
+  'Utilities',
+];
+const expenses = [8, 7, 6, 10, 11, 9];
+const spent = (b) => expenses.reduce((n, i) => n + b[i], 0);
+const pnl = (b) => -b[5] - spent(b);
 const choices = (n) =>
   accounts
     .map(
@@ -7,6 +24,7 @@ const choices = (n) =>
     )
     .join('');
 const pages = {
+  overview: 'Overview',
   invoices: 'Invoices',
   customers: 'Customers',
   journal: 'Journal',
@@ -28,64 +46,77 @@ const issue = (invoice, date) => ({
   credit: 5,
   memo: (number(invoice.number) + ' · ' + invoice.customer).slice(0, 90),
 });
+// Months count back from this one: on(-1, 28) is the 28th of last month.
+function on(month, date) {
+  const now = new Date(day(0) + 'T12:00:00Z');
+  const last = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + month + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + month, Math.min(date, last)))
+    .toISOString()
+    .slice(0, 10);
+}
 function seed() {
-  const seller = 'Maple Works';
-  const a = issue(
-    {
-      seller,
-      customer: 'Greenbank Studio',
-      number: 1001,
-      due: day(-4),
-      items: [
-        { name: 'Design work', quantity: 12, price: 13500 },
-        { name: 'Prototype', quantity: 1, price: 20000 },
-      ],
-    },
-    day(-18),
-  );
-  const b = issue(
-    {
-      seller,
-      customer: 'Copper Press',
-      number: 1002,
-      due: day(6),
-      items: [{ name: 'Display stands', quantity: 8, price: 5600 }],
-    },
-    day(-8),
-  );
-  const c = issue(
-    {
-      seller,
-      customer: 'Fairview Books',
-      number: 1003,
-      due: day(4),
-      items: [{ name: 'Oak shelf', quantity: 4, price: 8000 }],
-    },
-    day(-3),
-  );
-  const row = (d, memo, debit, credit, amount) => ({
-    date: day(d),
-    memo,
-    debit,
-    credit,
-    amount,
-    id: id(),
+  const seller = 'Maple Works',
+    start = on(-5, 1),
+    entries = [];
+  const post = (date, memo, debit, credit, dollars, extra) =>
+    entries.push({ id: id(), date, memo, debit, credit, amount: Math.round(dollars * 100), ...extra });
+  post(start, 'Owner contribution', 0, 4, 18000);
+  post(on(-5, 2), 'Table saw and dust extraction', 2, 3, 6400);
+  post(on(-4, 20), 'Equipment supplier · first installment', 3, 0, 2400);
+  post(on(-2, 20), 'Equipment supplier · second installment', 3, 0, 2400);
+  for (let m = -5, i = 0; m <= 0; m++, i++) {
+    post(on(m, 1), 'Workshop rent', 7, 0, 2100);
+    post(on(m, 3), 'Design software', 9, 0, 189);
+    post(on(m, 6), 'Timber and hardware', 6, 0, [940, 1120, 860, 1385, 1010, 1240][i]);
+    post(on(m, 12), 'Electricity and heating', 11, 0, [212, 205, 238, 267, 301, 318][i]);
+    post(on(m, 14), 'Showroom sales', 0, 5, [2710, 2940, 2480, 3350, 3620, 3890][i]);
+    post(on(m, 18), ['Photo shoot', 'Local paper advert', 'Craft fair stand', 'Search ads', 'Search ads', 'Holiday mailer'][i], 10, 0, [380, 240, 720, 310, 310, 465][i]);
+    post(on(m, 27), 'Showroom sales', 0, 5, [2380, 3120, 2890, 3040, 3980, 4210][i]);
+    post(on(m, 28), 'Payroll', 8, 0, i < 3 ? 4600 : 5350);
+  }
+  // Days ago, payment terms, customer, item, quantity, price, days until paid, part paid.
+  [
+    [168, 30, 'Greenbank Studio', 'Design work', 14, 135, 26],
+    [157, 30, 'Copper Press', 'Display stands', 10, 56, 31],
+    [149, 14, 'Fairview Books', 'Oak shelf', 9, 80, 12],
+    [138, 30, 'Harbor Yoga', 'Studio bench', 6, 220, 35],
+    [126, 30, 'Greenbank Studio', 'Reception desk', 1, 2850, 28],
+    [117, 30, 'Tidewater Cafe', 'Café table', 8, 310, 33],
+    [104, 14, 'Juniper Dental', 'Waiting room seating', 5, 460, 15],
+    [95, 30, 'Northside School', 'Student workbench', 12, 195, 41],
+    [83, 30, 'Fairview Books', 'Display case', 3, 740, 24],
+    [74, 30, 'Copper Press', 'Type cabinet', 2, 1280, 30],
+    [62, 30, 'Harbor Yoga', 'Wall shelving', 10, 165, 29],
+    [55, 30, 'Tidewater Cafe', 'Service counter', 1, 3940, 31, 2000],
+    [44, 30, 'Greenbank Studio', 'Design work', 22, 135, 27],
+    [41, 7, 'Olive & Finch', 'Turned lamp base', 15, 42],
+    [31, 30, 'Northside School', 'Library shelving', 14, 185],
+    [22, 14, 'Juniper Dental', 'Side table', 6, 210],
+    [16, 30, 'Fairview Books', 'Window display', 1, 1680],
+    [9, 14, 'Copper Press', 'Workshop stool', 12, 98],
+    [4, 30, 'Harbor Yoga', 'Mat rack', 4, 275],
+  ]
+    .filter(([ago]) => day(-ago) >= start)
+    .forEach(([ago, terms, customer, name, quantity, price, paid, part], i) => {
+      const bill = issue(
+        { seller, customer, number: 1001 + i, due: day(terms - ago), items: [{ name, quantity, price: price * 100 }] },
+        day(-ago),
+      );
+      entries.push(bill);
+      if (paid)
+        post(day(paid - ago), `${number(1001 + i)} · ${part ? 'Partial payment' : 'Bank transfer'}`, 0, 1, part || bill.amount / 100, { payment: bill.id });
+    });
+  const rows = entries.filter((r) => r.date <= day(0)).sort((a, b) => a.date.localeCompare(b.date));
+  // Two months are already reconciled, which leaves last month to close.
+  let balance = 0,
+    after = '';
+  const statements = [on(-3, 31), on(-2, 31)].map((date) => {
+    const cash = rows.filter((r) => (r.debit === 0 || r.credit === 0) && r.date <= date && r.date > after);
+    balance = cash.reduce((n, r) => n + (r.debit === 0 ? r.amount : -r.amount), balance);
+    after = date;
+    return { date, balance, ids: cash.map((r) => r.id) };
   });
-  return {
-    rows: [
-      row(-26, 'Owner contribution', 0, 4, 1800000),
-      row(-24, 'Workshop lease', 7, 0, 210000),
-      row(-20, 'Equipment on credit', 2, 3, 328000),
-      a,
-      row(-16, 'Retail receipts', 0, 5, 468000),
-      row(-13, 'Packing supplies', 6, 0, 53500),
-      b,
-      { ...row(-6, 'INV-1002 · Bank transfer', 0, 1, b.amount), payment: b.id },
-      row(-4, 'Supplier payment', 3, 0, 100000),
-      c,
-      { ...row(-1, 'INV-1001 · Partial payment', 0, 1, 90000), payment: a.id },
-    ],
-  };
+  return { rows, statements };
 }
 function ledger(rows) {
   const bills = new Map(),
@@ -137,18 +168,18 @@ addEventListener('hashchange', () => {
   statusFilter = 'All invoices';
   if (state?.doc) render();
 });
-const route = () => (Object.hasOwn(pages, location.hash.slice(1)) ? location.hash.slice(1) : 'invoices');
+const route = () => (Object.hasOwn(pages, location.hash.slice(1)) ? location.hash.slice(1) : 'overview');
 function render() {
   const rows = state.doc.rows,
     view = route();
   workspaceNav(Object.entries(pages), view);
+  if (view === 'overview') return overview(rows);
   if (view === 'reconcile') return reconcile(rows);
   const { bills, reversed, byID } = ledger(rows);
   const all = [...bills.values()];
   const period = rows.filter((r) => (!to || r.date <= to) && (!from || r.date >= from));
   const closing = balances(rows.filter((r) => !to || r.date <= to)),
     activity = balances(period);
-  const pnl = (b) => -b[5] - b[6] - b[7];
   const invoices = view === 'invoices',
     journal = view === 'journal',
     sales = invoices || view === 'customers',
@@ -318,9 +349,7 @@ function render() {
             ]),
           ],
         );
-        document
-          .querySelectorAll('[data-pay]')
-          .forEach((el) => (el.onclick = () => payment(bills.get(el.dataset.pay))));
+        paymentButtons(bills);
         document
           .querySelectorAll('[data-bill]')
           .forEach((el) => (el.onclick = () => detail(bills.get(el.dataset.bill), reversed)));
@@ -420,7 +449,18 @@ function render() {
   } else {
     const b = closing;
     const trial = view === 'trial';
-    const columns = trial ? ['Account', 'Debit', 'Credit'] : [pages[view], 'USD'];
+    // Show each month beside the total when they fit.
+    const list = [...new Set(period.map((r) => r.date.slice(0, 7)))].sort();
+    const split = !asOf && list.length > 1 && list.length <= 12;
+    const periods = [
+      ...(split ? list.map((m) => balances(period.filter((r) => r.date.startsWith(m)))) : []),
+      activity,
+    ];
+    const columns = trial
+      ? ['Account', 'Debit', 'Credit']
+      : asOf
+        ? [pages[view], 'USD']
+        : [pages[view], ...(split ? list.map(monthLabel) : []), 'Total USD'];
     const sums = (k) => b.reduce((s, n) => s + Math.max(0, n * k), 0);
     const report = trial
       ? [
@@ -439,10 +479,9 @@ function render() {
             ['Total liabilities and equity', -b[3] - b[4] + pnl(b)],
           ]
         : [
-            ['Sales', -activity[5]],
-            ['Supplies', -activity[6]],
-            ['Rent', -activity[7]],
-            ['Net income', pnl(activity)],
+            ['Sales', ...periods.map((b) => -b[5])],
+            ...expenses.map((n) => [accounts[n], ...periods.map((b) => -b[n])]),
+            ['Net income', ...periods.map(pnl)],
           ];
     const range = asOf
       ? 'Through ' + (to || 'all dates')
@@ -463,6 +502,91 @@ function render() {
       ],
     );
   }
+}
+const monthLabel = (m) =>
+  new Date(m + '-15T12:00:00').toLocaleDateString('en-US', { month: 'short', year: '2-digit' });
+const paymentButtons = (bills) =>
+  document
+    .querySelectorAll('[data-pay]')
+    .forEach((el) => (el.onclick = () => payment(bills.get(el.dataset.pay))));
+function overview(rows) {
+  const { bills, reversed } = ledger(rows);
+  const months = Array.from({ length: 6 }, (_, i) => on(i - 5, 1).slice(0, 7));
+  const byMonth = months.map((m) => balances(rows.filter((r) => r.date.startsWith(m))));
+  const now = balances(rows.filter((r) => r.date <= day(0)));
+  const open = [...bills.values()].filter((r) => r.open).sort((a, b) => a.invoice.due.localeCompare(b.invoice.due));
+  const due = open.filter((r) => bucket(r) !== 'Later');
+  const overdue = open.filter((r) => r.status === 'Overdue').reduce((n, r) => n + r.open, 0);
+  // Closing cash for each day that has cash movements.
+  const daily = new Map();
+  let cash = 0;
+  for (const r of [...rows].sort((a, b) => a.date.localeCompare(b.date))) {
+    if ((r.debit && r.credit) || r.date > day(0)) continue;
+    cash += r.debit === 0 ? r.amount : -r.amount;
+    daily.set(r.date, cash);
+  }
+  const points = [...daily].map(([date, value]) => ({ date, value }));
+  if (points.length && points.at(-1).date < day(0)) points.push({ date: day(0), value: cash });
+  const recent = rows
+    .map((r, i) => [r, i])
+    .sort(([a, i], [b, j]) => b.date.localeCompare(a.date) || j - i)
+    .slice(0, 7)
+    .map(([r]) => r);
+  const totals = expenses
+    .map((n) => ({ n, amount: byMonth.reduce((sum, b) => sum + b[n], 0) }))
+    .filter((e) => e.amount > 0)
+    .sort((a, b) => b.amount - a.amount);
+  const most = totals[0]?.amount || 1;
+  $('screen').innerHTML = `
+ <div class="toolbar"><div><h1>Overview</h1></div><div class="actions"><button id="add">+ New entry</button><button class="primary" id="issue">+ New invoice</button></div></div>
+ <section class="stats" id="stats"></section>
+ <div class="dash">
+ <section class="panel pad wide"><h2>Cash balance</h2><div id="cashChart"></div></section>
+ <section class="panel pad"><div class="row"><h2>Revenue and expenses</h2><span class="grow"></span><span class="key"><span><i style="background:var(--v0)"></i>Revenue</span><span><i style="background:var(--v1)"></i>Expenses</span></span></div><div id="monthChart"></div><p>Choose a month to open its profit and loss.</p></section>
+ <section class="panel pad"><h2>Where the money goes</h2><p>Expenses over six months</p><div class="spend">${totals.map(({ n, amount }) => `<button data-account="${n}"><span>${accounts[n]}</span><i><b style="width:${(amount / most) * 100}%"></b></i><strong>${money(amount)}</strong></button>`).join('') || '<p class="empty">No expenses yet.</p>'}</div></section>
+ <section class="panel pad"><h2>Collect next</h2>${due.map((r) => `<div class="due-row">${monogram(r.invoice.customer)}<div><b>${esc(r.invoice.customer)}</b><small><button class="link" data-bill="${esc(r.id)}">${number(r.invoice.number)}</button> · <span class="${r.status === 'Overdue' ? 'bad' : ''}">${r.status === 'Overdue' ? Math.round((Date.parse(day(0)) - Date.parse(r.invoice.due)) / 86400000) + (day(-1) === r.invoice.due ? ' day late' : ' days late') : 'due ' + short(r.invoice.due)}</span></small></div><strong>${money(r.open)}</strong><button data-pay="${esc(r.id)}">Record payment</button></div>`).join('') || '<p class="empty">Nothing is due this week.</p>'}</section>
+ <section class="panel pad"><h2>Recent entries</h2>${recent.map((r) => `<div class="due-row"><div><b>${esc(r.memo)}</b><small>${short(r.date)} · ${accounts[r.debit]} ← ${accounts[r.credit]}</small></div><strong>${money(r.amount)}</strong></div>`).join('') || '<p class="empty">No entries yet.</p>'}</section>
+ </div>`;
+  const current = byMonth.at(-1);
+  metrics([
+    ['wallet', 'Cash today', money(cash)],
+    ['invoice', 'Owed to you', money(now[1])],
+    ['clock', 'Overdue', money(overdue), overdue > 0],
+    ['chart', 'Net income this month', money(pnl(current)), pnl(current) < 0],
+  ]);
+  trendChart($('cashChart'), { points, label: 'Cash balance by day', format: money, axis: compactMoney });
+  barChart($('monthChart'), {
+    label: 'Revenue and expenses by month',
+    format: money,
+    axis: compactMoney,
+    series: [
+      { name: 'Revenue', color: 'var(--v0)' },
+      { name: 'Expenses', color: 'var(--v1)' },
+    ],
+    groups: months.map((m, i) => ({
+      label: new Date(m + '-15T12:00:00').toLocaleDateString('en-US', { month: 'short' }),
+      values: [-byMonth[i][5], spent(byMonth[i])].map((v) => Math.max(0, v)),
+      run() {
+        from = m + '-01';
+        to = on(i - 5, 31);
+        location.hash = 'profit';
+      },
+    })),
+  });
+  $('issue').onclick = () => newInvoice([...bills.values()]);
+  $('add').onclick = () => entry();
+  paymentButtons(bills);
+  document
+    .querySelectorAll('[data-bill]')
+    .forEach((el) => (el.onclick = () => detail(bills.get(el.dataset.bill), reversed)));
+  document.querySelectorAll('[data-account]').forEach(
+    (el) =>
+      (el.onclick = () => {
+        account = el.dataset.account;
+        from = to = '';
+        location.hash = 'journal';
+      }),
+  );
 }
 function addRow(r) {
   return save({ ...state.doc, rows: [...state.doc.rows, r] });
@@ -729,7 +853,7 @@ function reconcile(rows) {
   $('screen').innerHTML = `
  <div class="toolbar"><div><div class="eyebrow">Cash · USD</div><h1>Reconcile</h1></div>
  <button id="export" aria-label="Export CSV" title="Export CSV">${glyph('download')}<span>Export CSV</span></button></div>
- <p>Check each transaction that appears on your statement. Unchecked entries carry forward.</p>
+ <p>Check each transaction that appears on your statement. Unchecked entries carry forward. <button class="link" id="sample">Try a sample bank statement</button></p>
  <div class="filters"><label>Statement ending ${dateField(earliest > day(0) ? earliest : day(0))}</label>
  <label>Closing balance ${moneyField('close', -5000000000, 5000000000)}</label>
  <button class="primary" id="finish">Finish reconciliation</button></div>
@@ -762,21 +886,42 @@ function reconcile(rows) {
   }
 
   function draw() {
+    const list = eligible();
     $('cash').innerHTML =
-      eligible()
+      (list.length > 1
+        ? `<label class="cash-row all"><input type="checkbox" id="all" ${list.every((r) => selected.has(r.id)) ? 'checked' : ''}><span>Check all ${list.length} transactions</span></label>`
+        : '') +
+        list
         .map(
           (r) =>
             `<label class="cash-row"><input type="checkbox" value="${esc(r.id)}" ${selected.has(r.id) ? 'checked' : ''}><span><small>${dateLabel(r.date)}</small>${esc(r.memo)}</span><b>${money(movement(r))}</b></label>`,
         )
         .join('') || '<div class="empty">No open cash transactions through this date.</div>';
+    if ($('all'))
+      $('all').onclick = (e) => {
+        for (const r of list) selected[e.target.checked ? 'add' : 'delete'](r.id);
+        draw();
+      };
     update();
   }
   $('cash').onchange = (e) => {
+    if (e.target.id === 'all') return;
     if (e.target.checked) selected.add(e.target.value);
     else selected.delete(e.target.value);
     update();
   };
   ending.onchange = draw;
+  // The sample bank has not cleared the latest payment yet, so one entry stays open.
+  $('sample').onclick = () => {
+    const end = on(-1, 31) >= earliest ? on(-1, 31) : day(0);
+    const list = transactions.filter((r) => r.date <= end);
+    if (end < earliest || list.length < 2) return notice('Add more cash entries to try a sample statement.');
+    ending.value = end;
+    close.value = ((opening + list.slice(0, -1).reduce((n, r) => n + movement(r), 0)) / 100).toFixed(2);
+    selected.clear();
+    draw();
+    notice('Sample statement filled in. One transaction has not reached the bank. Can you find it?');
+  };
   close.oninput = update;
   draw();
   $('export').onclick = () =>

@@ -1053,3 +1053,93 @@ th[aria-sort='ascending'] .glyph-down {
   min-width: 36px;
   min-height: 36px;
 }
+
+#message button {
+  margin-left: 10px;
+  padding: 3px 10px;
+}
+.version {
+  justify-content: space-between;
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+}
+.chart {
+  display: block;
+  overflow: visible;
+}
+.chart text {
+  font-size: 11.5px;
+  fill: var(--sub);
+}
+.chart .gridline {
+  stroke: var(--line);
+}
+.chart .zero {
+  stroke: var(--field);
+}
+.chart .trend {
+  fill: none;
+  stroke: var(--v0);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.chart .area {
+  fill: color-mix(in srgb, var(--v0) 12%, transparent);
+}
+.chart .rule {
+  stroke: var(--bad);
+  stroke-dasharray: 5 4;
+}
+.chart .ruleLabel {
+  fill: var(--bad);
+}
+.chart .cursor line {
+  stroke: var(--sub);
+}
+.chart .cursor circle {
+  fill: var(--v0);
+  stroke: var(--card);
+  stroke-width: 2;
+}
+.chart .hit {
+  fill: transparent;
+}
+.chart .slot[role='button'] {
+  cursor: pointer;
+}
+.chart .slot:hover .hit,
+.chart .slot:focus-visible .hit {
+  fill: var(--tint);
+}
+.chart .slot:focus {
+  outline: none;
+}
+.chartTip {
+  position: fixed;
+  z-index: 60;
+  pointer-events: none;
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 11px;
+  font-size: 13px;
+  box-shadow: 0 6px 22px #0003;
+}
+.chartTip small {
+  display: block;
+}
+.chartTip i,
+.key i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  margin-right: 6px;
+}
+.key {
+  display: flex;
+  gap: 14px;
+  font-size: 13px;
+  color: var(--sub);
+}

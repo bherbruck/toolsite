@@ -2,7 +2,7 @@
   {
     "name": "read_stockroom",
     "title": "Read Stockroom",
-    "description": "Read your inventory journal. Sum qty by SKU for on-hand units, including cycle count adjustments. Opening rows give cost in cents, bin and reorder threshold. For each PO and SKU subtract receipt qty from ordered units, excluding canceled lines, to find incoming stock and compare due dates.",
+    "description": "Read your inventory journal. Sum qty by SKU for on-hand units, including cycle count adjustments. Opening rows give cost in cents, bin and reorder threshold. The latest move row for a SKU gives its current bin. For each PO and SKU subtract receipt qty from ordered units, excluding canceled lines, to find incoming stock and compare due dates.",
     "path": "/api/tools/read_stockroom",
     "read_only": true,
     "idempotent": true,

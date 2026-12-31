@@ -1,4 +1,5 @@
 const KIND: &str = "ledger";
+const TEAMMATES: &[(i64, &str)] = &[];
 include!("../src/work.rs");
 
 // The immutable journal is the only source of truth. Rebuild invoice balances
@@ -141,9 +142,11 @@ fn valid_statements(doc: &Value, old: &Value, rows: &[Value]) -> bool {
         return false;
     };
     let prior = old["statements"].as_array().map_or(&[][..], Vec::as_slice);
-    if !statements.starts_with(prior)
-        || statements.len() != prior.len() + 1
-        || old["rows"] != doc["rows"]
+    // A new workspace may start with closed statements. After that, close one at a time.
+    if !old.is_null()
+        && (!statements.starts_with(prior)
+            || statements.len() != prior.len() + 1
+            || old["rows"] != doc["rows"])
     {
         return false;
     }

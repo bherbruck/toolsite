@@ -1,24 +1,65 @@
-const seed = () => ({
-  rows: [
-    ['LT-200', 'Brass desk lamp', 'A-04', 17, 6, 5200],
-    ['CL-010', 'Cable clip set', 'B-16', 8, 12, 435],
-    ['SB-112', 'Birch shelf bracket', 'B-07', 39, 12, 1495],
-    ['LB-100', 'Linen storage bin', 'A-02', 4, 6, 1750],
-    ['TR-204', 'Oak desk tray', 'D-10', 21, 8, 1920],
-    ['PL-205', 'Felt desk mat', 'C-14', 12, 4, 2600],
-    ['CB-810', 'USB-C cable', 'C-01', 0, 20, 630],
-    ['WH-701', 'Steel wall hook', 'D-03', 46, 15, 550],
-  ].map(([sku, name, bin, qty, min, cost], i) => ({
-    date: day(-16 + i),
-    id: id(),
-    sku,
-    name,
-    bin,
-    qty,
-    min,
-    cost,
-  })),
-});
+// SKU, name, bin, opening units, reorder point, unit cost in cents, units used per week.
+const catalog = [
+  ['LB-100', 'Linen storage bin', 'A-02', 22, 6, 1750, 2.6],
+  ['LT-200', 'Brass desk lamp', 'A-04', 30, 6, 5200, 2],
+  ['LB-140', 'Seagrass basket', 'A-05', 26, 8, 2400, 1.9],
+  ['LT-310', 'Arc floor lamp', 'A-07', 12, 3, 14800, 0.8],
+  ['BK-020', 'Canvas tote', 'A-10', 60, 20, 900, 5],
+  ['CR-045', 'Cable reel', 'B-02', 18, 5, 2150, 1.1],
+  ['SC-008', 'Wood screw box', 'B-03', 140, 30, 620, 9],
+  ['GL-015', 'Wood glue', 'B-05', 40, 12, 780, 3],
+  ['SB-112', 'Birch shelf bracket', 'B-07', 90, 24, 1495, 7],
+  ['SB-130', 'Steel shelf bracket', 'B-08', 70, 20, 1150, 4],
+  ['CL-010', 'Cable clip set', 'B-11', 96, 24, 435, 10],
+  ['CB-810', 'USB-C cable', 'C-01', 84, 20, 630, 9.5],
+  ['CB-820', 'HDMI cable', 'C-02', 45, 10, 890, 2.4],
+  ['CH-065', '65 W charger', 'C-04', 38, 12, 3200, 3.5],
+  ['MS-100', 'Walnut monitor stand', 'C-07', 22, 4, 7900, 1.5],
+  ['PL-205', 'Felt desk mat', 'C-09', 34, 6, 2600, 2.4],
+  ['HD-050', 'Headphone stand', 'C-11', 24, 6, 2950, 1.3],
+  ['NB-501', 'Dot grid notebook', 'C-12', 140, 40, 480, 14],
+  ['PF-210', 'Picture frame', 'D-01', 64, 15, 1650, 6],
+  ['PF-220', 'Poster rail', 'D-02', 30, 8, 2250, 1.7],
+  ['WH-701', 'Steel wall hook', 'D-03', 80, 15, 550, 5],
+  ['WC-300', 'Oak wall clock', 'D-06', 16, 4, 5400, 1],
+  ['PN-400', 'Cork pinboard', 'D-08', 22, 6, 3100, 1.4],
+  ['TR-204', 'Oak desk tray', 'D-10', 36, 8, 1920, 2.2],
+];
+function seed() {
+  const events = [];
+  const add = (ago, row) => events.push({ ago, row });
+  catalog.forEach(([sku, name, bin, qty, min, cost, rate], i) => {
+    add(-70, { sku, name, bin, qty, min, cost });
+    [1.1, 0.8, 1.2, 0.9, 1].forEach((share, n) =>
+      add(-68 + n * 14 + (i % 12), { sku, qty: -Math.round(rate * 2 * share), memo: 'Order ' + (4100 + n * 97 + i * 3) }),
+    );
+  });
+  const order = (po, supplier, ordered, due, lines, received) => {
+    for (const [sku, units] of lines)
+      add(ordered, { sku, po, supplier, due: day(due), kind: 'order', qty: 0, ordered: units, memo: supplier });
+    for (const [sku, units, ago] of received)
+      add(ago, { sku, po, kind: 'receipt', qty: units, memo: 'Packing slip ' + (700 + ago) });
+  };
+  order('PO-1001', 'Northline Supply', -48, -38, [['NB-501', 60], ['CL-010', 40]], [['NB-501', 60, -37], ['CL-010', 40, -37]]);
+  order('PO-1002', 'Harbor Textiles', -34, -24, [['LB-100', 14], ['PL-205', 12]], [['LB-100', 14, -25], ['PL-205', 12, -25]]);
+  order('PO-1003', 'Northline Supply', -20, -5, [['PF-210', 40], ['SB-112', 60]], [['PF-210', 8, -6]]);
+  order('PO-1004', 'Fenwick Electric', -6, 4, [['CB-810', 80]], []);
+  order('PO-1005', 'Harbor Textiles', -16, -2, [['BK-020', 50]], []);
+  add(-14, { sku: 'BK-020', po: 'PO-1005', kind: 'cancel', qty: 0, memo: 'Color discontinued' });
+  for (const sku of ['WH-701', 'GL-015', 'CB-820']) add(-29, { sku, kind: 'count', memo: 'Monthly count' });
+  // Replay in date order, so nothing ships that was not on the shelf.
+  const stock = {},
+    rows = [];
+  for (const { ago, row } of events.sort((a, b) => a.ago - b.ago)) {
+    const have = stock[row.sku] || 0;
+    if (row.kind === 'count') Object.assign(row, { count: have - 1, qty: -1 });
+    else if (row.qty < 0) row.qty = -Math.min(have, -row.qty);
+    if (row.memo && !row.kind && !row.qty) continue;
+    stock[row.sku] = have + row.qty;
+    rows.push({ id: id(), date: day(ago), ...row });
+  }
+  return { rows };
+}
 let filter = '',
   statusFilter = '',
   fromDate = '',
@@ -27,8 +68,9 @@ const sum = (rows, fn) => rows.reduce((s, row) => s + fn(row), 0);
 const signed = (n) => (n > 0 ? '+' + n : String(n));
 const match = (...values) => values.join(' ').toLowerCase().includes(filter.trim().toLowerCase());
 const itemLabel = (i) => `<b>${esc(i.name)}</b><small>${esc(i.sku)} · ${esc(i.bin)}</small>`;
+const days = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / 86400000);
 const entryType = (r) =>
-  ({ count: 'Cycle count', order: 'Order', receipt: 'PO receipt', cancel: 'Cancellation' })[r.kind] ||
+  ({ count: 'Cycle count', order: 'Order', receipt: 'PO receipt', cancel: 'Cancellation', move: 'Bin move' })[r.kind] ||
   (r.name ? 'Opening' : r.qty > 0 ? 'Receipt' : 'Issue');
 function inventory() {
   const items = new Map(),
@@ -39,6 +81,7 @@ function inventory() {
     if (row.name) items.set(sku, { ...row, qty: 0, inbound: 0 });
     const i = items.get(sku);
     i.qty += qty;
+    if (kind === 'move') i.bin = row.bin;
     if (kind === 'order') {
       if (!orders.has(po))
         orders.set(po, { po, supplier: row.supplier, due: row.due, date: row.date, lines: [] });
@@ -55,8 +98,17 @@ function inventory() {
   }
   const all = [...items.values()];
   for (const i of all) {
-    i.suggest = i.qty + i.inbound <= i.min ? Math.max(1, i.min * 2) - i.qty - i.inbound : 0;
-    i.suggest = Math.max(0, Math.min(1000000 - i.qty - i.inbound, i.suggest));
+    const own = events.filter((e) => e.sku === i.sku);
+    const tracked = Math.min(56, Math.max(1, days(own[0].date, day(0))));
+    const recent = own.filter((e) => e.type === 'Issue' && e.date > day(-tracked));
+    i.moves = own;
+    i.daily = -sum(recent, (e) => e.qty) / tracked;
+    i.cover = i.daily ? Math.floor(i.qty / i.daily) : Infinity;
+    // Reorder at the set level, or sooner if stock and deliveries will not last two weeks.
+    const position = i.qty + i.inbound,
+      target = Math.max(1, i.min * 2, Math.ceil(i.daily * 42));
+    i.suggest = position <= Math.max(i.min, i.daily * 14) ? target - position : 0;
+    i.suggest = Math.max(0, Math.min(1000000 - position, i.suggest));
   }
   return {
     all,
@@ -97,6 +149,7 @@ async function append(rows) {
 function render() {
   const views = [
     ['stock', 'Stock on hand'],
+    ['map', 'Floor map'],
     ['orders', 'Purchasing'],
     ['scan', 'Scan barcode', 'scan'],
     ['labels', 'Shelf labels', 'grid'],
@@ -104,6 +157,8 @@ function render() {
   ];
   const [mode, title] = views.find((v) => v[0] === location.hash.slice(1).split('?')[0]) || views[0];
   workspaceNav(views, mode);
+  $('screen').onclick = null;
+  if (mode === 'map') return renderMap();
   if (mode === 'scan') return renderScanner();
   if (mode === 'labels') return renderLabels();
   const { all, items, orders, events } = inventory();
@@ -125,6 +180,7 @@ function render() {
           'Order',
           'PO receipt',
           'Cancellation',
+          'Bin move',
         ];
   $('screen').innerHTML = `
  <div class="toolbar"><div><h1>${title}</h1></div>
@@ -177,7 +233,7 @@ function render() {
   if (stock) $('add').onclick = () => adjust();
   if ($('order')) $('order').onclick = () => purchase(all, orders, []);
   const sorters = stock
-    ? [(r) => r.name, (r) => r.qty, (r) => r.min, (r) => r.inbound, (r) => r.cost, (r) => r.qty * r.cost]
+    ? [(r) => r.name, (r) => r.qty, null, (r) => Math.min(r.cover, 1e9), (r) => r.inbound, (r) => r.min, (r) => r.qty * r.cost]
     : purchasing
       ? [
           (r) => r.po,
@@ -236,13 +292,14 @@ function render() {
       $('count').onclick = () => countStock(shown);
       table(
         shown,
-        ['Item / Bin', 'On hand', 'Reorder at', 'Inbound', 'Unit cost', 'Value', 'Actions'],
+        ['Item / Bin', 'On hand', 'Ten weeks', 'Lasts', 'Inbound', 'Reorder at', 'Value', 'Actions'],
         (i) => [
           `<button class="product" data-product="${esc(i.sku)}">${productMark(i)}<span>${itemLabel(i)}</span></button>`,
           `<span class="tag ${!i.qty ? 'warn' : i.qty <= i.min ? 'low' : 'ok'}">${i.qty}${!i.qty ? ' · Out' : i.qty <= i.min ? ' · Low' : ''}</span>`,
-          i.min,
+          sparkline(i),
+          `<span class="${i.qty && i.cover < 14 ? 'bad' : ''}">${coverText(i)}</span>`,
           i.inbound || '—',
-          money(i.cost),
+          i.min,
           money(i.qty * i.cost),
           `<div class="actions"><button data-move="${esc(i.sku)}">Adjust</button><button class="historyBtn" title="Movement history" aria-label="History for ${esc(i.name)}" data-history="${esc(i.sku)}">${glyph('history')}</button></div>`,
         ],
@@ -255,6 +312,7 @@ function render() {
           'Reorder at',
           'Inbound',
           'Suggested order',
+          'Days of cover',
           'Unit cost USD',
           'Value USD',
         ],
@@ -267,6 +325,7 @@ function render() {
             i.min,
             i.inbound,
             i.suggest,
+            Number.isFinite(i.cover) ? i.cover : '',
             (i.cost / 100).toFixed(2),
             ((i.qty * i.cost) / 100).toFixed(2),
           ],
@@ -413,7 +472,7 @@ function purchase(all, orders, needed) {
  <p>Record an order at standard cost. Nothing is sent to the supplier.</p>
  ${fields(['Supplier', `<input name="supplier" maxlength="60" required list="suppliers"><datalist id="suppliers">${choices(suppliers)}</datalist>`])}
  <div class="pair">${fields(['Order number', `<input name="po" value="PO-${n}" required maxlength="24">`], ['Delivery due', dateField(day(7))])}</div>
- <p>${needed.length ? 'Suggestions bring stock to twice the reorder point, counting incoming units. ' : ''}Leave unwanted lines blank.</p>
+ <p>${needed.length ? 'Suggestions cover six weeks at the recent pace, counting incoming units. ' : ''}Leave unwanted lines blank.</p>
  ${lines(items, (i) => (needed.includes(i) ? i.suggest : ''))}
  <output id="summary"></output>`,
     'Record order',
@@ -580,6 +639,22 @@ function adjust(item, direction = 1, sku = '') {
 
 // Stock cards use a product symbol, with a generic package for custom SKUs.
 const productShapes = {
+  'LT-310': 'M6 21h9M10 21V9a6 6 0 0 1 10 0M16 9h7l-2 4h-3z',
+  'LB-140': 'M4 10h16l-2 10H6zM8 10a4 4 0 0 1 8 0M7 14h10M8 17h8',
+  'BK-020': 'M5 8h14l1 13H4zM9 11V6a3 3 0 0 1 6 0v5',
+  'CR-045': 'M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0M20 12v8h2',
+  'SC-008': 'M8 3h8l-2 4h-4zM10 7h4v11l-2 3-2-3zM9 11l6-2m-6 5 6-2m-6 5 6-2',
+  'GL-015': 'M11 2h2v4h-2zM9 6h6l2 5v10H7V11zM7 14h10',
+  'SB-130': 'M4 4h17v3H7v14H4zM7 16 16 7',
+  'CB-820': 'M4 6h16v6l-3 4H7l-3-4zM8 9h8M12 16v5',
+  'CH-065': 'M6 8h12v13H6zM9 3v5m6-5v5M13 11l-3 4h4l-3 4',
+  'MS-100': 'M3 4h18v10H3zM12 14v4M4 21v-3h16v3',
+  'HD-050': 'M5 13a7 7 0 0 1 14 0M4 13h3v5H4zM17 13h3v5h-3zM12 6v15m-4 0h8',
+  'NB-501': 'M6 3h13v18H6zM4 7h4M4 12h4M4 17h4M12 8h.1M15 8h.1M12 12h.1M15 12h.1',
+  'PF-210': 'M4 3h16v18H4zM8 7h8v10H8zM8 15l3-3 5 5',
+  'PF-220': 'M4 4h16v3H4zM6 7v11h12V7M4 18h16v3H4z',
+  'WC-300': 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l4 2',
+  'PN-400': 'M3 5h18v14H3zM7 9h4v4H7zM14 8h4v3h-4zM14 14h3v2h-3z',
   'LT-200': 'M6 20h12m-6 0V11M4 11h16L16 4H8zM9 5l-2 6m10 0v4',
   'SB-112': 'M3 4h18v3H6v14H3zM6 18 17 7m-5 0-6 6',
   'CL-010': 'M7 10a5 5 0 1 1 10 0v6a5 5 0 1 1-10 0v-5m3 2v3a2 2 0 0 0 4 0V9a2 2 0 1 0-4 0',
@@ -596,10 +671,12 @@ function productMark(item) {
 function product(i) {
   const { events, all, orders } = inventory();
   const recent = events.filter((r) => r.sku === i.sku);
+  const history = balancesByDay(i);
   modal(
     i.name,
     `<div class="itemHead">${productMark(i)}<div><b>${esc(i.sku)} · Bin ${esc(i.bin)}</b><p>${money(i.cost)} per unit · ${money(i.qty * i.cost)} in stock</p></div></div>
- <div class="itemStats"><div>On hand<b>${i.qty}</b></div><div>Inbound<b>${i.inbound}</b></div><div>Reorder at<b>${i.min}</b></div></div>
+ <div class="itemStats"><div>On hand<b>${i.qty}</b></div><div>Inbound<b>${i.inbound}</b></div><div>Reorder at<b>${i.min}</b></div><div>Lasts<b>${coverText(i)}</b></div></div>
+ ${history.length > 1 ? `<div><h3>Stock level</h3><p>${i.daily ? `Using about ${(i.daily * 7).toFixed(1)} units a week.` : 'No recent issues.'}</p><div id="levels"></div></div>` : ''}
  ${i.suggest ? `<button id="buySku" type="button">Order ${i.suggest} units · ${money(i.suggest * i.cost)}</button>` : ''}
  <div class="row"><h3>Recent activity</h3><a href="#events?q=${esc(encodeURIComponent(i.sku))}" id="allMoves">Full history</a></div>
  <div class="movementLog">${recent
@@ -611,13 +688,172 @@ function product(i) {
    .join('')}</div>`,
     'Done',
     () => {},
-    '<button type="button" id="receiveOne">Receive stock</button><button type="button" id="issueOne">Issue stock</button>',
+    '<button type="button" id="moveOne">Move bin</button><button type="button" id="receiveOne">Receive stock</button><button type="button" id="issueOne">Issue stock</button>',
   );
   $('allMoves').onclick = () => dlg.close();
+  if (history.length > 1)
+    trendChart($('levels'), {
+      points: history,
+      label: i.name + ' units on hand by day',
+      format: (n) => n.toLocaleString() + ' units',
+      axis: (n) => n.toLocaleString(),
+      rule: i.min ? { value: i.min, label: 'Reorder at ' + i.min } : null,
+      height: 170,
+    });
+  $('moveOne').onclick = () => moveBin(i);
   $('receiveOne').onclick = () => adjust(i);
   $('issueOne').disabled = !i.qty;
   $('issueOne').onclick = () => adjust(i, -1);
   if ($('buySku')) $('buySku').onclick = () => purchase(all, orders, [i]);
+}
+const coverText = (i) =>
+  !i.qty ? 'Out' : !Number.isFinite(i.cover) ? 'No recent use' : i.cover > 365 ? '1 year +' : i.cover === 1 ? '1 day' : i.cover + ' days';
+function balancesByDay(i) {
+  const daily = new Map(i.moves.filter((e) => e.date <= day(0)).map((e) => [e.date, { value: e.balance, note: e.type }]));
+  const points = [...daily].map(([date, p]) => ({ date, ...p })).sort((a, b) => a.date.localeCompare(b.date));
+  if (points.length && points.at(-1).date < day(0)) points.push({ date: day(0), value: i.qty });
+  return points;
+}
+function sparkline(i) {
+  const w = 96,
+    h = 26,
+    start = day(-70);
+  let before = 0;
+  const points = [];
+  for (const p of balancesByDay(i))
+    if (p.date <= start) before = p.value;
+    else points.push(p);
+  const top = Math.max(1, before, i.min, ...points.map((p) => p.value));
+  const y = (n) => (h - 2 - (n / top) * (h - 4)).toFixed(1);
+  const line = `M0 ${y(before)}` + points.map((p) => `H${((days(start, p.date) / 70) * w).toFixed(1)}V${y(p.value)}`).join('') + `H${w}`;
+  return `<svg class="spark" width="${w}" height="${h}" role="img" aria-label="From ${before} to ${i.qty} units over ten weeks"><path class="min" d="M0 ${y(i.min)}H${w}"/><path d="${line}"/></svg>`;
+}
+// The floor map draws a rack for each aisle letter, with odd bins facing even ones.
+let heat = 'level';
+const binCode = (aisle, slot) => aisle + '-' + String(slot).padStart(2, '0');
+function renderMap() {
+  const { all, items } = inventory();
+  const placed = new Map(),
+    elsewhere = [];
+  for (const i of all) {
+    const at = /^([A-Z])-(\d{1,2})$/.exec(i.bin.toUpperCase());
+    if (at && +at[2] >= 1 && +at[2] <= 24) {
+      const code = binCode(at[1], +at[2]);
+      placed.set(code, [...(placed.get(code) || []), i]);
+    } else elsewhere.push(i);
+  }
+  const aisles = [...new Set(['A', 'B', 'C', 'D', ...[...placed.keys()].map((c) => c[0])])].sort();
+  const slots = Math.max(12, ...[...placed.keys()].map((c) => +c.slice(2)));
+  const busiest = Math.max(0.01, ...all.map((i) => i.daily));
+  const status = (i) => (!i.qty ? 'out' : i.qty <= i.min ? 'low' : 'ok');
+  const cell = (code) => {
+    const here = placed.get(code) || [],
+      i = here[0];
+    if (!i) return `<div class="bin free" data-bin="${code}"><small>${code}</small></div>`;
+    const fill = Math.min(1, i.qty / Math.max(1, i.min * 3));
+    return `<button class="bin ${heat === 'level' ? status(i) : 'pick'}" data-bin="${code}" data-sku="${esc(i.sku)}" style="--fill:${fill.toFixed(2)};--heat:${(i.daily / busiest).toFixed(2)}" title="${esc(i.name)}">
+ <small>${code}${here.length > 1 ? ' · +' + (here.length - 1) : ''}</small>${productMark(i)}<span>${esc(i.name)}</span>
+ <b>${heat === 'level' ? (i.qty ? i.qty + ' units' : 'Out') : (i.daily * 7).toFixed(1) + ' / wk'}</b>${heat === 'level' ? '<i></i>' : ''}</button>`;
+  };
+  const low = all.filter((i) => status(i) === 'low').length,
+    out = all.filter((i) => !i.qty).length;
+  $('screen').innerHTML = `
+ <div class="toolbar"><div><div class="eyebrow">Warehouse 01</div><h1>Floor map</h1></div>
+ <div class="actions segments" role="group" aria-label="Color bins by"><button data-heat="level" aria-pressed="${heat === 'level'}">Stock level</button><button data-heat="pick" aria-pressed="${heat === 'pick'}">Pick activity</button></div></div>
+ <section class="stats" id="stats"></section>
+ <div class="row mapKey"><p>${matchMedia('(pointer:fine)').matches ? 'Drag an item to an empty bin to move it. ' : ''}Choose an item to see its history.</p><span class="grow"></span>
+ ${heat === 'level' ? '<span class="binKey ok">In stock</span><span class="binKey low">Low</span><span class="binKey out">Out</span>' : '<span>Fewer picks</span><span class="ramp"></span><span>More picks</span>'}</div>
+ <div class="floor">${aisles
+   .map(
+     (a) => `<section class="aisle" aria-label="Aisle ${a}"><h2>${a}</h2><div class="rack" style="--slots:${Math.ceil(slots / 2)}">
+ ${[1, 2].map((side) => Array.from({ length: Math.ceil(slots / 2) }, (_, n) => cell(binCode(a, n * 2 + side))).join('')).join('')}</div></section>`,
+   )
+   .join('')}<div class="dock">${glyph('truck')}Packing and dispatch</div></div>
+ ${elsewhere.length ? `<h2 class="other">Other locations</h2><div class="panel pad">${elsewhere.map((i) => `<button class="product" data-sku="${esc(i.sku)}">${productMark(i)}<span>${itemLabel(i)}</span></button>`).join('')}</div>` : ''}`;
+  metrics([
+    ['grid', 'Bins in use', placed.size + ' of ' + aisles.length * Math.ceil(slots / 2) * 2],
+    ['box', 'Items in stock', all.length - out],
+    ['warn', 'Low', low, low > 0],
+    ['blocked', 'Out of stock', out, out > 0],
+  ]);
+  document.querySelectorAll('[data-heat]').forEach(
+    (el) =>
+      (el.onclick = () => {
+        heat = el.dataset.heat;
+        render();
+        document.querySelector(`[data-heat="${heat}"]`).focus();
+      }),
+  );
+  let moved = false;
+  const floor = document.querySelector('.floor');
+  $('screen').onclick = (e) => {
+    const sku = e.target.closest('[data-sku]')?.dataset.sku;
+    if (sku && !moved) product(items.get(sku));
+    moved = false;
+  };
+  floor.onpointerdown = (e) => {
+    const from = e.target.closest('[data-sku]');
+    if (!from || e.button || e.pointerType === 'touch' || busy) return;
+    const item = items.get(from.dataset.sku);
+    let ghost, target;
+    interacting = true;
+    moved = false;
+    const move = (event) => {
+      if (!ghost) {
+        if (Math.hypot(event.clientX - e.clientX, event.clientY - e.clientY) < 5) return;
+        moved = true;
+        ghost = from.cloneNode(true);
+        ghost.classList.add('carried');
+        ghost.style.width = from.offsetWidth + 'px';
+        document.body.append(ghost);
+        from.classList.add('lifting');
+        floor.classList.add('moving');
+      }
+      ghost.style.left = event.clientX - from.offsetWidth / 2 + 'px';
+      ghost.style.top = event.clientY - 30 + 'px';
+      target?.classList.remove('target');
+      target = document.elementFromPoint(event.clientX, event.clientY)?.closest('.bin.free');
+      target?.classList.add('target');
+    };
+    const drop = async (event) => {
+      removeEventListener('pointermove', move);
+      removeEventListener('pointerup', drop);
+      removeEventListener('pointercancel', drop);
+      ghost?.remove();
+      from.classList.remove('lifting');
+      floor.classList.remove('moving');
+      target?.classList.remove('target');
+      interacting = false;
+      if (ghost) setTimeout(() => (moved = false));
+      if (ghost && target && event.type === 'pointerup') await relocateItem(item, target.dataset.bin);
+      resume();
+    };
+    addEventListener('pointermove', move);
+    addEventListener('pointerup', drop);
+    addEventListener('pointercancel', drop);
+  };
+}
+async function relocateItem(item, bin, memo = 'Moved from ' + item.bin) {
+  try {
+    await append([{ sku: item.sku, kind: 'move', qty: 0, bin, memo }]);
+    notice(item.name + ' moved to ' + bin + '.');
+  } catch (e) {
+    notice(e.message, true);
+  }
+}
+function moveBin(i) {
+  modal(
+    'Move ' + i.name,
+    `<p>Now in bin ${esc(i.bin)}. The move is added to its history.</p>` +
+      fields(['New bin', '<input name="bin" maxlength="24" required placeholder="C-05" autocomplete="off">']),
+    'Move item',
+    async (f) => {
+      const bin = f.bin.trim().toUpperCase();
+      if (!bin || bin === i.bin.toUpperCase()) throw Error('Enter a different bin.');
+      await append([{ sku: i.sku, kind: 'move', qty: 0, bin, memo: 'Moved from ' + i.bin }]);
+      notice(i.name + ' moved to ' + bin + '.');
+    },
+  );
 }
 findRecords = () => {
   const { all, orders } = inventory();

@@ -1,4 +1,5 @@
 const KIND: &str = "stockroom";
+const TEAMMATES: &[(i64, &str)] = &[];
 include!("../src/work.rs");
 
 // Every change is a journal entry. Older openings and adjustments have no
@@ -47,6 +48,7 @@ fn valid_extra(doc: &Value, old: &Value, _: &[Value]) -> bool {
         let po = r["po"].as_str().unwrap_or_default();
         let ok = match r["kind"].as_str() {
             None => r["kind"].is_null() && qty != 0,
+            Some("move") => qty == 0 && text(&r["bin"], 24),
             Some("count") => r["count"].as_i64() == Some(*balance),
             Some("order") => {
                 // A multi-line order has one supplier and delivery date, and
@@ -100,6 +102,19 @@ mod inventory_tests {
         row["min"] = json!(4);
         row["cost"] = json!(35);
         row
+    }
+    #[test]
+    fn moving_bins_never_changes_stock() {
+        let mut row = line("m", "A", 0);
+        row["kind"] = json!("move");
+        row["bin"] = json!("C-05");
+        let ok = |row: &Value| valid(&json!({"rows":[opening("A"), row]}), &Value::Null, &[]);
+        assert!(ok(&row));
+        row["qty"] = json!(1);
+        assert!(!ok(&row));
+        row["qty"] = json!(0);
+        row["bin"] = Value::Null;
+        assert!(!ok(&row));
     }
     fn order(id: &str, sku: &str) -> Value {
         let mut row = line(id, sku, 0);

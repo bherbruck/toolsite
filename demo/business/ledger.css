@@ -420,3 +420,106 @@ label.cash-row {
     font-size: 11px;
   }
 }
+
+.dash {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  margin-top: 18px;
+}
+.dash .wide {
+  grid-column: 1 / -1;
+}
+.dash .panel {
+  min-width: 0;
+}
+.dash p {
+  font-size: 13px;
+}
+.spend {
+  display: grid;
+  gap: 4px;
+  margin-top: 10px;
+}
+.spend button {
+  display: grid;
+  grid-template-columns: 90px 1fr auto;
+  gap: 12px;
+  align-items: center;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  padding: 9px 6px;
+  text-align: left;
+  font-weight: 500;
+}
+.spend button:hover {
+  background: var(--tint);
+}
+.spend i {
+  height: 12px;
+}
+.spend b {
+  display: block;
+  height: 100%;
+  background: var(--v1);
+  border-radius: 0 4px 4px 0;
+}
+.due-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 0;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+h2 + .due-row {
+  border-top: 0;
+}
+.due-row > div {
+  flex: 1;
+  min-width: 0;
+}
+.due-row b {
+  display: block;
+  font-weight: 560;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.due-row button:not(.link) {
+  font-size: 13px;
+  padding: 6px 10px;
+}
+.due-row .link {
+  font-size: 12px;
+}
+.cash-row.all {
+  background: var(--bg);
+  font-weight: 570;
+}
+table.profit td {
+  min-width: 84px;
+}
+@media (max-width: 900px) {
+  .dash {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+}
+@media (max-width: 480px) {
+  .due-row {
+    flex-wrap: wrap;
+  }
+  .due-row:has([data-pay]) > div {
+    flex-basis: 55%;
+  }
+}
+
+label.cash-row {
+  text-align: left;
+}
+#screen label.cash-row span {
+  display: block;
+  text-align: left;
+}

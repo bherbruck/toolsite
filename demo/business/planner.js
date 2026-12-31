@@ -1,64 +1,85 @@
 const lanes = ['Backlog', 'In progress', 'Review', 'Done'],
   colors = ['#8294a6', '#577fe2', '#d7952a', '#219878'],
   priority = ['Low', 'Medium', 'High'];
-const initialAnchor = () => day(matchMedia('(max-width:700px)').matches ? -2 : -6);
+// The chart always starts on a Monday, so weekends can be shaded by the grid.
+const scales = { days: { unit: 38, days: 42, before: 1 }, weeks: { unit: 21, days: 112, before: 2 } };
+let scale = 'weeks',
+  critical = false;
+const unit = () => scales[scale].unit;
+const initialAnchor = () => weekday(-5 * (matchMedia('(max-width:700px)').matches ? 1 : scales[scale].before));
 let view = 'board',
   person = '',
   anchor = initialAnchor(),
   drag;
 const diff = (a, b) => Math.round((Date.parse(a) - Date.parse(b)) / 86400000);
 function seed() {
-  const doc = {
+  const [me, priya, tomas, jun, amara] = [state.me, -1, -2, -3, -4];
+  const retreat = id(),
+    website = id(),
+    keys = new Map();
+  const key = (name) => keys.get(name) || keys.set(name, id()).get(name);
+  // Dates are working days from Monday of this week.
+  const task = (name, title, lane, priority, start, end, owner, hours, depends = '', checks = [], note = '') => ({
+    id: key(name),
+    title,
+    lane,
+    priority,
+    date: weekday(start),
+    end: weekday(end),
+    owner,
+    hours,
+    note,
+    depends: depends.split(' ').filter(Boolean).map(key),
+    checks: checks.map((label) => [label[0] === '*', label.replace('*', '')]),
+  });
+  const launch = [
+    task('venue', 'Reserve the venue', 3, 2, -10, -8, priya, 4),
+    task('palette', 'Choose the color palette', 3, 1, -9, -6, jun, 6),
+    task('offers', 'Confirm opening offers', 2, 1, -4, -2, me, 3, '', ['*Compare nearby studios', '*Price the ten-class pass', 'Approve the first-month discount']),
+    task('signs', 'Order window signage', 1, 2, -2, 3, tomas, 5, 'palette', ['*Measure the windows', '*Get two quotes', 'Approve the proof'], 'Get a proof before cutting vinyl.'),
+    task('booking', 'Build the booking page', 1, 2, -3, 5, jun, 22, 'palette', ['*Set up class types', '*Connect card payments', 'Test mobile checkout', 'Verify confirmation email'], 'Include confirmation emails and a cancellation link.'),
+    task('desk', 'Set up the front desk', 1, 1, 0, 5, amara, 8, 'venue', ['*Mount the tablet', 'Connect the receipt printer', 'Check in a test booking']),
+    task('welcome', 'Proof the welcome pack', 0, 0, 2, 4, me, 4, 'offers', [], 'Check dates against the booking page.'),
+    task('photos', 'Book a launch photographer', 0, 1, 4, 6, null, 2, '', [], 'Confirm rights to use the photos on our booking page.'),
+    task('classes', 'Prepare the first-week schedule', 0, 1, 6, 9, priya, 6, 'booking desk'),
+    task('training', 'Train the front desk team', 0, 2, 10, 10, amara, 8, 'desk classes'),
+    task('soft', 'Soft opening for friends', 0, 2, 11, 12, me, 10, 'training signs', ['Invite 30 friends', 'Collect feedback cards']),
+    task('open', 'Launch day', 0, 2, 13, 13, me, 8, 'soft photos welcome'),
+  ];
+  const trip = [
+    task('lodges', 'Shortlist three lodges', 3, 1, -8, -5, priya, 5),
+    task('diet', 'Collect dietary needs', 3, 0, -4, -2, amara, 2),
+    task('budget', 'Agree the budget', 1, 2, -1, 2, me, 3, 'lodges', ['*Ask for group rates', 'Share the total with finance']),
+    task('sessions', 'Plan workshop sessions', 1, 1, 0, 7, tomas, 9, '', ['*Collect topic ideas', 'Confirm two hosts', 'Write the agenda']),
+    task('book', 'Book the lodge', 0, 2, 3, 4, priya, 2, 'budget'),
+    task('coach', 'Arrange the coach', 0, 1, 5, 7, null, 2, 'book'),
+    task('food', 'Order catering', 0, 1, 8, 10, amara, 3, 'diet book'),
+    task('guide', 'Send the joining guide', 0, 1, 11, 13, priya, 4, 'sessions coach food'),
+  ].map((t) => ({ ...t, project: retreat }));
+  const site = [
+    task('audit', 'Audit the current pages', 3, 1, -14, -11, jun, 8),
+    task('talk', 'Interview five members', 3, 1, -12, -9, priya, 10),
+    task('outline', 'Write page outlines', 2, 1, -5, -1, priya, 9, 'audit talk', ['*Home', '*Classes', 'Pricing']),
+    task('home', 'Design the homepage', 1, 2, -3, 4, jun, 24, 'talk', ['*Pick a direction', '*Desktop layout', 'Mobile layout', 'Review with the team']),
+    task('copy', 'Draft class descriptions', 1, 1, 0, 4, tomas, 8, 'audit'),
+    task('shots', 'Photograph the studio', 0, 0, 5, 6, null, 5),
+    task('build', 'Build the page templates', 0, 2, 5, 12, jun, 30, 'home outline'),
+    task('access', 'Run an accessibility review', 0, 2, 13, 14, me, 6, 'build'),
+    task('publish', 'Publish and redirect old links', 0, 2, 15, 15, jun, 3, 'access copy shots'),
+  ].map((t) => ({ ...t, project: website }));
+  return {
     name: 'Studio launch',
-    rows: [
-      ['Book launch photographer', 0, 1, 3, 6],
-      ['Prepare first-week schedule', 0, 0, 6, 11],
-      ['Order window signage', 0, 2, 2, 5],
-      ['Build the booking page', 1, 2, -2, 3],
-      ['Set up front desk', 1, 1, 0, 4],
-      ['Confirm opening offers', 2, 1, -3, -1],
-      ['Proof the welcome pack', 2, 0, -1, 2],
-      ['Choose the color palette', 3, 1, -5, -3],
-      ['Reserve the venue', 3, 2, -6, -5],
-    ].map(([title, lane, priority, s, e], i) => ({
-      id: id(),
-      title,
-      lane,
-      priority,
-      date: day(s),
-      end: day(e),
-      owner: [3, 5, 7].includes(i) ? state.me : null,
-      note:
-        [
-          'Confirm rights to use photos on our booking page.',
-          'Assign front desk coverage for all classes.',
-          'Get a proof before cutting vinyl.',
-          'Include confirmation emails and a cancellation link.',
-          'Check in a test booking from the tablet.',
-          'Approve the first-month discount.',
-          'Check dates against the booking page.',
-        ][i] || '',
-      hours: [3, 5, 2, 14, 6, 1, 3, 2, 1][i],
-    })),
+    projects: [
+      { id: website, name: 'Website refresh' },
+      { id: retreat, name: 'Spring retreat' },
+    ],
+    rows: [...launch, ...trip, ...site],
   };
-  const rows = doc.rows;
-  rows[1].depends = [rows[3].id, rows[4].id];
-  rows[2].depends = [rows[7].id];
-  rows[3].checks = [
-    [true, 'Set up class types'],
-    [false, 'Test mobile checkout'],
-    [false, 'Verify confirmation email'],
-  ];
-  rows[4].checks = [
-    [true, 'Mount tablet'],
-    [false, 'Connect receipt printer'],
-  ];
-  rows[6].depends = [rows[5].id];
-  return doc;
 }
 function who(n) {
   const person = state.people.find((p) => p.id === n);
   if (!person) return 'Unassigned';
+  if (person.sample) return person.name;
   return person.name === 'Member' || state.people.some((p) => p !== person && p.name === person.name)
     ? person.name + ' #' + person.id
     : person.name;
@@ -77,7 +98,13 @@ const options = (list, value) =>
     )
     .join('');
 const people = () =>
-  state.people.map((p) => [p.id, p.name + (p.id === state.me ? ' (you)' : '') + ' · #' + p.id]);
+  state.people.map((p) => [p.id, p.name + (p.id === state.me ? ' (you)' : '') + (p.sample ? ' · sample' : ' · #' + p.id)]);
+function avatar(owner) {
+  const index = state.people.findIndex((p) => p.id === owner);
+  return index < 0
+    ? `<span class="avatar nobody">${glyph('user')}</span>`
+    : `<span class="avatar" style="--who:var(--v${index % 5})">${esc(who(owner)[0].toUpperCase())}</span>`;
+}
 const byId = (key) => state.doc.rows.find((t) => t.id === key);
 // Projects in a workspace share its members. Original tasks belong to its first project.
 let project = 'main',
@@ -89,7 +116,7 @@ const projects = () => [
   ...(state.doc.projects || []),
 ];
 const projectInfo = () => projects().find((p) => p.id === project);
-const tasks = () => state.doc.rows.filter((t) => (t.project || 'main') === project);
+const tasksInProject = () => state.doc.rows.filter((t) => (t.project || 'main') === project);
 const pending = (t) => t.lane !== 3;
 const late = (t) => pending(t) && t.end < day(0);
 const upcoming = (t) => pending(t) && t.end >= day(0) && t.end <= day(6);
@@ -207,7 +234,8 @@ function restorePage() {
   }
 }
 addEventListener('popstate', restorePage);
-function render() {
+const render = () => glide($('screen'), '.card[data-item]', paint);
+function paint() {
   if (state.board !== currentBoard || !projectInfo()) {
     currentBoard = state.board;
     const url = route();
@@ -222,7 +250,7 @@ function render() {
   if (url.href !== location.href) history.replaceState(null, '', url);
   view = pages.find(([k]) => '#' + k === location.hash)?.[0] || 'board';
   workspaceNav(pages, view);
-  const all = tasks(),
+  const all = tasksInProject(),
     needle = search.trim().toLowerCase();
   const list = all.filter(
     (t) =>
@@ -248,7 +276,7 @@ function render() {
    state.boards.map((b) => [b.id, b.mine ? 'My workspace' : b.name + ' · #' + b.id]),
    state.board,
  )}</select>
- <button id="team">${glyph('people')}Team (${state.people.length})</button>`;
+ <button id="team">${glyph('people')}Team (${state.people.filter((p) => !p.sample).length})</button>`;
   $('screen').innerHTML = '';
   $('projects').onchange = (e) => {
     changeProject(e.target.value);
@@ -289,7 +317,7 @@ function render() {
  <select aria-label="Assignee" id="person">${options([['', 'All assignees'], ['none', 'Unassigned'], ...people()], person)}</select>
  ${filter || person || search ? '<button id="clear">Clear filters</button>' : ''}
  <span class="grow"></span><small role="status">${list.length} of ${all.length} tasks</small></div>
- ${view === 'gantt' ? '<div class="actions scope"><button id="prev" aria-label="Previous week">←</button><button id="today">Today</button><button id="next" aria-label="Next week">→</button><small>Drag bars to move dates or pull either end to resize.</small></div>' : ''}
+ ${view === 'gantt' ? ganttTools(all) : ''}
  ${{ board: kanban, gantt: timeline, workload, tasks: taskList }[view](list)}
  ${!list.length ? '<p class="empty">' + (all.length ? 'No matching tasks. Clear filters to see the project.' : 'Add your first task with + New task.') + '</p>' : ''}`,
   );
@@ -388,6 +416,23 @@ function render() {
         render();
         document.querySelector('.timeline').scrollLeft = 0;
       };
+  if (view === 'gantt') {
+    document.querySelectorAll('[data-scale]').forEach(
+      (el) =>
+        (el.onclick = () => {
+          scale = el.dataset.scale;
+          anchor = initialAnchor();
+          render();
+          document.querySelector(`[data-scale="${scale}"]`).focus();
+        }),
+    );
+    $('critical').onclick = () => {
+      critical = !critical;
+      render();
+      $('critical').focus();
+    };
+    drawLinks();
+  }
   document.querySelectorAll('[data-jump]').forEach(
     (btn) =>
       (btn.onclick = () => {
@@ -409,12 +454,14 @@ function render() {
         lane = order()[order().indexOf(row.lane) + (e.key === 'ArrowRight' ? 1 : -1)];
       if (lane === undefined) return;
       try {
-        await save({ ...state.doc, rows: state.doc.rows.map((r) => (r === row ? { ...r, lane } : r)) });
+        await saveWithUndo(
+          { ...state.doc, rows: state.doc.rows.map((r) => (r === row ? { ...r, lane } : r)) },
+          row.title + ' moved to ' + lanes[lane] + '.',
+        );
         const card = [...document.querySelectorAll('.board .card')].find(
           (el) => el.dataset.id === row.id,
         );
         (card || document.querySelector('[data-lane="' + lane + '"] header'))?.focus();
-        notice(row.title + ' moved to ' + lanes[lane] + '.');
       } catch (err) {
         notice(err.message, true);
       }
@@ -441,11 +488,21 @@ function portfolio() {
     projects()
       .map((p) => {
         const all = state.doc.rows.filter((t) => (t.project || 'main') === p.id);
-        const due = all.filter(pending).sort(byDue)[0];
-        return `<button data-project="${esc(p.id)}"><strong>${esc(p.name)}</strong>
- <progress aria-label="Completed" value="${all.filter((t) => !pending(t)).length}" max="${all.length || 1}"></progress>
- <span>${all.filter(pending).length} open · ${all.filter(late).length} overdue · ${all.filter(blocked).length} blocked</span>
- <small>${due ? short(due.end) + ' · ' + esc(due.title) : 'No open tasks'}</small></button>`;
+        const open = all.filter(pending),
+          done = all.length - open.length,
+          finish = all.map((t) => t.end).sort().at(-1),
+          crew = [...new Set(open.map((t) => t.owner).filter(Boolean))],
+          due = open.sort(byDue)[0];
+        const facts = [
+          [open.length, 'open', ''],
+          [all.filter(late).length, 'overdue', 'bad'],
+          [all.filter(blocked).length, 'blocked', 'amber'],
+        ];
+        return `<button data-project="${esc(p.id)}"><span class="row"><strong>${esc(p.name)}</strong><span class="grow"></span><span class="crew">${crew.map(avatar).join('')}</span></span>
+ <progress aria-label="Completed" value="${done}" max="${all.length || 1}"></progress>
+ <span class="row"><small>${done} of ${all.length} tasks done</small><span class="grow"></span><small>${finish ? 'Finishes ' + short(finish) : ''}</small></span>
+ <span class="facts">${facts.map(([n, label, tone]) => `<span><b class="${n ? tone : ''}">${n}</b> ${label}</span>`).join('')}</span>
+ <small>${due ? 'Next due ' + short(due.end) + ' · ' + esc(due.title) : 'No open tasks'}</small></button>`;
       })
       .join('') +
     '</div>'
@@ -465,16 +522,46 @@ function details(t) {
         '">Blocked</span>',
     );
   if (t.hours) labels.push('<span>' + glyph('clock') + t.hours + 'h</span>');
-  if (t.checks?.length)
+  if (t.checks?.length) {
+    const done = t.checks.filter((c) => c[0]).length;
     labels.push(
-      '<span>' +
-        glyph('checklist') +
-        t.checks.filter((c) => c[0]).length +
-        '/' +
-        t.checks.length +
-        '</span>',
+      `<span class="steps" title="${done} of ${t.checks.length} steps done"><i style="--done:${done / t.checks.length}"></i>${done}/${t.checks.length}</span>`,
     );
+  }
   return labels.length ? '<small class="bits">' + labels.join('') + '</small>' : '';
+}
+// Spread each open task's hours evenly over its remaining working days.
+const capacity = 30;
+function weeklyLoad() {
+  const first = weekday(0),
+    weeks = Array.from({ length: 6 }, (_, i) => plus(first, i * 7));
+  const isWorkday = (d) => ![0, 6].includes(new Date(d + 'T12:00').getDay());
+  const load = new Map([...state.people.map((p) => p.id), null].map((key) => [key, weeks.map(() => 0)]));
+  for (const t of state.doc.rows) {
+    if (!pending(t) || !t.hours) continue;
+    const from = t.date > day(0) ? t.date : day(0),
+      to = t.end > from ? t.end : from;
+    let days = Array.from({ length: Math.min(400, diff(to, from) + 1) }, (_, i) => plus(from, i));
+    days = days.filter(isWorkday).length ? days.filter(isWorkday) : days;
+    for (const d of days) {
+      const week = Math.floor(diff(d, first) / 7);
+      if (week < weeks.length) (load.get(t.owner ?? null) || load.get(null))[week] += t.hours / days.length;
+    }
+  }
+  const rows = [...load].filter(([key, hours]) => key === state.me || hours.some((h) => h >= 0.5));
+  return `<section class="panel pad capacity"><h2>Hours by week, all projects</h2>
+ <p>Open work spread over working days. Weeks above ${capacity} hours are marked ▲.</p><div class="scroll"><table><thead><tr><th>Person</th>${weeks.map((w, i) => `<th>${i ? short(w) : 'This week'}</th>`).join('')}</tr></thead><tbody>
+ ${rows
+   .map(
+     ([key, hours]) =>
+       `<tr><th scope="row"><span class="row">${avatar(key)}${esc(key ? who(key) : 'Unassigned')}</span></th>${hours
+         .map((h) => {
+           const n = Math.round(h);
+           return `<td><span class="cell" style="--fill:${Math.min(1, h / capacity).toFixed(2)}">${n ? n + 'h' : '–'}${n > capacity ? ' <b title="Above capacity">▲</b>' : ''}</span></td>`;
+         })
+         .join('')}</tr>`,
+   )
+   .join('')}</tbody></table></div></section>`;
 }
 function workload(list) {
   const groups = [...state.people, { id: null, name: 'Unassigned' }]
@@ -486,11 +573,12 @@ function workload(list) {
     .filter((g) => !person || person === String(g.p.id ?? 'none'));
   const max = Math.max(1, ...groups.map((g) => g.hours));
   return (
-    '<div class="scope"><h2>Open work by assignee</h2><p>Bars compare total estimated hours. Select a task to reassign it.</p></div><div class="loads">' +
+    weeklyLoad() +
+    '<div class="scope"><h2>Open work in this project</h2><p>Bars compare total estimated hours. Select a task to reassign it.</p></div><div class="loads">' +
     groups
       .map(
         ({ p, assigned, hours }) => `
- <section class="panel pad"><div class="row"><h2>${esc(p.name)}${p.id ? ' · #' + p.id : ''}</h2><strong>${hours}h</strong></div>
+ <section class="panel pad"><div class="row"><h2 class="row">${avatar(p.id)}${esc(p.id ? who(p.id) : p.name)}</h2><strong>${hours}h</strong></div>
  <progress max="${max}" value="${hours}" aria-label="Estimated hours"></progress>
  <p>${assigned.length} open · ${assigned.filter(late).length} overdue · ${assigned.filter((t) => !t.hours).length} unestimated</p>
  ${assigned.map((t) => `<button data-id="${esc(t.id)}"><span>${esc(t.title)}${details(t)}</span><time class="${late(t) ? 'bad' : ''}">${short(t.end)}</time></button>`).join('')}
@@ -586,11 +674,11 @@ function kanban(tasks) {
             .map(
               (
                 t,
-              ) => `<article class="card" data-id="${esc(t.id)}" aria-keyshortcuts="Shift+ArrowLeft Shift+ArrowRight" role="button" tabindex="0">
+              ) => `<article class="card" data-id="${esc(t.id)}" data-item="${esc(t.id)}" aria-keyshortcuts="Shift+ArrowLeft Shift+ArrowRight" role="button" tabindex="0">
  <div class="row"><span class="priority p${t.priority}">${glyph('flag')}${priority[t.priority]}</span><span class="handle">${glyph('drag')}</span></div>
  <h3>${esc(t.title)}</h3>
  ${details(t)}
- <div class="row"><span class="person" title="${esc(who(t.owner))}"><span class="avatar ${t.owner ? '' : 'nobody'}">${t.owner ? esc(who(t.owner)[0].toUpperCase()) : glyph('user')}</span>${esc(t.owner === state.me ? 'You' : who(t.owner))}</span>
+ <div class="row"><span class="person" title="${esc(who(t.owner))}">${avatar(t.owner)}${esc(t.owner === state.me ? 'You' : who(t.owner))}</span>
  <time class="${late(t) ? 'bad' : ''}" datetime="${t.end}">${glyph('date')}${t.end === day(0) ? 'Today' : short(t.end)}</time></div>
  </article>`,
             )
@@ -602,61 +690,109 @@ function kanban(tasks) {
     '</div>'
   );
 }
+// The chain that decides the finish date: from the last task to end, step back
+// through whichever predecessor ends latest.
+function criticalPath(all) {
+  const chain = [];
+  let t = [...all].sort((a, b) => b.end.localeCompare(a.end) || (b.depends?.length || 0) - (a.depends?.length || 0))[0];
+  while (t) {
+    chain.unshift(t);
+    t = predecessors(t).sort((a, b) => b.end.localeCompare(a.end))[0];
+  }
+  return chain;
+}
+function ganttTools(all) {
+  const chain = criticalPath(all);
+  return `<div class="actions scope gantt-tools"><button id="prev" aria-label="Previous week">←</button><button id="today">Today</button><button id="next" aria-label="Next week">→</button>
+ <span class="segments" role="group" aria-label="Scale">${['days', 'weeks'].map((k) => `<button data-scale="${k}" aria-pressed="${k === scale}">${k === 'days' ? 'Days' : 'Weeks'}</button>`).join('')}</span>
+ <button id="critical" aria-pressed="${critical}">${glyph('flag')}Critical path</button>
+ <span class="grow"></span><span class="legend">${lanes.map((l, i) => `<span class="stage" style="--color:${colors[i]}">${l}</span>`).join('')}</span></div>
+ <p class="hint">${
+   critical && chain.length
+     ? `<b>${chain.length} ${chain.length === 1 ? 'task decides' : 'tasks decide'} the ${short(chain.at(-1).end)} finish:</b> ${chain.map((t) => esc(t.title)).join(' → ')}`
+     : 'Drag a bar to reschedule. Tasks that depend on it move too. Pull either end to change its length.'
+ }</p>`;
+}
+const ROW = 44;
+const barStyle = (s, e) => {
+  const left = diff(s, anchor) * unit();
+  return { left: left + 'px', width: Math.max(8, (diff(e, s) + 1) * unit() - 2) + 'px' };
+};
 function timeline(tasks) {
-  const days = 42;
-  return (
-    '<div class="panel timeline"><div class="dates"><div class="task">' +
-    short(anchor) +
-    ' · ' +
-    anchor.slice(0, 4) +
-    '</div>' +
-    Array.from({ length: days }, (_, i) => {
-      const d = plus(anchor, i),
-        w = new Date(d + 'T12:00').getDay();
-      return (
-        '<time class="' +
-        (d === day(0) ? 'today' : w === 0 || w === 6 ? 'off' : '') +
-        '"><small>' +
-        ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'][w] +
-        '</small>' +
-        (d.endsWith('-01') ? short(d) : d.slice(-2)) +
-        '</time>'
-      );
-    }).join('') +
-    '</div>' +
-    tasks
-      .map((t) => {
-        const s = diff(t.date, anchor),
-          e = diff(t.end, anchor),
-          today = diff(day(0), anchor);
-        return (
-          '<div class="gantt-row" data-id="' +
-          esc(t.id) +
-          '"><button class="task"><i>' +
-          glyph('drag') +
-          '</i><span>' +
-          esc(t.title) +
-          '</span></button><div class="track" style="width:' +
-          days * 38 +
-          'px;overflow:hidden;--today:' +
-          today * 38 +
-          'px">' +
-          '<div class="bar" title="' +
-          esc(t.title + ' · ' + who(t.owner) + ' · ' + short(t.date) + ' to ' + short(t.end)) +
-          '" style="--color:' +
-          colors[t.lane] +
-          ';left:' +
-          s * 38 +
-          'px;width:' +
-          ((e - s + 1) * 38 - 2) +
-          'px"><i data-edge="date">│</i><strong>' +
-          esc(t.title) +
-          '</strong><i data-edge="end">│</i></div></div></div>'
-        );
-      })
-      .join('') +
-    '</div>'
-  );
+  const { days } = scales[scale];
+  const chain = new Set(critical ? criticalPath(tasksInProject()).map((t) => t.id) : []);
+  const today = (diff(day(0), anchor) + 0.5) * unit();
+  const heads =
+    scale === 'days'
+      ? Array.from({ length: days }, (_, i) => {
+          const d = plus(anchor, i),
+            w = i % 7;
+          return `<time class="${d === day(0) ? 'today' : w > 4 ? 'off' : ''}"><small>${['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'][w]}</small>${d.endsWith('-01') ? short(d) : d.slice(-2)}</time>`;
+        })
+      : Array.from({ length: days / 7 }, (_, i) => {
+          const d = plus(anchor, i * 7);
+          return `<time class="week ${d === weekday(0) ? 'today' : ''}"><small>${d === weekday(0) ? 'This week' : 'Week of'}</small>${short(d)}</time>`;
+        });
+  return `<div class="panel timeline ${critical ? 'tracing' : ''}" style="--u:${unit()}px;--row:${ROW}px;--days:${days};--today:${today}px">
+ <div class="dates"><div class="task">${short(anchor)} · ${anchor.slice(0, 4)}</div>${heads.join('')}</div>
+ <div class="gantt-body"><svg id="links" width="${days * unit()}" height="${tasks.length * ROW}" aria-hidden="true"></svg>
+ ${tasks
+   .map((t) => {
+     const { left, width } = barStyle(t.date, t.end);
+     const done = t.lane === 3 ? 1 : t.checks?.length ? t.checks.filter((c) => c[0]).length / t.checks.length : 0;
+     return `<div class="gantt-row" data-id="${esc(t.id)}"><button class="task"><i>${glyph('drag')}</i><span>${esc(t.title)}</span></button><div class="track">
+ <div class="bar ${chain.has(t.id) ? 'critical' : ''} ${late(t) ? 'late' : ''}" title="${esc(t.title + ' · ' + who(t.owner) + ' · ' + short(t.date) + ' to ' + short(t.end) + ' · ' + lanes[t.lane])}" style="--color:${colors[t.lane]};--done:${done};left:${left};width:${width}"><i data-edge="date"></i><strong>${esc(t.title)}</strong>${parseInt(width) > 96 ? avatar(t.owner) : ''}<i data-edge="end"></i></div></div></div>`;
+   })
+   .join('')}</div></div>`;
+}
+// Arrows from each task to those that wait for it. plan holds dates being dragged.
+function drawLinks(plan = new Map()) {
+  const rows = [...document.querySelectorAll('.gantt-row')].map((el) => el.dataset.id);
+  const chain = critical ? criticalPath(tasksInProject()).map((t) => t.id) : [];
+  const dates = (t) => plan.get(t.id) || t;
+  let paths = '';
+  rows.forEach((key, to) => {
+    const t = byId(key);
+    for (const p of predecessors(t)) {
+      const from = rows.indexOf(p.id);
+      if (from < 0) continue;
+      const x1 = (diff(dates(p).end, anchor) + 1) * unit() - 2,
+        x2 = diff(dates(t).date, anchor) * unit(),
+        y1 = (from + 0.5) * ROW,
+        y2 = (to + 0.5) * ROW,
+        side = Math.sign(to - from),
+        out = x1 + 7;
+      const conflict = dates(t).date <= dates(p).end && pending(p);
+      // Step sideways between rows when there is no room to turn before the bar.
+      const d =
+        x2 - x1 >= 12
+          ? `M${x1} ${y1}H${out}V${y2}H${x2 - 1}`
+          : `M${x1} ${y1}H${out}V${y2 - side * (ROW / 2)}H${x2 - 9}V${y2}H${x2 - 1}`;
+      const at = chain.indexOf(p.id);
+      const tone = conflict ? 'clash' : at >= 0 && chain[at + 1] === t.id ? 'critical' : '';
+      paths += `<path class="${tone}" d="${d}"/><path class="tip ${tone}" d="M${x2} ${y2}l-6 -4v8z"/>`;
+    }
+  });
+  $('links').innerHTML = paths;
+}
+// Moving a task later pushes the open tasks that wait for it, and theirs in turn.
+function cascade(task, change) {
+  const plan = new Map([[task.id, change]]),
+    queue = [task];
+  while (queue.length) {
+    const before = queue.shift(),
+      end = plan.get(before.id).end;
+    if (end <= before.end) continue;
+    for (const t of state.doc.rows) {
+      if (!pending(t) || !t.depends?.includes(before.id)) continue;
+      const now = plan.get(t.id) || t;
+      if (now.date > end) continue;
+      const n = diff(end, now.date) + 1;
+      plan.set(t.id, { date: plus(now.date, n), end: plus(now.end, n) });
+      queue.push(t);
+    }
+  }
+  return plan;
 }
 function team() {
   const code = state.mine
@@ -725,7 +861,7 @@ function edit(t, lane = 0) {
     date: day(0),
     end: day(2),
   };
-  const others = tasks().filter((item) => item !== t);
+  const others = tasksInProject().filter((item) => item !== t);
   const successors = others.filter((item) => item.depends?.includes(row.id));
   const choices = others
     .map(
@@ -884,14 +1020,17 @@ function edit(t, lane = 0) {
         )
       ) {
         try {
-          await save({
-            ...state.doc,
-            rows: state.doc.rows
-              .filter((r) => r !== t)
-              .map((r) =>
-                r.depends?.includes(t.id) ? { ...r, depends: r.depends.filter((k) => k !== t.id) } : r,
-              ),
-          });
+          await saveWithUndo(
+            {
+              ...state.doc,
+              rows: state.doc.rows
+                .filter((r) => r !== t)
+                .map((r) =>
+                  r.depends?.includes(t.id) ? { ...r, depends: r.depends.filter((k) => k !== t.id) } : r,
+                ),
+            },
+            t.title + ' deleted.',
+          );
           dlg.close();
         } catch (e) {
           $('warn').textContent = e.message;
@@ -932,7 +1071,7 @@ window.addEventListener('pointermove', (e) => {
   if (e.clientX > rect.right - 32) d.area.scrollLeft += 16;
   if (e.clientX < rect.left + 32) d.area.scrollLeft -= 16;
   if (d.bar) {
-    const n = Math.round((e.clientX - d.x + d.area.scrollLeft - d.scroll) / 38);
+    const n = Math.round((e.clientX - d.x + d.area.scrollLeft - d.scroll) / unit());
     let s = plus(d.task.date, d.edge === 'end' ? 0 : n),
       f = plus(d.task.end, d.edge === 'date' ? 0 : n);
     if (s > f) {
@@ -940,15 +1079,24 @@ window.addEventListener('pointermove', (e) => {
       else f = s;
     }
     d.change = { date: s, end: f };
-    d.bar.style.left = diff(s, anchor) * 38 + 'px';
-    d.bar.style.width = (diff(f, s) + 1) * 38 - 2 + 'px';
+    d.plan = cascade(d.task, d.change);
+    for (const row of d.area.querySelectorAll('.gantt-row')) {
+      const t = d.plan.get(row.dataset.id) || byId(row.dataset.id);
+      Object.assign(row.querySelector('.bar').style, barStyle(t.date, t.end));
+      row.classList.toggle('pushed', d.plan.has(row.dataset.id) && row !== d.item);
+    }
     d.bar.querySelector('strong').textContent = short(s) + ' – ' + short(f);
+    drawLinks(d.plan);
     return;
   }
   if (!d.copy) {
-    d.copy = document.createElement('div');
-    d.copy.className = 'card drag-copy';
-    d.copy.textContent = d.column ? lanes[+d.column.dataset.lane] : d.task.title;
+    d.copy = d.item.matches('.card') ? d.item.cloneNode(true) : document.createElement('div');
+    d.copy.classList.add('card', 'drag-copy');
+    d.copy.removeAttribute('data-item');
+    if (d.item.matches('.card')) {
+      d.copy.style.width = d.item.offsetWidth + 'px';
+      d.item.classList.add('lifted');
+    } else d.copy.textContent = d.column ? lanes[+d.column.dataset.lane] : d.task.title;
     document.body.append(d.copy);
   }
   d.copy.style.left = e.clientX + 10 + 'px';
@@ -982,16 +1130,25 @@ async function finish(e) {
     return;
   }
   if (d.column) return moveLane(+d.column.dataset.lane, +d.zone.dataset.lane);
-  const rows = state.doc.rows.filter((t) => t !== d.task);
-  const change = d.change || (view === 'board' ? { lane: +d.zone.dataset.lane } : {});
-  const i = d.change
-    ? state.doc.rows.indexOf(d.task)
-    : d.before
-      ? rows.indexOf(byId(d.before.dataset.id))
-      : rows.length;
-  rows.splice(i, 0, { ...d.task, ...change });
+  const { task } = d;
+  let rows, message;
+  if (d.change) {
+    if ([...d.plan.values()].some((t) => t.end > '2100-12-31' || t.date < '2000-01-01')) {
+      render();
+      return notice('This exceeds the date range.', true);
+    }
+    if (d.change.date === task.date && d.change.end === task.end) return render();
+    rows = state.doc.rows.map((t) => (d.plan.has(t.id) ? { ...t, ...d.plan.get(t.id) } : t));
+    const others = d.plan.size - 1;
+    message = `${task.title} is now ${short(d.change.date)} to ${short(d.change.end)}${others ? `, with ${others} dependent ${others === 1 ? 'task' : 'tasks'} moved` : ''}.`;
+  } else {
+    const lane = view === 'board' ? +d.zone.dataset.lane : task.lane;
+    rows = state.doc.rows.filter((t) => t !== task);
+    rows.splice(d.before ? rows.indexOf(byId(d.before.dataset.id)) : rows.length, 0, { ...task, lane });
+    message = lane === task.lane ? task.title + ' reordered.' : `${task.title} moved to ${lanes[lane]}.`;
+  }
   try {
-    await save({ ...state.doc, rows });
+    await saveWithUndo({ ...state.doc, rows }, message);
   } catch (e) {
     render();
     notice(e.message, true);

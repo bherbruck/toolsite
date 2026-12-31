@@ -40,6 +40,7 @@ fn setup() -> ResultOf<()> {
         "CREATE INDEX IF NOT EXISTS member_boards ON people(account,space)",
         &[],
     )?;
+    query("CREATE TABLE IF NOT EXISTS versions(id INTEGER PRIMARY KEY,space INTEGER NOT NULL,at INTEGER NOT NULL DEFAULT (unixepoch()),doc TEXT NOT NULL)",&[])?;
     Ok(())
 }
 fn boards(uid: &str) -> ResultOf<Vec<Vec<db::Value>>> {
@@ -52,7 +53,34 @@ fn members(id: i64) -> ResultOf<Vec<Value>> {
     )?
     .iter()
     .map(|r| Ok(json!({"id":int(&r[0])?,"name":string(&r[1])?})))
+    .chain(TEAMMATES.iter().map(|&(id, name)| Ok(json!({"id":id,"name":name,"sample":true}))))
     .collect()
+}
+fn kept(id: i64) -> ResultOf<Vec<Value>> {
+    query(
+        "SELECT id,at FROM versions WHERE space=? ORDER BY id DESC",
+        &[Integer(id)],
+    )?
+    .iter()
+    .map(|r| Ok(json!({"id":int(&r[0])?,"at":int(&r[1])?})))
+    .collect()
+}
+// Resetting swaps the document, so the one it replaces is kept to go back to.
+const KEPT: i64 = 5;
+fn replace(id: i64, rev: i64, old: &Value, doc: &Value) -> ResultOf<bool> {
+    let saved = query(
+        "UPDATE spaces SET rev=rev+1,doc=? WHERE id=? AND rev=? RETURNING rev",
+        &[txt(&doc.to_string()), Integer(id), Integer(rev)],
+    )?;
+    if saved.is_empty() {
+        return Ok(false);
+    }
+    query(
+        "INSERT INTO versions(space,doc) VALUES(?,?)",
+        &[Integer(id), txt(&old.to_string())],
+    )?;
+    query("DELETE FROM versions WHERE space=? AND id NOT IN (SELECT id FROM versions WHERE space=? ORDER BY id DESC LIMIT ?)",&[Integer(id),Integer(id),Integer(KEPT)])?;
+    Ok(true)
 }
 fn text(v: &Value, n: usize) -> bool {
     v.as_str()
@@ -130,8 +158,8 @@ fn valid(doc: &Value, old: &Value, people: &[Value]) -> bool {
             }
             "ledger" => {
                 text(&r["memo"], 90)
-                    && num(&r["debit"], 0, 7)
-                    && num(&r["credit"], 0, 7)
+                    && num(&r["debit"], 0, 11)
+                    && num(&r["credit"], 0, 11)
                     && r["debit"] != r["credit"]
                     && num(&r["amount"], 1, 1_000_000_000)
                     && (r["reverse"].is_null()
@@ -224,15 +252,43 @@ fn handle(req: Request) -> ResultOf<Value> {
             .map(|r| Ok(json!({"id":int(&r[0])?,"name":string(&r[3])?,"mine":int(&r[1])?==1})))
             .collect::<ResultOf<Vec<_>>>()?;
         return Ok(
-            json!({"board":id,"mine":owner,"me":int(&row[2])?,"people":people,"boards":options,"rev":rev,"doc":old}),
+            json!({"kept":kept(id)?,"board":id,"mine":owner,"me":int(&row[2])?,"people":people,"boards":options,"rev":rev,"doc":old}),
         );
     }
-    if req.path != "/api/save" || requested != Some(id) {
+    let swap = matches!(req.path.as_str(), "/api/reset" | "/api/restore");
+    if !(swap || req.path == "/api/save") || requested != Some(id) {
         return Err(INVALID);
+    }
+    if swap && !owner {
+        return Err((403, "Only the workspace owner can replace its data."));
     }
     let conflict = (409, "Another edit arrived first. Refresh and try again.");
     if b["rev"] != rev {
         return Err(conflict);
+    }
+    if swap {
+        let doc = if req.path == "/api/reset" {
+            // A reset starts over, so there are no earlier entries to extend.
+            if !valid(&b["doc"], &Value::Null, &people) {
+                return Err(INVALID);
+            }
+            b["doc"].clone()
+        } else {
+            let version = b["version"].as_i64().ok_or(INVALID)?;
+            let found = query(
+                "SELECT doc FROM versions WHERE id=? AND space=?",
+                &[Integer(version), Integer(id)],
+            )?;
+            let row = found
+                .first()
+                .ok_or((404, "That earlier version is no longer kept."))?;
+            serde_json::from_str(string(&row[0])?).map_err(|_| BUSY)?
+        };
+        if !replace(id, rev, &old, &doc)? {
+            return Err(conflict);
+        }
+        notify(id);
+        return Ok(json!({"rev":rev+1}));
     }
     if !valid(&b["doc"], &old, &people) {
         return Err((

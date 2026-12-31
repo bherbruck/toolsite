@@ -1,4 +1,11 @@
 const KIND: &str = "planner";
+// Fictional colleagues to assign work to. Negative IDs never match an account.
+const TEAMMATES: &[(i64, &str)] = &[
+    (-1, "Priya"),
+    (-2, "Tomás"),
+    (-3, "Jun"),
+    (-4, "Amara"),
+];
 include!("../src/work.rs");
 
 // Projects are subdivisions of a team workspace. Legacy rows belong to "main".

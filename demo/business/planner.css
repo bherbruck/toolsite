@@ -125,21 +125,28 @@
 .timeline .dates,
 .timeline .gantt-row {
   display: flex;
-  min-width: max-content;
+  width: max-content;
   border-bottom: 1px solid var(--line);
+}
+.timeline .gantt-row {
+  height: var(--row);
 }
 .dates {
   position: sticky;
   top: 0;
-  z-index: 3;
+  z-index: 4;
   background: var(--bg);
+}
+.timeline {
+  --name: clamp(120px, 19vw, 252px);
 }
 .timeline .task {
   position: sticky;
   left: 0;
-  z-index: 2;
-  width: clamp(120px, 19vw, 252px);
-  padding: 12px 14px;
+  z-index: 3;
+  width: var(--name);
+  flex: none;
+  padding: 0 14px;
   display: flex;
   align-items: center;
   border: 0;
@@ -162,14 +169,20 @@
   color: var(--sub);
 }
 .gantt-row.before {
-  border-top: 3px solid var(--accent);
+  box-shadow: inset 0 3px var(--accent);
 }
 .dates time {
   flex: none;
-  width: 38px;
+  width: var(--u);
   text-align: center;
   padding: 6px 0;
   font-size: 12px;
+}
+.dates time.week {
+  width: calc(var(--u) * 7);
+  text-align: left;
+  padding-left: 8px;
+  border-left: 1px solid var(--line);
 }
 .dates time small {
   display: block;
@@ -185,10 +198,21 @@
 .dates .off {
   background: var(--tint);
 }
+.gantt-body {
+  position: relative;
+  width: max-content;
+}
+/* Monday starts each period, so the last two days are the weekend. */
 .track {
   position: relative;
-  min-height: 56px;
-  background: repeating-linear-gradient(to right, transparent 0 37px, var(--line) 37px 38px);
+  width: calc(var(--u) * var(--days));
+  overflow: hidden;
+  background: repeating-linear-gradient(
+    to right,
+    var(--line) 0 1px,
+    transparent 1px calc(var(--u) * 5),
+    var(--tint) calc(var(--u) * 5) calc(var(--u) * 7)
+  );
 }
 .track:after {
   content: '';
@@ -197,21 +221,67 @@
   width: 2px;
   left: var(--today);
   background: var(--accent);
-  opacity: 0.32;
+  opacity: 0.45;
   pointer-events: none;
+}
+#links {
+  position: absolute;
+  left: var(--name);
+  top: 0;
+  z-index: 1;
+  pointer-events: none;
+  overflow: hidden;
+}
+#links path {
+  fill: none;
+  stroke: color-mix(in srgb, var(--sub) 65%, var(--card));
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+#links .tip {
+  fill: color-mix(in srgb, var(--sub) 65%, var(--card));
+  stroke: none;
+}
+#links .clash {
+  stroke: var(--bad);
+  stroke-dasharray: 4 3;
+}
+#links .tip.clash {
+  fill: var(--bad);
+}
+#links path.critical {
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+#links .tip.critical {
+  fill: var(--accent);
 }
 .bar {
   position: absolute;
   display: flex;
   align-items: center;
-  top: 10px;
-  height: 34px;
+  gap: 4px;
+  top: 7px;
+  height: 29px;
+  padding: 0 7px;
+  overflow: hidden;
   border-radius: 7px;
   touch-action: none;
-  background: color-mix(in srgb, var(--color) 26%, var(--card));
+  /* The stronger tint shows finished checklist steps. */
+  background: linear-gradient(
+      to right,
+      color-mix(in srgb, var(--color) 48%, var(--card)) calc(var(--done) * 100%),
+      color-mix(in srgb, var(--color) 20%, var(--card)) 0
+    );
   border: 1px solid var(--color);
   cursor: grab;
-  z-index: 1;
+  z-index: 2;
+}
+.bar:hover {
+  box-shadow: 0 2px 9px #0003;
+}
+.bar.late {
+  border-right: 3px solid var(--bad);
 }
 .bar strong {
   flex: 1;
@@ -221,11 +291,66 @@
   font-size: 12px;
   font-weight: 570;
 }
+.bar .avatar {
+  width: 19px;
+  height: 19px;
+  font-size: 10px;
+  flex: none;
+}
 .bar i {
   cursor: ew-resize;
-  padding: 0 5px;
-  line-height: 30px;
-  color: var(--color);
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: min(9px, 34%);
+}
+.bar i[data-edge='end'] {
+  left: auto;
+  right: 0;
+}
+.bar i:hover {
+  background: var(--color);
+}
+.bar.critical {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.tracing .bar:not(.critical) {
+  opacity: 0.45;
+}
+.pushed .bar {
+  border-style: dashed;
+}
+.gantt-tools {
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.gantt-tools [aria-pressed='true'] {
+  background: var(--soft);
+  border-color: var(--accent);
+  color: var(--text);
+}
+#critical {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.segments {
+  display: inline-flex;
+}
+.segments button {
+  border-radius: 8px 0 0 8px;
+}
+.segments button + button {
+  border-radius: 0 8px 8px 0;
+  margin-left: -1px;
+}
+.legend {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.hint {
+  margin: 0 0 12px;
 }
 @media (max-width: 700px) {
   .board {
@@ -731,4 +856,86 @@ progress::-webkit-progress-value {
 }
 .gantt-row .task i .glyph {
   width: 14px;
+}
+
+.avatar {
+  background: color-mix(in srgb, var(--who, var(--line)) 26%, var(--card));
+  border: 1px solid var(--who, var(--line));
+  color: var(--text);
+}
+.card.lifted {
+  opacity: 0.35;
+}
+.drag-copy {
+  max-width: none;
+}
+.steps i {
+  width: 34px;
+  height: 5px;
+  border-radius: 3px;
+  background: linear-gradient(to right, var(--accent) calc(var(--done) * 100%), var(--line) 0);
+}
+.crew {
+  display: inline-flex;
+}
+.crew .avatar {
+  margin-left: -6px;
+  box-shadow: 0 0 0 2px var(--card);
+}
+.facts {
+  display: flex;
+  gap: 18px;
+  font-size: 13px;
+  color: var(--sub);
+}
+.facts b {
+  font-size: 18px;
+  color: var(--text);
+}
+.facts b.bad {
+  color: var(--bad);
+}
+.facts b.amber {
+  color: var(--amber);
+}
+.capacity {
+  margin-bottom: 24px;
+}
+.capacity h2 {
+  margin-bottom: 2px;
+}
+.capacity table {
+  margin-top: 12px;
+  width: 100%;
+}
+.capacity th .row {
+  gap: 8px;
+}
+.capacity td {
+  min-width: 82px;
+  padding: 4px;
+}
+.capacity .cell {
+  display: block;
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) calc(var(--fill) * 42%), var(--card));
+}
+.capacity .cell b {
+  color: var(--bad);
+}
+.loads h2.row {
+  gap: 8px;
+}
+@media (max-width: 740px) {
+  .gantt-tools .legend,
+  .gantt-tools .grow {
+    display: none;
+  }
+}
+.capacity th:first-child {
+  text-align: left;
+}
+.capacity th .row {
+  justify-content: flex-start;
 }

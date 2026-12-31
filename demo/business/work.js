@@ -2,6 +2,11 @@
 const app = document.body.dataset.app,
   esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
 const money = (n) => (n / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+// Working days counted from Monday of this week, so samples never start on a weekend.
+const weekday = (n) => {
+  const today = (new Date(day(0) + 'T12:00:00').getDay() + 6) % 7;
+  return day(Math.floor(n / 5) * 7 + (((n % 5) + 5) % 5) - today);
+};
 const id = () => crypto.randomUUID();
 const day = (n) =>
   new Date(Date.now() - new Date().getTimezoneOffset() * 60000 + 86400000 * n)
@@ -60,6 +65,7 @@ const workIcons = {
   close: 'M6 6l12 12M6 18 18 6',
   question: 'M21 12a9 9 0 1 1-9-9 9 9 0 0 1 9 9M9.5 9a2.5 2.5 0 1 1 4 2l-1.5 1v1.5m0 3v.1',
   tasks: 'M3 4h18v16H3zM7 9h.1M11 9h6M7 15h.1M11 15h6',
+  floor: 'M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15M15 6v15',
   grid: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   chart: 'M3 3v18h18M7 16v-4m5 4V7m5 9V4',
   people:
@@ -94,7 +100,7 @@ document.querySelector('main').insertAdjacentHTML(
    <div id="pages" role="navigation" aria-label="Pages"></div>
    <div id="projectPicker"></div>
    <div id="members"></div>
-   <div id="asideFoot"><a href="/account" id="mobileAccount">${glyph('user')}Account</a><button id="help">${glyph('question')}Quick guide</button><a href="/">${glyph('grid')}All Toolsite apps</a></div>
+   <div id="asideFoot"><a href="/account" id="mobileAccount">${glyph('user')}Account</a><button id="help">${glyph('question')}Quick guide</button><button id="resetData" hidden>${glyph('history')}Sample data</button><a href="/">${glyph('grid')}All Toolsite apps</a></div>
  </aside><div hidden id="curtain"></div>
  <dialog id="command" aria-label="Search this workspace">
   <div class="quickhead">${glyph('search')}<input type="text" id="needle" autocomplete="off" role="combobox" aria-label="Search pages, actions and records" aria-controls="hits" aria-expanded="true" placeholder="Search pages, actions and records"><button aria-label="Close search" id="closeSearch">${glyph('close')}</button></div>
@@ -123,6 +129,7 @@ let destinations = [],
   quickActions = () => [];
 function workspaceNav(items, current) {
   const icons = {
+    overview: 'grid',
     invoices: 'invoice',
     customers: 'people',
     profit: 'chart',
@@ -130,10 +137,11 @@ function workspaceNav(items, current) {
     workload: 'people',
     events: 'history',
     stock: 'box',
+    map: 'floor',
     reconcile: 'bank',
   };
   const groups = {
-    ledger: { invoices: 'Sales', journal: 'Accounting', trial: 'Reports' },
+    ledger: { overview: 'Business', invoices: 'Sales', journal: 'Accounting', trial: 'Reports' },
     stockroom: { stock: 'Inventory', scan: 'Warehouse', events: 'Records' },
     planner: { projects: 'Planning' },
   };
@@ -158,6 +166,7 @@ function workspaceNav(items, current) {
     $('profile').title = user.name + ' · Account';
   }
   $('quick').disabled = $('connect').disabled = false;
+  $('resetData').hidden = !state.mine;
   if (app !== 'planner') workspaceMembers();
 }
 function findField(id, label, value = '') {
@@ -336,6 +345,48 @@ function guide() {
   );
 }
 $('help').onclick = guide;
+// Swap the whole workspace for fresh samples or for a version kept by an earlier swap.
+async function swap(path, extra, message) {
+  const r = await api(path, { board: state.board, rev: state.rev, ...extra });
+  state = { ...(await api('state?board=' + state.board)) };
+  if (state.rev < r.rev) throw Error('Refresh to see the change.');
+  render();
+  notice(message);
+}
+$('resetData').onclick = () => {
+  const versions = state.kept || [];
+  modal(
+    'Sample data',
+    `<p>Start over with a fresh set of sample records dated around today. ${state.people.filter((p) => !p.sample).length > 1 ? 'This affects everyone in this workspace. ' : ''}Your current records are kept, so you can switch back.</p>
+     ${
+       versions.length
+         ? '<div><h3>Kept versions</h3>' +
+           versions
+             .map(
+               (v) =>
+                 `<div class="row version"><span>Replaced ${esc(new Date(v.at * 1000).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }))}</span><button type="button" data-version="${v.id}">Bring back</button></div>`,
+             )
+             .join('') +
+           '<p>The five most recent versions are kept.</p></div>'
+         : ''
+     }`,
+    'Load fresh samples',
+    () => swap('reset', { doc: seed() }, 'Fresh samples loaded.'),
+  );
+  form.querySelectorAll('[data-version]').forEach(
+    (button) =>
+      (button.onclick = async () => {
+        button.disabled = true;
+        try {
+          await swap('restore', { version: +button.dataset.version }, 'Earlier version restored.');
+          dlg.close();
+        } catch (e) {
+          button.disabled = false;
+          $('warn').textContent = e.message;
+        }
+      }),
+  );
+};
 
 $('connect').onclick = () => {
   const endpoint = location.origin + '/p/' + app + '/mcp';
@@ -405,11 +456,32 @@ function modal(title, body, confirm, submit, extra = '') {
       .querySelector('input:not([readonly]):not([type=checkbox]):not([type=hidden]),textarea')
       ?.focus({ preventScroll: true });
 }
-function notice(message, err = false) {
+function notice(message, err = false, undo) {
   $('message').textContent = message;
+  if (undo) {
+    const button = document.createElement('button');
+    button.textContent = 'Undo';
+    button.onclick = undo;
+    $('message').append(' ', button);
+  }
   $('message').className = err ? 'error' : '';
   window.clearTimeout(notice.timeout);
-  if (!err) notice.timeout = setTimeout(() => ($('message').textContent = ''), 3500);
+  if (!err) notice.timeout = setTimeout(() => ($('message').textContent = ''), undo ? 8000 : 3500);
+}
+// Save a change and offer to take it back while nobody has edited since.
+async function saveWithUndo(doc, message) {
+  const before = state.doc;
+  await save(doc);
+  const rev = state.rev;
+  notice(message, false, async () => {
+    try {
+      if (state.rev !== rev) throw Error('The workspace changed since then, so this can no longer be undone.');
+      await save(before);
+      notice('Undone.');
+    } catch (e) {
+      notice(e.message, true);
+    }
+  });
 }
 async function api(path, data) {
   const r = await fetch(
@@ -509,8 +581,16 @@ async function start(board) {
     if (busy) return;
     const next = await api('state' + (board ? '?board=' + board : ''));
     state = next;
-    if (!state.doc) await save(seed());
-    else render();
+    if (!state.doc)
+      try {
+        await save(seed());
+      } catch (e) {
+        // Another tab opened this new workspace first. Use the samples it saved.
+        if (e.status !== 409) throw e;
+        refreshSoon = false;
+        state = await api('state?board=' + state.board);
+      }
+    render();
     $('saveState').textContent = 'Saved';
     subscribe();
   } catch (e) {
@@ -651,3 +731,139 @@ function orderHead(page, container, getters, redraw) {
     };
   });
 }
+
+// Charts share one tooltip and redraw when their container changes size.
+const tip = document.createElement('div');
+tip.className = 'chartTip';
+tip.hidden = true;
+document.body.append(tip);
+function showTip(html, x, y) {
+  // An open dialog covers the page, so the tooltip has to live inside it.
+  (document.querySelector('dialog[open]') || document.body).append(tip);
+  tip.innerHTML = html;
+  tip.hidden = false;
+  tip.style.left = Math.max(8, Math.min(x + 14, innerWidth - tip.offsetWidth - 8)) + 'px';
+  tip.style.top = Math.max(8, y - tip.offsetHeight - 14) + 'px';
+}
+function ticks(low, high) {
+  const rough = (high - low || 1) / 3,
+    unit = 10 ** Math.floor(Math.log10(rough)),
+    step = [1, 2, 2.5, 5, 10].map((n) => n * unit).find((n) => n >= rough),
+    list = [];
+  for (let n = Math.floor(low / step) * step; n < high + step * 0.999; n += step) list.push(n);
+  return list;
+}
+function chart(el, height, draw) {
+  let width = 0;
+  const watcher = new ResizeObserver(() => {
+    if (!el.isConnected) return watcher.disconnect();
+    if (el.clientWidth === width || !el.clientWidth) return;
+    width = el.clientWidth;
+    tip.hidden = true;
+    draw(width, height);
+  });
+  watcher.observe(el);
+}
+function chartGrid(marks, y, width, format, left) {
+  return marks
+    .map(
+      (n) =>
+        `<line class="gridline ${n === 0 ? 'zero' : ''}" x1="${left}" x2="${width}" y1="${y(n)}" y2="${y(n)}"/><text x="${left - 8}" y="${y(n) + 4}" text-anchor="end">${format(n)}</text>`,
+    )
+    .join('');
+}
+// One value over time. points are {date, value} in date order. rule draws a labelled threshold.
+function trendChart(el, { points, label, format, axis = format, rule, height = 220 }) {
+  if (!points.length) return;
+  chart(el, height, (width) => {
+    const left = 54,
+      bottom = 24;
+    const values = points.map((p) => p.value).concat(0, rule ? rule.value : []);
+    const marks = ticks(Math.min(...values), Math.max(...values)),
+      first = Date.parse(points[0].date),
+      span = Date.parse(points.at(-1).date) - first || 1;
+    const x = (d) => left + ((Date.parse(d) - first) / span) * (width - left - 8);
+    const y = (n) =>
+      height - bottom - ((n - marks[0]) / (marks.at(-1) - marks[0])) * (height - bottom - 12);
+    const line = points.map((p, i) => (i ? `H${x(p.date)}V${y(p.value)}` : `M${x(p.date)} ${y(p.value)}`)).join('');
+    const count = Math.max(2, Math.min(6, Math.floor(width / 110)));
+    const dates = Array.from({ length: count }, (_, i) =>
+      new Date(first + (span * i) / (count - 1)).toISOString().slice(0, 10),
+    );
+    el.innerHTML = `<svg class="chart" width="${width}" height="${height}" role="img" aria-label="${esc(label)}">
+      ${chartGrid(marks, y, width, axis, left)}
+      ${dates.map((d, i) => `<text x="${x(d)}" y="${height - 5}" text-anchor="${i === 0 ? 'start' : i === count - 1 ? 'end' : 'middle'}">${short(d)}</text>`).join('')}
+      <path class="area" d="${line}V${y(0)}H${left}Z"/><path class="trend" d="${line}"/>
+      ${rule ? `<line class="rule" x1="${left}" x2="${width}" y1="${y(rule.value)}" y2="${y(rule.value)}"/><text class="ruleLabel" x="${width - 4}" y="${y(rule.value) - 5}" text-anchor="end">${esc(rule.label)}</text>` : ''}
+      <g class="cursor" hidden><line y1="8" y2="${height - bottom}"/><circle r="5"/></g></svg>`;
+    const cursor = el.querySelector('.cursor');
+    el.onpointermove = (e) => {
+      const at = e.clientX - el.getBoundingClientRect().left;
+      let point = points[0];
+      for (const p of points) if (x(p.date) <= at) point = p;
+      cursor.removeAttribute('hidden');
+      cursor.firstElementChild.setAttribute('x1', x(point.date));
+      cursor.firstElementChild.setAttribute('x2', x(point.date));
+      cursor.lastElementChild.setAttribute('cx', x(point.date));
+      cursor.lastElementChild.setAttribute('cy', y(point.value));
+      showTip(`<b>${format(point.value)}</b><small>${short(point.date)}${point.note ? ' · ' + esc(point.note) : ''}</small>`, e.clientX, e.clientY);
+    };
+    el.onpointerleave = () => {
+      cursor.setAttribute('hidden', '');
+      tip.hidden = true;
+    };
+  });
+}
+// Side-by-side bars. groups are {label, values, run}; series are {name, color}.
+function barChart(el, { groups, series, label, format, axis = format, height = 220 }) {
+  chart(el, height, (width) => {
+    const left = 54,
+      bottom = 24,
+      slot = (width - left) / groups.length,
+      bar = Math.min(26, (slot * 0.66) / series.length);
+    const marks = ticks(0, Math.max(1, ...groups.flatMap((g) => g.values)));
+    const y = (n) => height - bottom - (n / marks.at(-1)) * (height - bottom - 12);
+    el.innerHTML = `<svg class="chart" width="${width}" height="${height}" role="group" aria-label="${esc(label)}">
+      ${chartGrid(marks, y, width, axis, left)}
+      ${groups
+        .map((g, i) => {
+          const middle = left + slot * (i + 0.5),
+            start = middle - (bar * series.length + 2 * (series.length - 1)) / 2;
+          return `<g class="slot" data-slot="${i}" ${g.run ? `tabindex="0" role="button" aria-label="${esc(g.label + ': ' + series.map((s, n) => s.name + ' ' + format(g.values[n])).join(', '))}"` : ''}><rect class="hit" x="${left + slot * i}" y="0" width="${slot}" height="${height}"/>
+          ${g.values
+            .map((v, n) => {
+              const h = height - bottom - y(v),
+                r = Math.min(4, h, bar / 2),
+                at = start + n * (bar + 2);
+              return h > 0.5
+                ? `<path style="fill:${series[n].color}" d="M${at} ${height - bottom}v${-(h - r)}q0 ${-r} ${r} ${-r}h${bar - 2 * r}q${r} 0 ${r} ${r}v${h - r}z"/>`
+                : '';
+            })
+            .join('')}<text x="${middle}" y="${height - 5}" text-anchor="middle">${esc(g.label)}</text></g>`;
+        })
+        .join('')}</svg>`;
+    el.onpointermove = (e) => {
+      const g = groups[e.target.closest('[data-slot]')?.dataset.slot];
+      if (!g) return void (tip.hidden = true);
+      showTip(
+        `<small>${esc(g.label)}</small>${series.map((s, n) => `<div><i style="background:${s.color}"></i>${esc(s.name)} <b>${format(g.values[n])}</b></div>`).join('')}`,
+        e.clientX,
+        e.clientY,
+      );
+    };
+    el.onpointerleave = () => (tip.hidden = true);
+    const choose = (e) => groups[e.target.closest('[data-slot]')?.dataset.slot]?.run?.();
+    el.onclick = (e) => {
+      tip.hidden = true;
+      choose(e);
+    };
+    el.onkeydown = (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        choose(e);
+      }
+    };
+  });
+}
+const compactMoney = (n) =>
+  (n / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 1 });
