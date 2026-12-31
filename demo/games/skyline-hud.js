@@ -289,7 +289,7 @@ export function instruments(canvas) {
     const alt = round(p.y * 3.28084),
       speed = round(p.speed * 1.94384);
     c.clearRect(0, 0, w, h);
-    const y = compact && w < 570 ? 69 : 36;
+    const y = h < 460 && w >= 505 ? 23 : compact && w < 570 ? 69 : 36;
     compass(c, cx, y, heading * deg);
     const focal = cy / Math.tan(cam.fov / (2 * deg));
     c.save();
@@ -302,7 +302,7 @@ export function instruments(canvas) {
     const half = compact ? 47 : 85;
     for (let i = -90; i <= 90; i += 5) {
       const offset = (pitch - i / deg) * focal;
-      if (abs(offset) > Math.min(h * 0.18, 135)) continue;
+      if (abs(offset) > Math.min(h * (h < 355 ? 0.12 : 0.18), 135)) continue;
       c.setLineDash(i < 0 ? [5, 4] : []);
       const end = i === 0 ? half + 24 : i % 10 === 0 ? half : half * 0.74;
       for (const s of [-1, 1]) {
@@ -353,10 +353,12 @@ export function instruments(canvas) {
       tape(c, cx + disp, cy, alt, 100, 'ALT FT', -1);
     } else {
       c.fillStyle = '#031c28af';
-      c.fillRect(6, cy - 13, 83, 26);
-      c.fillRect(w - 89, cy - 13, 83, 26);
-      label(c, speed + ' KT', 48, cy, 13, 'white');
-      label(c, alt + ' FT', w - 48, cy, 13, 'white');
+      // Keep speeds and altitudes above the rudder buttons in short landscape views.
+      const readoutY = h < 350 ? Math.max(76, h - 180) : cy;
+      c.fillRect(6, readoutY - 13, 83, 26);
+      c.fillRect(w - 89, readoutY - 13, 83, 26);
+      label(c, speed + ' KT', 48, readoutY, 13, 'white');
+      label(c, alt + ' FT', w - 48, readoutY, 13, 'white');
     }
     if (view === 0 && !compact) {
       c.drawImage(plate, 0, 0, w, h);
@@ -376,8 +378,8 @@ export function instruments(canvas) {
       }
       c.restore();
     } else {
-      const edge = compact ? 91 : 90;
-      radar(c, p, states, heading, cx, h - edge, compact ? 32 : 45);
+      const short = h < 355;
+      radar(c, p, states, heading, cx, h - (short ? 63 : 91), short ? 24 : compact ? 32 : 45);
       if (compact && w < 570 && view === 0 && h >= 525) {
         c.save();
         c.translate(cx, h - 137);

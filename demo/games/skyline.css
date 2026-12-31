@@ -471,3 +471,17 @@ dialog > button {
     width: 44px;
   }
 }
+@media (max-height: 510px) and (min-width: 505px) {
+  #prompt {
+    top: 44px;
+    max-width: calc(100% - 250px);
+    font-size: 10px;
+    padding: 3px 7px;
+  }
+  #rankings {
+    max-height: 55px;
+    overflow: auto;
+    pointer-events: auto;
+    touch-action: pan-y;
+  }
+}
