@@ -126,11 +126,13 @@ FROM node AS arcade
 WORKDIR /arcade
 COPY demo/games/package*.json ./
 RUN npm ci --ignore-scripts --no-fund --no-audit
+RUN cat node_modules/@zxing/browser/LICENSE node_modules/@zxing/library/LICENSE node_modules/@zxing/text-encoding/LICENSE.md node_modules/ts-custom-error/LICENSE > zxing-licenses.txt
 
 FROM runtime AS server
 COPY --from=scenarios /app/demo/handler/target/wasm32-wasip2/release/scenario.wasm /opt/demo/handler.wasm
 COPY --from=scenarios /app/demo/handler/target/wasm32-wasip2/release/examples/*.wasm /opt/demo/
 COPY demo/business /opt/demo/business
+COPY --from=arcade /arcade/node_modules/@zxing/browser/umd/zxing-browser.min.js /arcade/zxing-licenses.txt /opt/demo/business/
 COPY --from=arcade /arcade/node_modules/three/build/three.module.min.js /arcade/node_modules/three/build/three.core.min.js /opt/demo/games/
 COPY --from=arcade /arcade/node_modules/three/LICENSE /opt/demo/games/THREE-LICENSE.txt
 COPY demo/games/*.css demo/games/*.js demo/games/*.html demo/games/*.icon /opt/demo/games/

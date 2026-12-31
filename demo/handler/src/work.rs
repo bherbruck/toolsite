@@ -9,7 +9,7 @@ type Problem = (u16, &'static str);
 type ResultOf<T> = Result<T, Problem>;
 const BUSY: Problem = (503, "The workspace is busy. Please retry.");
 const INVALID: Problem = (400, "Check the fields and try again.");
-const DENIED: Problem = (403, "Join this project with a valid invitation first.");
+const DENIED: Problem = (403, "Join this workspace with a valid invitation first.");
 struct Work;
 export!(Work);
 
@@ -91,6 +91,10 @@ fn valid(doc: &Value, old: &Value, people: &[Value]) -> bool {
     if rows.len() > 500 || doc.to_string().len() > 131072 {
         return false;
     }
+    // Stockroom also accepts purchasing records alongside movements.
+    if KIND == "stockroom" {
+        return valid_extra(doc, old, people);
+    }
     if KIND == "planner" && !doc["order"].is_null() {
         let Some(order) = doc["order"].as_array() else {
             return false;
@@ -101,13 +105,13 @@ fn valid(doc: &Value, old: &Value, people: &[Value]) -> bool {
     }
     if KIND != "planner" {
         if let Some(prior) = old["rows"].as_array() {
-            if !rows.starts_with(prior) || rows.len() != prior.len() + 1 {
+            let statement = KIND == "ledger" && doc["statements"] != old["statements"];
+            if !rows.starts_with(prior) || rows.len() != prior.len() + usize::from(!statement) {
                 return false;
             }
         }
     }
     let mut ids = std::collections::HashSet::new();
-    let mut stock = std::collections::HashMap::new();
     let mut reversed = std::collections::HashSet::new();
     for (i, r) in rows.iter().enumerate() {
         if !text(&r["id"], 48) || !ids.insert(r["id"].as_str().unwrap()) || !date(&r["date"]) {
@@ -140,42 +144,19 @@ fn valid(doc: &Value, old: &Value, people: &[Value]) -> bool {
                                 && reversed.insert(p["id"].as_str().unwrap())
                         }))
             }
-            "stockroom" => {
-                let sku = r["sku"].as_str().unwrap_or("");
-                if !text(&r["sku"], 24) || !num(&r["qty"], -1_000_000, 1_000_000) {
-                    return false;
-                }
-                let n = r["qty"].as_i64().unwrap();
-                if let Some(q) = stock.get_mut(sku) {
-                    *q += n;
-                    *q >= 0
-                        && *q <= 1_000_000
-                        && n != 0
-                        && text(&r["memo"], 80)
-                        && r["name"].is_null()
-                } else {
-                    stock.insert(sku, n);
-                    n >= 0
-                        && text(&r["name"], 60)
-                        && text(&r["bin"], 24)
-                        && num(&r["min"], 0, 1_000_000)
-                        && num(&r["cost"], 0, 10_000_000)
-                }
-            }
             _ => false,
         };
         if !ok {
             return false;
         }
     }
-    KIND != "planner" || text(&doc["name"], 60)
+    (KIND != "planner" || text(&doc["name"], 60)) && valid_extra(doc, old, people)
 }
 
 fn handle(req: Request) -> ResultOf<Value> {
     let u = identity::current_user().ok_or((401, "Sign in to continue."))?;
     let uid = &u.id;
     let alias = u.email.strip_suffix("@demo.invalid").unwrap_or("Member");
-    let planner = KIND == "planner";
     let tool = req.path == format!("/api/tools/read_{KIND}") && req.method == "POST";
     let get = req.path == "/api/state" && req.method == "GET";
     if !get
@@ -202,13 +183,13 @@ fn handle(req: Request) -> ResultOf<Value> {
         query("INSERT OR IGNORE INTO people(space,account,alias) SELECT id,owner,? FROM spaces WHERE owner=?",&[txt(alias),txt(uid)])?;
         list = boards(uid)?;
     }
-    if planner && req.path == "/api/join" {
+    if req.path == "/api/join" {
         if list.len() >= 13 {
             return Err((409, "You already belong to 12 shared boards."));
         }
         let code = b["code"].as_str().ok_or(INVALID)?;
         let joined=query("INSERT OR IGNORE INTO people(space,account,alias) SELECT id,?,? FROM spaces WHERE invite=? AND expires>unixepoch() AND (SELECT count(*) FROM people WHERE space=spaces.id)<20 RETURNING space",&[txt(uid),txt(alias),txt(code)])?;
-        let row=joined.first().ok_or((409,"Check the invite code. It may have expired, the project may be full, or you may already be a member."))?;
+        let row=joined.first().ok_or((409,"Check the invite code. It may have expired, the workspace may be full, or you may already be a member."))?;
         let id = int(&row[0])?;
         notify(id);
         return Ok(json!({"board":id}));
@@ -228,7 +209,7 @@ fn handle(req: Request) -> ResultOf<Value> {
         .ok_or(DENIED)?;
     let id = int(&row[0])?;
     let owner = int(&row[1])? == 1;
-    if planner && owner && req.path == "/api/invite" {
+    if owner && req.path == "/api/invite" {
         let rows=query("UPDATE spaces SET invite=lower(hex(randomblob(12))),expires=unixepoch()+3600 WHERE id=? AND owner=? RETURNING invite",&[Integer(id),txt(uid)])?;
         return Ok(json!({"code":string(&rows.first().ok_or(DENIED)?[0])?}));
     }
@@ -266,9 +247,7 @@ fn handle(req: Request) -> ResultOf<Value> {
     if saved.is_empty() {
         return Err(conflict);
     }
-    if planner {
-        notify(id)
-    }
+    notify(id);
     Ok(json!({"rev":rev+1}))
 }
 fn notify(id: i64) {
@@ -297,11 +276,10 @@ impl Guest for Work {
                 .strip_prefix("board=")
                 .and_then(|s| s.parse::<i64>().ok())
                 .ok_or("Board required")?;
-            if KIND != "planner"
-                || !boards(&u.id)
-                    .map_err(|_| "Unavailable")?
-                    .iter()
-                    .any(|r| int(&r[0]) == Ok(id))
+            if !boards(&u.id)
+                .map_err(|_| "Unavailable")?
+                .iter()
+                .any(|r| int(&r[0]) == Ok(id))
             {
                 return Err("Join first".into());
             }

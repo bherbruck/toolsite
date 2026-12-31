@@ -9,7 +9,7 @@
     "input": {
       "type": "object",
       "additionalProperties": false,
-      "properties": {}
+      "properties": {"board":{"type":"integer","minimum":1,"description":"Optional shared workspace ID from boards. Defaults to your own workspace."}}
     }
   }
 ]

@@ -20,10 +20,11 @@ for app in dispatch pressroom runway planner ledger stockroom rally beacons; do
             cp "$src/$app.wasm" "$out/handler.wasm"
             cp "$src/common.css" "$src/common.js" "$assets/work.css" "$assets/work.js" "$assets/$app.js" "$out/"
             cp "$assets/$app.tools" "$dest/$app.tools"
-            if [ "$app" = planner ]; then
-                meta='{"gate":"authenticated","listed":true,"sockets":["/live/ws"]}'
-                cp "$assets/planner.css" "$out/"
+            cp "$assets/$app.css" "$out/"
+            if [ "$app" = stockroom ]; then
+                cp "$assets/scanner.js" "$assets/zxing-browser.min.js" "$assets/zxing-licenses.txt" "$out/"
             fi
+            meta='{"gate":"authenticated","listed":true,"sockets":["/live/ws"]}'
             ;;
         rally|beacons)
             assets="$src/games"

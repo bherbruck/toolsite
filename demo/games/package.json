@@ -1,1 +1,1 @@
-{"name":"toolsite-arcade","private":true,"dependencies":{"three":"0.180.0"}}
+{"name":"toolsite-arcade","private":true,"dependencies":{"@zxing/browser":"0.2.1","three":"0.180.0"}}

@@ -188,3 +188,143 @@ footer {
     padding: 10px 12px;
   }
 }
+body[data-app] {
+  display: grid;
+  grid-template-columns: 216px minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  min-height: 100svh;
+}
+body > header {
+  grid-column: 1/-1;
+}
+#nav {
+  max-width: none;
+  padding: 0 24px;
+}
+body > main {
+  margin: 0 auto;
+  width: 100%;
+  padding: clamp(18px, 2.6vw, 44px);
+  min-width: 0;
+  max-width: 1600px;
+}
+#workspace {
+  background: var(--card);
+  border-right: 1px solid var(--line);
+  padding: 28px 14px;
+}
+#workspace .eyebrow {
+  padding: 0 12px 12px;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  font-weight: 650;
+  color: var(--sub);
+}
+#pages {
+  display: grid;
+  gap: 4px;
+}
+#pages a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 12px;
+  font-weight: 550;
+  color: var(--sub);
+  font-size: 14px;
+  text-decoration: none;
+  border-radius: 8px;
+}
+#pages a:hover {
+  background: var(--bg);
+  color: var(--text);
+}
+#pages a[aria-current] {
+  background: var(--tint);
+  color: var(--accent);
+  font-weight: 680;
+}
+#pages svg {
+  width: 19px;
+  height: 19px;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+#members:not(:empty) {
+  margin-top: 24px;
+  border-top: 1px solid var(--line);
+  padding: 18px 0;
+  display: grid;
+  gap: 8px;
+}
+#members select {
+  width: 100%;
+  text-overflow: ellipsis;
+}
+#sections {
+  display: none;
+}
+@media (max-width: 960px) {
+  body[data-app] {
+    display: block;
+  }
+  #nav {
+    padding: 0 14px;
+    gap: 12px;
+  }
+  #sections {
+    display: block;
+    font-size: 18px;
+    padding: 6px 10px;
+  }
+  #workspace {
+    display: none;
+    border-bottom: 1px solid var(--line);
+    padding: 14px;
+  }
+  #workspace.expanded {
+    display: block;
+  }
+  #pages {
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  }
+  #members:not(:empty) {
+    margin-top: 12px;
+    padding: 12px 0 0;
+  }
+  body > main {
+    padding: 18px 14px;
+  }
+}
+@media (max-width: 540px) {
+  #nav {
+    gap: 8px;
+    padding: 0 9px;
+  }
+  #nav .brand {
+    border: 0;
+    padding-left: 0;
+    font-size: 15px;
+  }
+  #nav a {
+    font-size: 12px;
+  }
+  #nav button#connect {
+    font-size: 12px;
+    padding: 8px;
+  }
+}
+@media print {
+  body[data-app] {
+    display: block;
+  }
+  #workspace,
+  body > header,
+  footer {
+    display: none !important;
+  }
+}
