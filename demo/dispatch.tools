@@ -1,8 +1,8 @@
 [
   {
     "name": "plan_route",
-    "title": "Plan a delivery route",
-    "description": "Simulate six synthetic deliveries. Optimize across all 720 stop orders for fewest late arrivals, then delay, finish time and distance.",
+    "title": "Plan delivery routes",
+    "description": "Route 18 synthetic deliveries across two to five vans with time windows, crate limits and three river bridges. By default it searches for the plan with the fewest late stops, then the least driving. Returns each van's stops, arrival times, lateness, distance and cost.",
     "path": "/api/tools/plan_route",
     "read_only": true,
     "idempotent": true,
@@ -15,7 +15,7 @@
           "minimum": 450,
           "maximum": 540,
           "default": 480,
-          "description": "Local minutes after midnight"
+          "description": "Departure in local minutes after midnight"
         },
         "traffic": {
           "type": "integer",
@@ -24,26 +24,42 @@
           "default": 100,
           "description": "Travel time as a percent of normal"
         },
+        "vans": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 5,
+          "default": 3,
+          "description": "Vans available"
+        },
         "closure": {
-          "type": "boolean",
-          "default": false,
-          "description": "Close the northern bridge"
+          "type": "string",
+          "enum": [
+            "none",
+            "north",
+            "central",
+            "south"
+          ],
+          "default": "none",
+          "description": "Bridge that is closed"
         },
         "optimize": {
           "type": "boolean",
-          "default": true
+          "default": true,
+          "description": "Search for better routes. Set false to evaluate the given or originally booked plan."
         },
-        "order": {
+        "routes": {
           "type": "array",
-          "minItems": 6,
-          "maxItems": 6,
-          "uniqueItems": true,
+          "minItems": 1,
+          "maxItems": 5,
           "items": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 6
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 18
+            }
           },
-          "description": "Order of stop IDs, used when optimize is false"
+          "description": "One ordered list of stop IDs per van. Include every stop from 1 to 18 exactly once. Omit for the plan as booked."
         }
       }
     }

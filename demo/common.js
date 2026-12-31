@@ -148,7 +148,7 @@ function setup(tool, example, initial, render, exportRows) {
 
 // Only explicitly saved sample scenarios survive a reload in this tab.
 function comparisons(app, args, load) {
-  const key = 'toolsite.demo.scenarios.' + app;
+  const key = 'toolsite.demo.scenarios.v2.' + app;
   let plans = [],
     metrics = [];
   try {
@@ -292,4 +292,128 @@ function exactValues(controls, commit) {
   return (args) => {
     for (const { key, input, format } of fields) input.value = format(args[key]);
   };
+}
+
+// Drag items between lanes with a mouse, a finger on the grip, or arrow keys.
+// Lanes are [data-lane], items are [data-item]. axis is the direction items
+// flow within a lane. drop(item, lane, index) receives the new position.
+function movable(root, axis, drop) {
+  let drag, focus;
+  const marker = document.createElement('i');
+  marker.className = 'dropMarker ' + axis;
+  const itemsIn = (lane, skip) =>
+    [...lane.querySelectorAll('[data-item]')].filter((el) => el.dataset.item !== skip);
+  function locate(e) {
+    const under = document
+      .elementsFromPoint(e.clientX, e.clientY)
+      .find((el) => root.contains(el) && el.closest('[data-lane]'));
+    const lane = under?.closest('[data-lane]');
+    if (!lane) return null;
+    const items = itemsIn(lane, drag.id);
+    const before = items.findIndex((el) => {
+      const r = el.getBoundingClientRect();
+      return axis === 'y' ? e.clientY < r.top + r.height / 2 : e.clientX < r.left + r.width / 2;
+    });
+    return { lane, items, index: before < 0 ? items.length : before };
+  }
+  function clear() {
+    marker.remove();
+    drag?.ghost?.remove();
+    drag?.el.classList.remove('lifted');
+    root.classList.remove('moving');
+  }
+  root.addEventListener('pointerdown', (e) => {
+    const el = e.target.closest('[data-item]');
+    if (!el || e.button || drag) return;
+    if (e.pointerType !== 'mouse' && !e.target.closest('.grip')) return;
+    drag = { el, id: el.dataset.item, x: e.clientX, y: e.clientY, pointer: e.pointerId };
+  });
+  addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.pointer) return;
+    if (!drag.ghost) {
+      if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) return;
+      const box = drag.el.getBoundingClientRect();
+      drag.ghost = drag.el.cloneNode(true);
+      drag.ghost.classList.add('ghost');
+      drag.ghost.removeAttribute('data-item');
+      drag.ghost.style.cssText += `;width:${box.width}px;height:${box.height}px;left:${box.left}px;top:${box.top}px`;
+      // Stay inside the root so lane colors and scoped styles still apply.
+      root.append(drag.ghost);
+      drag.el.classList.add('lifted');
+      root.classList.add('moving');
+    }
+    e.preventDefault();
+    drag.ghost.style.translate = `${e.clientX - drag.x}px ${e.clientY - drag.y}px`;
+    drag.spot = locate(e);
+    if (!drag.spot) return marker.remove();
+    const { lane, items, index } = drag.spot;
+    if (axis === 'y') {
+      const list = lane.querySelector('[data-list]') || lane;
+      list.insertBefore(marker, items[index] || null);
+    } else {
+      const ref = items[index] || items.at(-1);
+      marker.style.left = ref
+        ? (items[index] ? ref.offsetLeft - 3 : ref.offsetLeft + ref.offsetWidth + 1) + 'px'
+        : '0';
+      (lane.querySelector('[data-list]') || lane).append(marker);
+    }
+  });
+  const end = (e) => {
+    if (!drag || e.pointerId !== drag.pointer) return;
+    const { ghost, spot, id } = drag;
+    clear();
+    drag = null;
+    if (!ghost) return;
+    // Swallow the click that follows a drag.
+    const swallow = (event) => event.stopPropagation();
+    addEventListener('click', swallow, { capture: true, once: true });
+    setTimeout(() => removeEventListener('click', swallow, true));
+    if (spot && e.type === 'pointerup') drop(+id, +spot.lane.dataset.lane, spot.index);
+  };
+  addEventListener('pointerup', end);
+  addEventListener('pointercancel', end);
+  root.addEventListener('keydown', (e) => {
+    const el = e.target.closest('[data-item]');
+    const step = { ArrowUp: ['y', -1], ArrowDown: ['y', 1], ArrowLeft: ['x', -1], ArrowRight: ['x', 1] }[e.key];
+    if (e.target !== el || !step) return;
+    e.preventDefault();
+    const lane = el.closest('[data-lane]'),
+      index = itemsIn(lane).indexOf(el);
+    focus = el.dataset.item;
+    if (step[0] === axis) {
+      const next = index + step[1];
+      if (next >= 0 && next < itemsIn(lane).length) drop(+focus, +lane.dataset.lane, next);
+    } else {
+      const next = root.querySelector(`[data-lane="${+lane.dataset.lane + step[1]}"]`);
+      if (next) drop(+focus, +next.dataset.lane, Math.min(index, itemsIn(next).length));
+    }
+  });
+  // Call after redrawing so a keyboard move keeps its place.
+  return () => {
+    if (focus) root.querySelector(`[data-item="${focus}"]`)?.focus({ preventScroll: true });
+    focus = null;
+  };
+}
+// Take an ID out of whichever lane holds it and put it at a new position.
+function relocate(lanes, id, lane, index) {
+  const next = lanes.map((ids) => ids.filter((i) => i !== id));
+  next[lane].splice(index, 0, id);
+  return next;
+}
+const icon = (d) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+// Slide items from where they were to where a redraw puts them.
+function glide(root, selector, draw) {
+  const old = new Map();
+  for (const el of root.querySelectorAll(selector)) old.set(el.dataset.item, el.getBoundingClientRect());
+  draw();
+  if (!old.size || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  for (const el of root.querySelectorAll(selector)) {
+    const from = old.get(el.dataset.item),
+      to = el.getBoundingClientRect();
+    if (!from || (Math.abs(from.left - to.left) < 1 && Math.abs(from.top - to.top) < 1)) continue;
+    el.animate(
+      [{ transform: `translate(${from.left - to.left}px, ${from.top - to.top}px)`, zIndex: 4 }, { transform: 'none', zIndex: 4 }],
+      { duration: 420, easing: 'cubic-bezier(.2,.8,.2,1)' },
+    );
+  }
 }

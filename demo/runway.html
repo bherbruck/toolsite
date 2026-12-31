@@ -8,98 +8,181 @@
 <link rel="stylesheet" href="./common.css">
 <script src="./common.js"></script>
 <style>
-#plot{min-width:570px}
-.chart{padding:0 16px 15px}
-#plot text{fill:var(--sub);font-size:12px}
-#plot .dot{fill:var(--card);stroke:var(--accent);stroke-width:3;cursor:pointer}
-#plot .dot:hover,#plot .dot:focus{fill:var(--accent);outline:none;stroke:var(--text)}
-#plot .pick{fill:var(--accent)}
-#series span{font-size:13px}
-#readout{background:var(--tint);margin:0 18px 18px;padding:14px 16px;border-radius:9px}
-#readout button{padding:4px 10px}
-#ledger{margin-top:18px}
-select{width:100%}
-#remove{padding:3px 8px}
+#stats div:first-child strong{color:var(--text)}#stats div:first-child strong.bad{color:var(--bad)}
+#presets{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0 -6px}
+#presets button{border-radius:99px;padding:7px 15px}
+#presets button[aria-pressed=true]{background:var(--accent);color:var(--on);border-color:transparent}
+.split{grid-template-columns:minmax(0,1fr) 340px}
+#chart{position:relative;padding:0 14px 6px;touch-action:pan-y}
+#chart svg{display:block;width:100%;overflow:visible}
+#chart text{fill:var(--sub);font-size:12px}
+#chart .grid{stroke:var(--line)}
+#chart .outer{fill:var(--accent);opacity:.13}
+#chart .inner{fill:var(--accent);opacity:.17}
+#chart .plan{fill:none;stroke:var(--accent);stroke-width:2.5;stroke-linejoin:round}
+#chart .base{fill:none;stroke:var(--sub);stroke-width:1.75;stroke-dasharray:4 5}
+#chart .floor{stroke:var(--bad);stroke-width:1.5}
+#chart .floorText{fill:var(--bad);font-weight:600}
+#chart .low{fill:var(--accent);stroke:var(--card);stroke-width:2.5}
+#chart .in{fill:var(--v0)}#chart .out{fill:var(--v1)}
+#chart .hair{stroke:var(--text);opacity:.55;pointer-events:none}
+#chart .cap{font-weight:620;fill:var(--text);font-size:13px}
+.flag{cursor:ew-resize;touch-action:none}
+.flag rect{fill:var(--text)}
+#chart .flag text{fill:var(--card);font-weight:620}
+.flag path{stroke:var(--text);stroke-width:1.5;stroke-dasharray:2 3}
+.flag .hit{stroke:transparent;stroke-width:18;stroke-dasharray:none;pointer-events:stroke}
+#chart text{paint-order:stroke;stroke:var(--card);stroke-width:3;stroke-linejoin:round}#chart .flag text{stroke:none}
+.flag:focus-visible{outline:none}.flag:focus-visible rect{stroke:var(--accent);stroke-width:3}
+#tip{position:absolute;pointer-events:none;background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px #0a172826;padding:10px 13px;font-size:13px;min-width:208px;z-index:3}
+#tip div{display:flex;justify-content:space-between;gap:18px}
+#tip strong{display:block;margin-bottom:4px}
+#tip span{color:var(--sub)}
+.legend{font-size:12.5px;color:var(--sub);gap:6px 16px}
+.legend i{display:inline-block;width:16px;height:3px;border-radius:2px;margin-right:6px;vertical-align:3px;background:var(--accent)}
+.legend .band{height:11px;opacity:.3;vertical-align:-1px}
+.legend .dash{background:repeating-linear-gradient(90deg,var(--sub) 0 4px,transparent 4px 7px)}
+.legend .f{background:var(--bad)}
+.answers{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);border-top:1px solid var(--line)}
+.answers div{background:var(--card);padding:16px 22px}
+.answers strong{display:block;font-size:21px;letter-spacing:-.04em}
+.answers span{font-size:13px;color:var(--sub)}
+.controls{gap:17px}
+.controls h3{border-top:1px solid var(--line);padding-top:16px}
+#ledger td,#ledger th{padding:10px 13px;font-size:13px}
+#ledger th{font-size:12px}
+#remove{padding:3px 9px;font-size:12px}
+@media(max-width:1000px){.split{grid-template-columns:1fr}}
+@media(max-width:560px){.answers{grid-template-columns:1fr}}
 </style>
 </head>
 <body data-app="runway">
 <header><nav id="nav"></nav></header>
 <main>
 <div class="toolbar">
-  <div><div class="eyebrow">Treasury / Rolling forecast</div><h1>13-week cash flow</h1><p>Test a purchase against slower collections and changing operating costs.</p></div>
-  <div class="actions"><button id="reset">Reset</button><button id="export" disabled>Export CSV</button><button class="primary" id="save">Pin comparison</button></div>
+  <div><div class="eyebrow">Treasury / Rolling forecast</div><h1>13-week cash flow</h1><p>Can we afford it, and how sure are we? Every change reruns 600 simulated quarters.</p></div>
+  <div class="actions"><button id="reset">Reset</button><button id="export" disabled>Export CSV</button><button class="primary" id="save">Pin as comparison</button></div>
 </div>
 <div role="alert" id="message"></div>
+<div id="presets" role="group" aria-label="Example scenarios"></div>
 <div class="stats" aria-live="polite" id="stats"><div>Calculating…</div></div>
-
 <div class="split">
-  <section class="panel">
-    <div class="row pad"><h2>Closing balance</h2><div id="series" class="actions"><span class="accent">━ Scenario</span><span class="sub" id="legend">┄ Base plan</span><button hidden id="remove">Unpin</button></div></div>
-    <div class="chart scroll"><svg id="plot" viewBox="0 0 720 330" aria-label="Weekly closing cash, in US dollars"></svg></div>
-    <div id="readout"><div class="row"><h3 id="week"></h3><div class="actions"><button aria-label="Previous week" id="prev">←</button><button aria-label="Next week" id="next">→</button></div></div><p id="details"></p></div>
-    <p class="pad">Receipts move forward by the selected delay. Payments that move past week 13 fall outside this forecast. Operating costs include biweekly payroll and rent every four weeks.</p>
+  <div class="fold"><section class="panel">
+    <div class="row pad" style="padding-bottom:6px"><h2>Closing balance by week</h2><div class="actions legend"><span><i></i>Plan</span><span><i class="band"></i>Likely range</span><span id="legend"><i class="dash"></i><b id="refName" style="font-weight:inherit">Base plan</b> <button hidden id="remove">Unpin</button></span><span><i class="f"></i>Minimum cash</span></div></div>
+    <div id="chart"></div>
+    <p class="pad" style="padding-top:4px">Drag a flag to change its week. The shaded range holds 80% of simulated outcomes, and the darker band holds half.</p>
+    <div class="answers" id="answers"></div>
   </section>
+<section class="panel" id="ledger">
+  <div class="row pad"><h2>Weekly detail</h2><small>USD · whole dollars</small></div>
+  <div class="scroll"><table><thead><tr><th>Week</th><th>Receipts</th><th>Operating</th><th>Payroll</th><th>Purchase</th><th>Net change</th><th>Closing</th><th>Low case</th><th>High case</th></tr></thead><tbody id="rows"></tbody></table></div>
+</section></div>
   <section class="panel pad controls">
     <h2>Assumptions</h2>
-    <label class="full">Scenario<select id="preset"><option value="base">Base plan</option><option value="tight">Collection slowdown</option><option value="growth">Sales expansion</option><option value="custom" disabled>Custom</option></select></label>
-    <label><span>Opening cash <output id="openingOut"></output></span><input data-field="opening" type="range" min="20000" max="400000" step="5000" data-format="usd"></label><label><span>Receipts change <output id="salesOut"></output></span><input data-field="sales" type="range" min="-30" max="40" step="1" data-unit="%"></label><label><span>Cost change <output id="costsOut"></output></span><input data-field="costs" type="range" min="-20" max="30" step="1" data-unit="%"></label>
-    <label><span>Collection delay <output id="delayOut"></output></span><input data-field="delay" type="range" min="0" max="3" step="1" data-unit=" wk"></label><label><span>Equipment purchase <output id="purchaseOut"></output></span><input data-field="purchase" type="range" min="0" max="150000" step="5000" data-format="usd"></label><label><span>Purchase week <output id="weekOut"></output></span><input data-field="week" type="range" min="1" max="13" step="1" data-unit=""></label>
+    <label><span>Opening cash <output id="openingOut"></output></span><input data-field="opening" type="range" min="20000" max="400000" step="5000" data-format="usd"></label>
+    <label><span>Minimum cash <output id="floorOut"></output></span><input data-field="floor" type="range" min="0" max="150000" step="5000" data-format="usd"></label>
+    <label><span>Forecast uncertainty <output id="uncertaintyOut"></output></span><input data-field="uncertainty" type="range" min="0" max="40" data-unit="%"></label>
+    <h3>Business</h3>
+    <label><span>Receipts change <output id="salesOut"></output></span><input data-field="sales" type="range" min="-30" max="40" step="1" data-unit="%"></label>
+    <label><span>Cost change <output id="costsOut"></output></span><input data-field="costs" type="range" min="-20" max="30" step="1" data-unit="%"></label>
+    <label><span>Collection delay <output id="delayOut"></output></span><input data-field="delay" type="range" min="0" max="3" step="1" data-unit="wk"></label>
+    <h3>Decisions</h3>
+    <label><span>Equipment purchase <output id="purchaseOut"></output></span><input data-field="purchase" type="range" min="0" max="150000" step="5000" data-format="usd"></label>
+    <label><span>Purchase week <output id="weekOut"></output></span><input data-field="week" type="range" min="1" max="13" step="1" data-unit=""></label>
+    <label><span>New hires <output id="hiresOut"></output></span><input data-field="hires" type="range" min="0" max="8" step="1" data-unit=""></label>
+    <label><span>First week on payroll <output id="hireWeekOut"></output></span><input data-field="hireWeek" type="range" min="1" max="13" step="1" data-unit=""></label>
   </section>
 </div>
-<section class="panel" id="ledger">
-  <div class="row pad"><h2>Weekly ledger</h2><small>USD · whole dollars</small></div>
-  <div class="scroll"><table><thead><tr><th>Week</th><th>Receipts</th><th>Operating</th><th>Purchase</th><th>Net change</th><th>Closing</th></tr></thead><tbody id="rows"></tbody></table></div>
-</section>
 </main>
 <script>
-
-const base={opening:180000,sales:0,costs:0,delay:0,purchase:65000,week:6};
-const presets={base,tight:{...base,delay:2,costs:8,sales:-10},growth:{...base,sales:24,costs:9,purchase:110000,week:4}};
-let original,pinned,active=6;
-const values=w=>[w.week,w.receipts,w.operating,w.purchase,w.receipts-w.operating-w.purchase,w.balance];
-const update=setup('forecast_cash','Show the low point of a 13-week cash forecast with a two-week collections delay.',
+const base={opening:180000,floor:50000,uncertainty:15,sales:0,costs:0,delay:0,purchase:65000,week:6,hires:0,hireWeek:4};
+const presets=[['Base plan',{}],['Customers pay two weeks late',{delay:2}],['Hire three people',{hires:3,hireWeek:4}],['Buy the bigger press now',{purchase:140000,week:2}],['Sales drop 15%',{sales:-15}]];
+const net=w=>w.receipts-w.operating-w.payroll-w.purchase;
+const values=w=>[w.week,w.receipts,w.operating,w.payroll,w.purchase,net(w),w.balance,w.p10,w.p90];
+const k=n=>(n<0?'−$':'$')+Math.abs(Math.round(n/1000))+'k';
+let data,args,original,pinned,hover=null,drag=null;
+function chart(){
+  if(!data)return;
+  const W=Math.max(320,$('chart').clientWidth-28),H=W<560?300:360,H2=112,L=52,R=14,T=46;
+  const ref=pinned||original||data,all=[...data.weeks.flatMap(w=>[w.p10,w.p90]),...ref.weeks.map(w=>w.balance),0,data.floor];
+  let lo=Math.min(...all),hi=Math.max(...all);
+  const step=[10,20,25,50,100,200,250].map(v=>v*1000).find(v=>(hi-lo)/v<=6)||5e5;
+  lo=Math.floor(lo/step)*step;hi=Math.ceil(hi/step)*step;
+  const x=w=>L+(W-L-R)*(w-.5)/13,y=v=>T+(H-T-28)*(hi-v)/(hi-lo||1),cell=(W-L-R)/13;
+  const path=(f,s=data)=>s.weeks.map((w,i)=>(i?'L':'M')+x(w.week).toFixed(1)+' '+y(f(w)).toFixed(1)).join('');
+  const band=(a,b)=>path(w=>w[a])+[...data.weeks].reverse().map(w=>'L'+x(w.week).toFixed(1)+' '+y(w[b]).toFixed(1)).join('')+'Z';
+  let s='';
+  for(let v=lo;v<=hi;v+=step)s+=`<path class="grid" d="M${L} ${y(v)}H${W-R}" ${v?'':'style="stroke:var(--sub)"'}/><text x="${L-8}" y="${y(v)+4}" text-anchor="end">${k(v)}</text>`;
+  s+=`<path class="outer" d="${band('p10','p90')}"/><path class="inner" d="${band('p25','p75')}"/>`;
+  s+=`<path class="floor" d="M${L} ${y(data.floor)}H${W-R}"/><text class="floorText" x="${W-R}" y="${y(data.floor)-6}" text-anchor="end">Minimum ${k(data.floor)}</text>`;
+  if(ref!==data)s+=`<path class="base" d="${path(w=>w.balance,ref)}"/>`;
+  s+=`<path class="plan" d="${path(w=>w.balance)}"/><circle class="low" r="6" cx="${x(data.lowWeek)}" cy="${y(data.low)}"/><text class="cap" text-anchor="middle" x="${Math.min(W-45,Math.max(L+38,x(data.lowWeek)))}" y="${y(data.low)+22}">Low ${k(data.low)}</text>`;
+  const flag=(field,week,label,row)=>{
+    const wide=label.length*6.7+18,left=Math.min(W-R-wide,Math.max(L,x(week)-wide/2));
+    return `<g class="flag" tabindex="0" role="slider" aria-label="${label}, week" aria-valuemin="1" aria-valuemax="13" aria-valuenow="${week}" data-flag="${field}"><path d="M${x(week)} ${row+22}V${H-28}"/><path class="hit" d="M${x(week)} ${row+22}V${H-28}"/><rect x="${left}" y="${row}" width="${wide}" height="22" rx="6"/><text x="${left+wide/2}" y="${row+15}" text-anchor="middle">${label}</text></g>`;
+  };
+  const near=args.purchase&&args.hires&&Math.abs(x(args.week)-x(args.hireWeek))<150;
+  if(args.hires)s+=flag('hireWeek',args.hireWeek,`+${args.hires} ${args.hires===1?'hire':'hires'}`,near?26:2);
+  if(args.purchase)s+=flag('week',args.week,'Buy '+k(args.purchase),2);
+  data.weeks.forEach(w=>{s+=`<text text-anchor="middle" x="${x(w.week)}" y="${H-8}">${W<560?w.week:'W'+w.week}</text>`});
+  // Money in and out share one scale below the balance.
+  const most=Math.max(...data.weeks.map(w=>Math.max(w.receipts,w.receipts-net(w)))),mid=H+34+(H2-34)/2,half=(H2-34)/2+8,bar=Math.min(24,cell*.55);
+  s+=`<text class="cap" x="${L}" y="${H+20}">Money in and out</text><rect class="in" x="${W-R-92}" y="${H+11}" width="10" height="10" rx="2"/><text x="${W-R-78}" y="${H+20}">In</text><rect class="out" x="${W-R-46}" y="${H+11}" width="10" height="10" rx="2"/><text x="${W-R-32}" y="${H+20}">Out</text>`;
+  const by=mid+6;
+  const col=(cls,cx,h,dir)=>h<1?'':`<path class="${cls}" d="M${cx-bar/2} ${by+dir}v${dir*Math.max(0,h-3)}q0 ${dir*3} 3 ${dir*3}h${bar-6}q3 0 3 ${-dir*3}v${-dir*Math.max(0,h-3)}z"/>`;
+  data.weeks.forEach(w=>{s+=col('in',x(w.week),w.receipts/most*half,-1)+col('out',x(w.week),(w.receipts-net(w))/most*half,1)});
+  s+=`<path class="grid" d="M${L} ${by}H${W-R}" style="stroke:var(--sub)"/>`;
+  if(hover)s+=`<path class="hair" d="M${x(hover)} ${T}V${H-28}M${x(hover)} ${H+28}V${H+H2+12}"/><circle class="low" r="5" cx="${x(hover)}" cy="${y(data.weeks[hover-1].balance)}"/>`;
+  const focused=document.activeElement?.dataset?.flag;
+  $('chart').innerHTML=`<svg width="${W}" height="${H+H2+18}" viewBox="0 0 ${W} ${H+H2+18}" role="img" aria-label="Weekly closing cash with a simulated range. The table below lists every value.">${s}</svg>`;
+  if(focused)$('chart').querySelector(`[data-flag="${focused}"]`)?.focus({preventScroll:true});
+  if(hover&&!drag){
+    const w=data.weeks[hover-1],row=(a,b)=>`<div><span>${a}</span><b>${b}</b></div>`;
+    $('chart').insertAdjacentHTML('beforeend',`<div id="tip"><strong>Week ${w.week}</strong>${row('Closing',usd(w.balance))}${row('80% range',k(w.p10)+' to '+k(w.p90))}${ref!==data?row(pinned?'Pinned plan':'Base plan',usd(ref.weeks[hover-1].balance)):''}<hr style="border:0;border-top:1px solid var(--line);margin:6px 0">${row('Receipts',usd(w.receipts))}${row('Operating',usd(-w.operating))}${w.payroll?row('Payroll',usd(-w.payroll)):''}${w.purchase?row('Purchase',usd(-w.purchase)):''}</div>`);
+    const t=$('tip'),px=14+x(hover);
+    t.style.top='60px';t.style.left=(px+16+t.offsetWidth>W?px-t.offsetWidth-14:px+14)+'px';
+  }
+  chart.week=clientX=>{const b=$('chart').firstElementChild.getBoundingClientRect();return Math.max(1,Math.min(13,Math.ceil((clientX-b.left-L)/cell)))};
+}
+$('chart').onpointermove=e=>{
+  if(!data)return;
+  const w=chart.week(e.clientX);
+  if(drag){if(args[drag]!==w)update({[drag]:w});return}
+  if(hover!==w){hover=w;chart()}
+};
+$('chart').onpointerleave=()=>{if(!drag){hover=null;chart()}};
+$('chart').onpointerdown=e=>{
+  const f=e.target.closest('[data-flag]');
+  if(!f)return;
+  e.preventDefault();drag=f.dataset.flag;hover=null;$('chart').setPointerCapture(e.pointerId);
+};
+$('chart').onpointerup=$('chart').onpointercancel=()=>{drag=null};
+$('chart').onkeydown=e=>{
+  const f=e.target.closest('[data-flag]')?.dataset.flag,d={ArrowLeft:-1,ArrowRight:1}[e.key];
+  if(!f||!d)return;
+  e.preventDefault();
+  const w=args[f]+d;if(w>=1&&w<=13)update({[f]:w});
+};
+const matches=p=>Object.keys(base).every(f=>args[f]===({...base,...p})[f]);
+const update=setup('forecast_cash','Our customers may start paying two weeks late. Can we still buy the $65,000 machine, and when is it safe?',
  base,(r,a,change)=>{
-   $('preset').value=Object.keys(presets).find(k=>Object.keys(a).every(key=>a[key]===presets[k][key]))||'custom';
-   if($('preset').value==='base')original=r;
-   const ref=pinned||original||r;
-   $('legend').textContent=pinned?'┄ Pinned plan':'┄ Base plan';
+   data=r;args=a;
+   if(matches({}))original=r;
+   const ref=pinned||original||r,gap=r.closing-ref.closing;
+   $('presets').innerHTML=presets.map(([name,p],i)=>`<button data-i="${i}" aria-pressed="${matches(p)}">${name}</button>`).join('');
+   $('presets').querySelectorAll('button').forEach(b=>b.onclick=()=>change({...base,...presets[b.dataset.i][1]}));
+   $('refName').textContent=pinned?'Pinned plan':'Base plan';
    $('remove').hidden=!pinned;
+   $('legend').hidden=ref===r;
    $('save').onclick=()=>{pinned=r;change()};
    $('remove').onclick=()=>{pinned=null;change()};
-   stats([['Closing cash',usd(r.closing),r.closing<0],['Lowest balance',usd(r.low),r.low<0],['Low point','Week '+r.lowWeek],['Closing vs. '+(pinned?'pinned':'base'),usd(r.closing-ref.closing),r.closing<ref.closing]]);
-   const all=[...r.weeks,...ref.weeks].map(w=>w.balance);
-   const min=Math.min(0,...all),max=Math.max(0,...all);
-   const step=Math.max(10000,Math.ceil((max-min)/50000)*10000);
-   const bottom=Math.floor(min/step)*step,top=Math.ceil(max/step)*step;
-   const x=i=>82+i*51,y=v=>278-245*(v-bottom)/(top-bottom||1);
-   const path=s=>s.weeks.map((w,i)=>(i?'L':'M')+x(i)+' '+y(w.balance)).join(' ');
-   let svg='<defs><linearGradient id="shade" x1="0" y1="0" x2="0" y2="1"><stop stop-color="var(--accent)" stop-opacity=".18"/><stop offset="1" stop-color="var(--accent)" stop-opacity=".01"/></linearGradient></defs>';
-   for(let v=bottom;v<=top;v+=step)svg+='<path d="M74 '+y(v)+'H705" stroke="'+(v===0?'var(--sub)':'var(--line)')+'"/><text x="65" text-anchor="end" y="'+(y(v)+4)+'">'+usd(v/1000)+'k</text>';
-   svg+='<path fill="url(#shade)" d="'+path(r)+' L694 '+y(0)+' H82 Z"/><path fill="none" stroke="var(--sub)" stroke-width="2" stroke-dasharray="5 5" d="'+path(ref)+'"/><path fill="none" stroke="var(--accent)" stroke-width="3" d="'+path(r)+'"/>';
-   r.weeks.forEach((w,i)=>{
-     svg+='<text text-anchor="middle" x="'+x(i)+'" y="306">W'+w.week+'</text><circle class="dot" tabindex="0" role="button" aria-label="Week '+w.week+', '+usd(w.balance)+'" data-week="'+w.week+'" cx="'+x(i)+'" cy="'+y(w.balance)+'" r="5"/>';
-   });
-   $('plot').innerHTML=svg;
-   function pick(n){
-     active=n;
-     const w=r.weeks[n-1];
-     $('week').textContent='Week '+n+' · '+usd(w.balance)+' closing';
-     $('details').textContent=usd(w.receipts)+' received, '+usd(w.operating+w.purchase)+' paid. Net change of '+usd(values(w)[4])+'.';
-     $('prev').disabled=n===1;$('next').disabled=n===13;
-     $('plot').querySelectorAll('.dot').forEach(el=>el.classList.toggle('pick',+el.dataset.week===n));
-     $('rows').innerHTML=r.weeks.map(row=>'<tr class="'+(row.week===n?'selected':'')+'">'+values(row).map((v,i)=>'<td class="'+(v<0?'bad':'')+'">'+(i?usd(v):'W'+v)+'</td>').join('')+'</tr>').join('');
-   }
-   $('plot').querySelectorAll('.dot').forEach(el=>{
-     el.onclick=()=>pick(+el.dataset.week);
-     el.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();el.onclick()}};
-   });
-   $('prev').onclick=()=>pick(Math.max(1,active-1));
-   $('next').onclick=()=>pick(Math.min(13,active+1));
-   pick(active);
- },r=>[['Week','Receipts','Operating','Purchase','Net change','Closing'],...r.weeks.map(values)]);
-$('preset').onchange=()=>update(presets[$('preset').value]);
-$('reset').onclick=()=>{pinned=null;active=6;update(base)};
-
+   stats([['Chance of dropping below '+k(r.floor),r.riskPct+'%',r.riskPct>=25],['Lowest balance',usd(r.low)+' in W'+r.lowWeek,r.low<r.floor],['Closing cash',usd(r.closing),r.closing<0],['Closing vs. '+(pinned?'pinned':'base'),(gap>0?'+':'')+usd(gap),gap<0]]);
+   $('answers').innerHTML=`<div><span>Most you can spend in week ${a.week}</span><strong class="${r.affordable<a.purchase?'bad':'accent'}">${usd(r.affordable)}</strong><span>${r.affordable<a.purchase?usd(a.purchase-r.affordable)+' less than planned':'Keeps the plan above '+k(r.floor)+' every week'}</span></div><div><span>Earliest safe week to spend ${usd(a.purchase)}</span><strong class="${r.earliestWeek?'accent':'bad'}">${r.earliestWeek?'Week '+r.earliestWeek:'Not this quarter'}</strong><span>${r.overdrawnPct}% of simulations run out of cash</span></div>`;
+   $('rows').innerHTML=r.weeks.map(w=>'<tr>'+values(w).map((v,i)=>`<td class="${v<0||(i===6&&v<r.floor)?'bad':''}">${i?usd(v):'W'+v}</td>`).join('')+'</tr>').join('');
+   chart();
+ },r=>[['Week','Receipts','Operating','Payroll','Purchase','Net change','Closing','10th percentile','90th percentile'],...r.weeks.map(values)]);
+$('reset').addEventListener('click',()=>{pinned=null});
+new ResizeObserver(()=>chart()).observe($('chart'));
 </script>
 </body>
 </html>

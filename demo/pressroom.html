@@ -8,111 +8,142 @@
 <link rel="stylesheet" href="./common.css">
 <script src="./common.js"></script>
 <style>
-#board{min-width:660px;padding:4px 22px 18px}
-.line{display:grid;grid-template-columns:75px 1fr;align-items:center;font-size:13px}
-.lane{position:relative;background:repeating-linear-gradient(90deg,var(--line) 0 1px,transparent 1px var(--grid));height:74px}
-.axis{height:27px;background:none;color:var(--sub);font-size:12px}
-.axis span{position:absolute;transform:translateX(-45%)}
-.job,.down{position:absolute;top:6px;height:60px;border-radius:6px;padding:9px 6px;overflow:hidden;white-space:nowrap;text-align:left}
-.job{border:1px solid var(--card);border-left:3px solid #398680;background:light-dark(#d5eeeb,#204644);color:light-dark(#125450,#c4f8ea);font-size:13px}
-.job.late{border-left-color:var(--accent);background:var(--soft);color:var(--accent)}
-.job:hover,.job:focus{outline:2px solid var(--text);z-index:3}
-.down{background:repeating-linear-gradient(135deg,var(--line) 0 3px,transparent 3px 7px);text-align:center;border:1px solid var(--line)}
-.cut{position:absolute;height:100%;border-left:2px dashed var(--sub);pointer-events:none}
-.legend{font-size:12px;color:var(--sub)}
-.legend b{color:light-dark(#1c7266,#6adabe)}
-#compare{border-top:1px solid var(--line)}
-#compare button{margin-top:10px}
+.ink-cyan{--ink:light-dark(#0a9cc4,#4ecbe8)}.ink-magenta{--ink:light-dark(#a3197a,#f38ccb)}.ink-yellow{--ink:light-dark(#c08a00,#f0c64a)}.ink-black{--ink:light-dark(#475569,#aebccd)}.ink-green{--ink:light-dark(#146b38,#69d490)}
+#rules{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:18px}
+#rules button{text-align:left;padding:13px 16px;border-radius:12px;display:grid;gap:3px}
+#rules button[aria-pressed=true]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent);background:var(--tint)}
+#rules span{font-size:13px;font-weight:600}
+#rules strong{font-size:20px;letter-spacing:-.04em}
+#rules small{font-weight:450}
+#board{min-width:880px;padding:0 22px 18px;position:relative}
+.line{display:grid;grid-template-columns:78px 1fr;align-items:center;font-size:13px}
+.line>div:first-child small{display:block}
+.lane{position:relative;background:repeating-linear-gradient(90deg,var(--line) 0 1px,transparent 1px var(--grid));height:78px;border-bottom:1px solid var(--line)}
+.axis{height:28px;background:none;color:var(--sub);font-size:12px;border:0}
+.axis span{position:absolute;transform:translateX(-50%)}
+.job,.down,.wash{position:absolute;top:8px;height:61px;overflow:hidden;white-space:nowrap}
+.job{border:0;border-radius:0 8px 8px 0;border-left:4px solid var(--ink);padding:8px 8px;text-align:left;background:color-mix(in srgb,var(--ink) 17%,var(--card));font-size:13px;cursor:grab;touch-action:pan-x pan-y;line-height:1.35}
+.job:hover{background:color-mix(in srgb,var(--ink) 27%,var(--card))}
+.job b{display:block;overflow:hidden;text-overflow:ellipsis;font-weight:620}
+.job small{color:var(--text);opacity:.75}
+.job.late{background:color-mix(in srgb,var(--bad) 16%,var(--card));box-shadow:inset 0 0 0 1.5px var(--bad)}
+.job.late small{color:var(--bad);opacity:1;font-weight:620}
+.job.sel{outline:2px solid var(--text);outline-offset:1px;z-index:3}
+.job .grip{position:absolute;right:5px;bottom:5px;display:none}
+@media(pointer:coarse){.job .grip{display:block;right:0;bottom:0;padding:10px 8px 6px}}
+#stats div:first-child strong{color:var(--text)}
+.ghost.job{outline:0}
+.wash{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--ink) 55%,transparent) 0 2px,transparent 2px 6px);border-radius:8px 0 0 8px}
+.down{background:repeating-linear-gradient(135deg,var(--line) 0 3px,transparent 3px 8px);border:1px solid var(--line);border-radius:8px;display:grid;place-items:center;font-size:12px;color:var(--sub);font-weight:600}
+.cut{position:absolute;inset:0 auto 0 0;border-left:2px dashed var(--sub);pointer-events:none}
+#deadline{position:absolute;border-left:2px solid var(--bad);top:0;bottom:0;pointer-events:none}
+.legend{font-size:12px;color:var(--sub);gap:6px 14px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--ink);margin-right:5px}
+#detail{border-top:1px solid var(--line);font-size:14px;min-height:62px}
+#detail b{color:var(--text)}
 #orders{margin-top:18px}
+td i{display:inline-block;width:9px;height:9px;border-radius:3px;background:var(--ink);margin-right:9px}
+tbody tr{cursor:pointer}
+@media(max-width:900px){.split{grid-template-columns:1fr}#rules{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}}
 </style>
 </head>
 <body data-app="pressroom">
 <header><nav id="nav"></nav></header>
 <main>
 <div class="toolbar">
-  <div><div class="eyebrow">Plant 02 / Day shift</div><h1>Production schedule</h1><p>Balance nine print orders across three presses before the 16:00 shift change.</p></div>
-  <div class="actions"><button id="reset">Reset</button><button id="export" disabled>Export CSV</button><button class="primary" id="balance">Compare schedules</button></div>
+  <div><div class="eyebrow">Plant 02 / Day shift</div><h1>Production schedule</h1><p>18 orders, four presses and a wash-up every time the ink changes. Drag an order to reschedule it.</p></div>
+  <div class="actions"><button id="reset">Reset</button><button id="export" disabled>Export CSV</button><button class="primary" id="balance">Optimize schedule</button></div>
 </div>
 <div role="alert" id="message"></div>
 <div class="stats" aria-live="polite" id="stats"><div>Calculating…</div></div>
-
+<div id="rules" aria-label="Scheduling strategies"></div>
 <div class="split">
   <section class="panel">
-    <div class="row pad"><h2>Press timeline</h2><div class="actions legend"><b>● On time</b><span class="accent">● Late</span><span>▨ Maintenance</span></div></div>
+    <div class="row pad"><h2>Press timeline</h2><div class="actions legend"><span class="ink-cyan"><i></i>Cyan</span><span class="ink-magenta"><i></i>Magenta</span><span class="ink-yellow"><i></i>Yellow</span><span class="ink-black"><i></i>Black</span><span class="ink-green"><i></i>Green</span><span>▨ Wash-up</span></div></div>
     <div class="scroll"><div id="board"></div></div>
-    <div class="pad"><p id="detail">Select an order on the timeline to see its deadline and duration.</p></div>
-    <div class="pad" hidden id="compare" aria-live="polite"></div>
+    <div class="pad" id="detail" aria-live="polite"></div>
   </section>
   <section class="panel pad controls">
-    <h2>Shift settings</h2>
-    <label>Queue order<select data-field="rule" data-string><option value="queue">As received</option><option value="due">Earliest deadline</option><option value="short">Shortest job</option></select></label>
-    <label>Rush order<select id="rush" data-field="priority"><option value="0">None</option></select></label>
-    <label><span>Press 2 downtime <output id="downtimeOut"></output></span><input data-field="downtime" type="range" min="0" max="180" step="15" data-unit=" min"></label>
+    <h2>What if…</h2>
+    <label>A rush order must ship by 10:00<select id="rush" data-field="priority"><option value="0">No rush order</option></select></label>
+    <label><span>Press 2 downtime <output id="downtimeOut"></output></span><input data-field="downtime" type="range" min="0" max="180" step="15" data-unit="min"></label>
     <label><span>Press speed <output id="speedOut"></output></span><input data-field="speed" type="range" min="75" max="125" step="5" data-unit="%"></label>
-    <p>Maintenance starts at 10:00. Each job runs without interruption on the first available press.</p>
+    <p>Maintenance on press 2 starts at 10:00. Changing ink takes 25 minutes. Staying on the same ink takes 5.</p>
   </section>
 </div>
 <section class="panel" id="orders">
-  <div class="row pad"><h2>Work orders</h2><small>Times include setup</small></div>
-  <div class="scroll"><table><thead><tr><th>Order</th><th>Press</th><th>Start</th><th>Finish</th><th>Due</th><th>Status</th></tr></thead><tbody id="rows"></tbody></table></div>
+  <div class="row pad"><h2>Work orders</h2><small>By press, in running order</small></div>
+  <div class="scroll"><table><thead><tr><th>Order</th><th>Press</th><th>Setup</th><th>Start</th><th>Finish</th><th>Due</th><th>Status</th></tr></thead><tbody id="rows"></tbody></table></div>
 </section>
 </main>
 <script>
-
 const time=n=>fmtTime(n+480);
-const ruleNames={queue:'As received',due:'Earliest deadline',short:'Shortest job'};
-const values=j=>[j.name,j.line,time(j.start),time(j.end),time(j.due),j.late?j.late+' min late':'On time'];
-let selected=0,iteration=0;
-const update=setup('schedule_shift','Compare a 90 minute maintenance window with a 30 minute one for today’s print orders.',
- {rule:'queue',priority:0,downtime:75,speed:100},(r,a,change)=>{
-   const revision=++iteration;
-   $('compare').hidden=true;
-   $('balance').disabled=false;
+const names={queue:'As received',due:'Earliest deadline',short:'Shortest first',ink:'Group by ink',best:'Optimized'};
+const values=j=>[j.name,j.press,time(j.setup),time(j.start),time(j.end),time(j.due),j.late?j.late+' min late':'On time'];
+let selected=0,plan,cards={},cardsFor='';
+const refocus=movable($('board'),'x',(id,lane,index)=>{
+  const next=relocate(plan.plan,id,lane,index);
+  if(JSON.stringify(next)!==JSON.stringify(plan.plan)){selected=id;update({plan:next})}
+});
+async function ask(args){
+  const res=await fetch('./api/tools/schedule_shift',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({arguments:args})});
+  if(!res.ok||res.redirected)throw Error();
+  return res.json();
+}
+function strategies(a){
+  const {downtime,speed,priority}=a,key=[downtime,speed,priority].join();
+  const draw=()=>{
+    $('rules').innerHTML=Object.keys(names).map(rule=>{
+      const r=cards[rule];
+      return `<button data-rule="${rule}" aria-pressed="${!a.plan&&a.rule===rule}"><span>${names[rule]}</span><strong class="${r&&!r.late?'good':''}">${r?(r.late?r.late+' late':'All on time'):'…'}</strong><small>${r?'Ends '+time(r.finish)+' · '+r.washMinutes+' min wash-up':'Scheduling'}</small></button>`}).join('');
+    $('rules').querySelectorAll('button').forEach(b=>b.onclick=()=>update({rule:b.dataset.rule,plan:null}));
+  };
+  draw();
+  if(key===cardsFor)return;
+  cardsFor=key;
+  Promise.all(Object.keys(names).map(async rule=>[rule,await ask({downtime,speed,priority,rule})]))
+    .then(list=>{if(key!==cardsFor)return;cards=Object.fromEntries(list);draw()})
+    .catch(()=>{if(key===cardsFor)cardsFor=''});
+}
+const update=setup('schedule_shift','Press 2 needs three hours of maintenance today. Which orders will be late, and what order should we run?',
+ {rule:'queue',plan:null,priority:0,downtime:75,speed:100},(r,a)=>{
+   plan=r;
    if($('rush').options.length===1){
-     [...r.jobs].sort((a,b)=>a.id-b.id).forEach(j=>$('rush').add(new Option(j.name,j.id)));
+     [...r.jobs].sort((x,y)=>x.id-y.id).forEach(j=>$('rush').add(new Option(j.name,j.id)));
+     $('rush').value=a.priority;
    }
-   stats([['On time',(9-r.late)+' / 9'],['Shift load',r.loadPct+'%'],['Last job ends',time(r.finish)],['Overtime',r.overtime+' min',r.overtime]]);
-   const horizon=Math.max(600,Math.ceil(r.finish/60)*60);
-   const pct=n=>n*100/horizon+'%';
-   const pos=(start,len)=>'left:'+pct(start)+';width:'+pct(len);
-   let html='<div class="line"><b>Machine</b><div class="lane axis">';
-   for(let m=0;m<=horizon;m+=60)html+='<span style="left:'+pct(m)+'">'+time(m).slice(0,2)+'</span>';
-   html+='</div></div>';
-   for(let l=1;l<=3;l++){
-     html+='<div class="line"><b>Press '+l+'</b><div class="lane" style="--grid:'+pct(60)+'">';
-     if(l===2&&a.downtime)html+='<div title="Maintenance" class="down" style="'+pos(120,a.downtime)+'"></div>';
-     for(const j of r.jobs.filter(j=>j.line===l))html+='<button class="job '+(j.late?'late':'')+'" data-job="'+j.id+'" style="'+pos(j.start,j.end-j.start)+'">'+j.name+'<br>'+time(j.start)+'</button>';
-     html+='<span class="cut" style="left:'+pct(480)+'"></span></div></div>';
-   }
-   $('board').innerHTML=html;
-   function focusJob(id){
+   strategies(a);
+   stats([['On time',(18-r.late)+' / 18'],['Total lateness',r.lateMinutes+' min',r.late],['Wash-up time',r.washMinutes+' min'],['Last job ends',time(r.finish),r.overtime]]);
+   const horizon=Math.max(540,Math.ceil(r.finish/60)*60),pct=n=>n*100/horizon+'%';
+   const pos=(from,to)=>'left:'+pct(from)+';width:'+pct(to-from);
+   glide($('board'),'[data-item]',()=>{
+     let html='<div class="line"><div></div><div class="lane axis">';
+     for(let m=0;m<=horizon;m+=60)html+='<span style="left:'+pct(m)+'">'+time(m)+'</span>';
+     html+='</div></div>';
+     r.presses.forEach((press,l)=>{
+       html+=`<div class="line"><div><b>${press.name}</b><small>${press.speed}% speed</small></div><div class="lane" data-lane="${l}" style="--grid:${pct(60)}">`;
+       if(l===1&&a.downtime)html+=`<div class="down" style="${pos(120,120+a.downtime)}">Maintenance</div>`;
+       for(const j of r.jobs.filter(j=>j.press===l+1))html+=`<span class="wash ink-${j.ink}" style="${pos(j.setup,j.start)}"></span><button class="job ink-${j.ink} ${j.late?'late':''}" data-item="${j.id}" style="${pos(j.start,j.end)}" title="${j.name}" aria-label="${j.name}, press ${j.press}, ${time(j.start)} to ${time(j.end)}, ${values(j)[6]}. Arrow keys move it."><b>${j.rush?'⚡ ':''}${j.name}</b><small>${j.late?'+'+j.late+' min late':'by '+time(j.due)}</small><span class="grip" aria-hidden="true">⋮⋮</span></button>`;
+       html+='<span class="cut" title="Shift ends" style="left:'+pct(480)+'"></span></div></div>';
+     });
+     $('board').innerHTML=html;
+   });
+   function pick(id){
      selected=id;
      const j=r.jobs.find(j=>j.id===id);
-     if(j)$('detail').textContent=j.name+' · Press '+j.line+' · '+time(j.start)+'–'+time(j.end)+' ('+(j.end-j.start)+' min) · Due '+time(j.due)+' · '+values(j)[5];
-     $('rows').innerHTML=r.jobs.map(job=>'<tr class="'+(job.id===id?'selected':'')+'">'+values(job).map((v,i)=>'<td class="'+(i===5?(job.late?'bad':'accent'):'')+'">'+v+'</td>').join('')+'</tr>').join('');
+     $('detail').innerHTML=j?`<b>${j.name}</b> · ${j.ink} ink on press ${j.press} · ${time(j.start)}–${time(j.end)} (${j.end-j.start} min) · Due ${time(j.due)} · <span class="${j.late?'bad':'good'}">${values(j)[6]}</span>`:'<p>Select an order for its details. The dashed line marks the end of the shift at 16:00.</p>';
+     $('board').querySelectorAll('.job').forEach(el=>el.classList.toggle('sel',+el.dataset.item===id));
+     $('deadline')?.remove();
+     if(j)$('board').querySelector(`[data-item="${id}"]`).parentElement.insertAdjacentHTML('beforeend',`<i id="deadline" title="Due" style="left:${pct(j.due)}"></i>`);
+     $('rows').innerHTML=r.jobs.map(job=>`<tr data-row="${job.id}" class="${job.id===id?'selected':''} ink-${job.ink}">`+values(job).map((v,i)=>`<td class="${i===6?(job.late?'bad':'good'):''}">${i?v:'<i></i>'+v}</td>`).join('')+'</tr>').join('');
+     $('rows').querySelectorAll('tr').forEach(tr=>tr.onclick=()=>pick(+tr.dataset.row));
    }
-   focusJob(selected);
-   $('board').querySelectorAll('button').forEach(el=>el.onclick=()=>focusJob(+el.dataset.job));
-   $('balance').onclick=async()=>{
-     $('balance').disabled=true;
-     $('compare').hidden=false;
-     $('compare').textContent='Comparing queue orders…';
-     try{
-       const results=await Promise.all(Object.keys(ruleNames).map(async rule=>{
-         const res=await fetch('./api/tools/schedule_shift',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({arguments:{...a,rule}})});
-         if(!res.ok)throw Error();
-         return {rule,...await res.json()};
-       }));
-       if(iteration!==revision)return;
-       results.sort((x,y)=>x.late-y.late||x.finish-y.finish);
-       const best=results[0];
-       $('compare').innerHTML='<h3>Fewest late orders, then earliest finish</h3>'+results.map(x=>'<p>'+ruleNames[x.rule]+' · '+x.late+' late · '+time(x.finish)+' finish</p>').join('')+(a.rule!==best.rule?'<button id="apply">Apply '+ruleNames[best.rule].toLowerCase()+'</button>':'<p class="accent">The current schedule is a best match.</p>');
-       if($('apply'))$('apply').onclick=()=>change({rule:best.rule});
-     }catch{if(iteration===revision)$('compare').textContent='Could not compare schedules. Try again.'}
-     finally{$('balance').disabled=false}
-   };
- },r=>[['Order','Press','Start','Finish','Due','Status'],...r.jobs.map(values)]);
-
+   pick(selected);
+   $('board').querySelectorAll('.job').forEach(el=>el.onclick=()=>pick(+el.dataset.item));
+   $('balance').disabled=!a.plan&&a.rule==='best';
+   refocus();
+ },r=>[['Order','Press','Setup','Start','Finish','Due','Status','Ink'],...r.jobs.map(j=>[...values(j),j.ink])]);
+$('balance').onclick=()=>update({rule:'best',plan:null});
 </script>
 </body>
 </html>

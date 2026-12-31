@@ -8,82 +8,215 @@
 <link rel="stylesheet" href="./common.css">
 <script src="./common.js"></script>
 <style>
-.split{grid-template-columns:minmax(0,1.8fr) minmax(328px,1fr)}
-#map{background:#e5e7df}
-#map text{fill:#243e42;font-size:14px;font-weight:650;paint-order:stroke;stroke:#ffffffdc;stroke-width:4;stroke-linejoin:round}
-#map .pin{stroke:none;fill:white;font-weight:bold}
-#map .neighborhood{font-size:11px;font-weight:550;fill:#728486;letter-spacing:2px;stroke:none}
-.stop{display:grid;grid-template-columns:28px 1fr auto 62px;gap:12px;align-items:center;padding:13px 18px;border-top:1px solid var(--line)}
-.stop button{padding:4px 8px;font-size:14px}
-.stop small{display:block}
-.num{background:var(--accent);color:var(--on);height:28px;text-align:center;line-height:28px;border-radius:50%;font-weight:650}
-.stop.late .num{background:#bd431f;color:white}
-.controls{grid-template-columns:1fr 1fr;align-items:center;gap:16px 26px}
-.controls .row{grid-column:1/-1}
-@media(max-width:900px){.split{grid-template-columns:1fr}}
-@media(max-width:470px){.stop{padding:12px;gap:8px}.controls{grid-template-columns:1fr}}
+body{
+  --land:light-dark(#fbfaf4,#20292d);--block:light-dark(#ebe9df,#2a353a);--green:light-dark(#cfe3c6,#2c4538);--water:light-dark(#a9d5e6,#1f4a5e);--pin:light-dark(#fff,#151d20);
+}
+.split{grid-template-columns:minmax(0,1fr) 372px}
+.stage{position:relative;background:var(--land)}
+#map{display:block;width:100%;height:auto}
+#map text{font-size:14px;font-weight:620;fill:var(--text);paint-order:stroke;stroke:var(--land);stroke-width:4;stroke-linejoin:round}
+#map .area{font-size:12px;letter-spacing:3px;fill:var(--sub);font-weight:600;opacity:.75;stroke:none}
+#map .n{font-size:12.5px;font-weight:750;stroke:none;fill:var(--c)}
+#map .stopPin{cursor:pointer;color:var(--c)}
+#map .stopPin circle{fill:var(--pin);stroke:var(--c);stroke-width:3;transition:fill .2s}
+#map .stopPin.done circle{fill:var(--c)}
+#map .stopPin.done .n{fill:var(--pin)}
+#map .stopPin.late circle{stroke:var(--bad)}
+#map .stopPin.late.done circle{fill:var(--bad)}
+#map .stopPin.late .n{fill:var(--bad)}
+#map .stopPin.late.done .n{fill:var(--pin)}
+#map .dim{opacity:.16}
+.route{fill:none;stroke:var(--c);stroke-linejoin:round;stroke-linecap:round}
+.van{color:var(--c)}
+.van rect{fill:var(--c);stroke:var(--pin);stroke-width:2.5}
+.van path{fill:var(--pin)}
+.transport{display:grid;grid-template-columns:auto auto minmax(80px,1fr) auto;gap:14px;align-items:center;padding:12px 20px;border-top:1px solid var(--line);background:var(--card)}
+#play{width:42px;height:42px;padding:0;border-radius:50%}
+#clock{font-size:21px;font-weight:680;letter-spacing:-.03em;min-width:62px}
+.controls{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 28px;border-top:1px solid var(--line)}
+.lanes{padding:4px 12px 14px;}
+.vanLane{--c:var(--v0);border-radius:12px;padding:4px 4px 6px}
+.vanLane+.vanLane{border-top:1px solid var(--line);border-radius:0}
+.vanLane>header{all:unset;display:flex;align-items:center;gap:9px;padding:9px 8px 6px;font-size:13px;cursor:pointer}
+.vanLane>header b{font-size:14px}
+.vanLane>header i{width:11px;height:11px;border-radius:4px;background:var(--c)}
+.vanLane>header small{margin-left:auto}
+.load{height:4px;border-radius:4px;background:var(--line);margin:0 8px 6px;overflow:hidden}
+.load i{display:block;height:100%;background:var(--c);transition:width .3s}
+.load.over i{background:var(--bad)}
+.chip{display:grid;grid-template-columns:22px minmax(0,1fr) auto 16px;gap:9px;align-items:center;padding:6px 8px;border-radius:9px;cursor:grab;background:var(--card);font-size:13.5px}
+.chip:hover,.chip.hot{background:var(--tint)}
+.chip .num{height:22px;border-radius:50%;text-align:center;line-height:22px;font-size:11.5px;font-weight:700;background:var(--c);color:var(--pin)}
+.chip.late .num{background:var(--bad)}
+.chip b{font-weight:580;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip time{text-align:right;font-weight:620}
+.chip small{display:block;font-weight:450;font-size:11.5px}
+.chip.late time{color:var(--bad)}
+.none{padding:12px;margin:0 8px;border:1px dashed var(--line);border-radius:9px;font-size:13px}
+#gantt{padding:0 22px 20px;min-width:640px;position:relative}
+.gRow{display:grid;grid-template-columns:62px 1fr;align-items:center;height:42px;font-size:13px;font-weight:600}
+.gTrack{position:relative;height:100%;border-bottom:1px solid var(--line);cursor:pointer}
+.gTrack .road{position:absolute;top:19px;height:3px;background:var(--c);opacity:.45}
+.gTrack .wait{position:absolute;top:13px;height:15px;background:repeating-linear-gradient(135deg,var(--sub) 0 1px,transparent 1px 4px);opacity:.6}
+.gTrack .serve{position:absolute;top:8px;height:25px;border-radius:5px;background:var(--c);color:var(--pin);font-size:11px;font-weight:700;display:grid;place-items:center;min-width:14px;overflow:hidden}
+.gTrack .serve.late{background:var(--bad)}
+.gAxis{height:26px;color:var(--sub);font-weight:500;font-size:12px}
+.gAxis .gTrack{border:0;cursor:default}
+.gAxis span{position:absolute;transform:translateX(-50%)}
+#head{position:absolute;top:22px;bottom:16px;width:2px;background:var(--text);pointer-events:none}
+@media(max-width:1080px){.split{grid-template-columns:1fr}.lanes{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:0 12px}.vanLane+.vanLane{border-top:0}}
+@media(max-width:560px){.controls{grid-template-columns:1fr}.transport{grid-template-columns:auto auto 1fr;padding:10px 14px}.transport #speed{display:none}#map text:not(.n){font-size:20px}#map .n{font-size:16px}}
 </style>
 </head>
 <body data-app="dispatch">
 <header><nav id="nav"></nav></header>
 <main>
 <div class="toolbar">
-  <div><div class="eyebrow">Route 06 / East Yard</div><h1>Morning deliveries</h1><p>Six stops across the Alder River. Reorder the run or optimize for on-time arrivals.</p></div>
-  <div class="actions"><button id="reset">Reset</button><button id="export" disabled>Export CSV</button><button id="opt" class="primary">Optimize route</button></div>
+  <div><div class="eyebrow">East Yard / Tuesday</div><h1>Morning deliveries</h1><p>18 stops, a river and customers who won’t wait. Drag stops between vans, or let the optimizer do it.</p></div>
+  <div class="actions"><button id="reset">Reset</button><button id="export" disabled>Export CSV</button><button id="opt" class="primary">Optimize routes</button></div>
 </div>
 <div role="alert" id="message"></div>
 <div class="stats" aria-live="polite" id="stats"><div>Calculating…</div></div>
-
+<div class="outcome" id="outcome" role="status" hidden></div>
 <div class="split">
-  <section class="panel">
-    <div class="row pad"><h2>Route map</h2><small id="mode"></small></div>
-    <svg viewBox="0 0 640 390" id="map" role="img" aria-label="Schematic delivery route between two river bridges">
-      <defs>
-        <pattern id="grid" width="70" height="48" patternUnits="userSpaceOnUse"><rect width="70" height="48" fill="#fdfdf5"/><rect x="3" y="3" width="64" height="42" rx="5" fill="#e4e7df"/><path d="M36 3v42" stroke="#f7f8f1" stroke-width="3"/></pattern>
-      </defs>
-      <rect width="640" height="390" fill="url(#grid)"/>
-      <path fill="#c3dabf" d="M4 52h62v135H4zM353 342h135v48H353zM143 245h63v42h-63zM493 4h62v89h-62zM74 294h63v92H74z"/>
-      <path d="M-5 339L187 222L271 32M391 400L452 227L645 124" stroke="#fff" fill="none" stroke-width="11"/>
-      <path d="M306 -20Q340 60 320 100T317 216T320 300T338 416" stroke="#a5d5e4" stroke-width="42" fill="none"/>
-      <path d="M272 100H370M270 300H370" stroke="#9daeb1" stroke-width="15"/><path d="M272 100H370M270 300H370" stroke="#fffdf3" stroke-width="10"/>
-      <text x="64" y="139" class="neighborhood">WEST END</text><text x="468" y="253" class="neighborhood">IRONWORKS</text>
-      <g id="route"></g><g id="pins"></g>
-    </svg>
+  <div class="fold"><section class="panel">
+    <div class="stage"><svg viewBox="0 0 1000 600" id="map" role="img" aria-label="City map with delivery routes for each van">
+      <g id="city"></g><g id="routes"></g><g id="pins"></g><g id="vans"></g>
+    </svg></div>
+    <div class="transport"><button id="play" class="primary" aria-label="Play the morning"></button><span id="clock">08:00</span><input id="scrub" type="range" step="0.1" aria-label="Time of day"><select id="speed" aria-label="Playback speed"><option value="6">1×</option><option value="14" selected>2×</option><option value="34">5×</option></select></div>
     <div class="controls pad">
-      <label><span>Departure <output id="departOut"></output></span><input data-field="depart" type="range" min="450" max="540" step="5" data-format="time"></label><label><span>Travel time <output id="trafficOut"></output></span><input data-field="traffic" type="range" min="80" max="180" step="5" data-unit="%"></label>
-      <div class="row"><label><span><input type="checkbox" data-field="closure">Close north bridge</span></label><small>Grid distance · 25 m per unit</small></div>
+      <label><span>Departure <output id="departOut"></output></span><input data-field="depart" type="range" min="450" max="540" step="5" data-format="time"></label>
+      <label><span>Travel time <output id="trafficOut"></output></span><input data-field="traffic" type="range" min="80" max="180" step="5" data-unit="%"></label>
+      <label>Vans on the road<select data-field="vans"><option value="2">2 vans</option><option value="3">3 vans</option><option value="4">4 vans</option><option value="5">5 vans</option></select></label>
+      <label>Bridge closure<select data-field="closure" data-string><option value="none">All bridges open</option><option value="north">North bridge closed</option><option value="central">Central bridge closed</option><option value="south">South bridge closed</option></select></label>
     </div>
   </section>
-  <section class="panel"><div class="row pad"><h2>Stop sequence</h2><small>ETA / deadline</small></div><div id="stops"></div><div class="pad"><p id="summary"></p></div></section>
+  <section class="panel" id="timeline"><div class="row pad" style="padding-bottom:6px"><h2>Timeline</h2><small>Select a point to jump to that moment</small></div><div class="scroll"><div id="gantt"></div></div></section></div>
+  <section class="panel"><div class="row pad" style="padding-bottom:4px"><h2>Van plans</h2><small>Arrival / deadline</small></div><div class="lanes" id="lanes"></div></section>
 </div>
 </main>
 <script>
-
-const update=setup('plan_route','Optimize the route with the north bridge closed and compare arrival times.',
-  {depart:480,traffic:100,closure:false,optimize:false,order:[1,2,3,4,5,6]},
-  (r,a,change)=>{
-    stats([['On time',(6-r.late)+' / 6'],['Distance',r.distanceKm.toFixed(1)+' km'],['Total delay',r.delayMinutes+' min',r.late],['Return to yard',fmtTime(r.finish)]]);
-    $('mode').textContent=a.optimize?'Optimized · 720 routes checked':'Manual sequence';
-    let prev=r.stops[6],path='M'+prev.x+' '+prev.y,pins='';
-    r.stops.forEach((s,i)=>{
-      if(s.bridge)path+=' V'+s.bridge+' H'+s.x+' V'+s.y;
-      else path+=' H'+s.x+' V'+s.y;
-      const color=s.late?'#bd431f':s.id?'#006961':'#203440';
-      pins+='<g transform="translate('+s.x+' '+s.y+')"><circle r="15" fill="'+color+'" stroke="white" stroke-width="3"/><text y="5" text-anchor="middle" class="pin">'+(s.id?i+1:'Y')+'</text><text y="-22" text-anchor="middle">'+s.name+'</text></g>';
-      prev=s;
-    });
-    $('route').innerHTML='<path d="'+path+'" fill="none" stroke="white" stroke-width="9" stroke-linejoin="round"/><path d="'+path+'" fill="none" stroke="#008279" stroke-width="5" stroke-linejoin="round"/><path d="'+path+'" fill="none" stroke="white" stroke-dasharray="3 13" stroke-width="1.6"/>';
-    $('pins').innerHTML=pins+(a.closure?'<circle cx="320" cy="100" r="11" fill="#bd431f"/><path d="M313 100h14" stroke="white" stroke-width="4"/>':'');
-    $('stops').innerHTML=r.stops.slice(0,6).map((s,i)=>'<div class="stop '+(s.late?'late':'')+'"><span class="num">'+(i+1)+'</span><div><b>'+s.name+'</b><small>'+s.service+' min service</small></div><div><b class="'+(s.late?'bad':'accent')+'">'+fmtTime(s.arrival)+'</b><small>by '+fmtTime(s.due)+'</small></div><div>'+[-1,1].map(step=>'<button aria-label="Move '+s.name+(step<0?' up':' down')+'" data-move="'+i+','+step+'" '+(i+step<0||i+step>5?'disabled':'')+'>'+(step<0?'↑':'↓')+'</button>').join('')+'</div></div>').join('');
-    $('stops').querySelectorAll('button').forEach(b=>b.onclick=()=>{
-      const [i,step]=b.dataset.move.split(',').map(Number),order=[...r.order];
-      [order[i],order[i+step]]=[order[i+step],order[i]];
-      change({order,optimize:false});
-    });
-    $('summary').textContent=r.late? r.late+(r.late===1?' late delivery':' late deliveries')+'. Try leaving earlier or changing the order.':'Every stop meets its deadline. The full run takes '+(r.finish-a.depart)+' minutes.';
-  },r=>[['Stop','Arrival','Due','Minutes late','Service minutes'],...r.stops.map(s=>[s.name,fmtTime(s.arrival),s.due?fmtTime(s.due):'',s.late,s.service])]);
-$('opt').onclick=()=>update({optimize:true});
-
+const X=i=>60+80*i,Y=j=>50+70*j;
+const PLAY='M7 4l13 8-13 8z',PAUSE='M8 5v14M16 5v14';
+// The city never changes, so draw it once.
+(function city(){
+  let s='<rect width="1000" height="600" fill="var(--land)"/>';
+  const parks=new Set(['1,2','2,2','8,3','9,3','10,5','0,4','3,5']);
+  for(let i=-1;i<12;i++)for(let j=-1;j<8;j++){
+    const park=parks.has(i+','+j);
+    s+=`<rect x="${X(i)+7}" y="${Y(j)+7}" width="66" height="56" rx="7" fill="var(--${park?'green':'block'})"/>`;
+    if(park)for(let k=0;k<5;k++)s+=`<circle cx="${X(i)+18+(k*29)%50}" cy="${Y(j)+20+(k*17)%32}" r="5" fill="var(--land)" opacity=".5"/>`;
+  }
+  s+='<path d="M494 -20Q524 90 500 180T497 330T508 450T488 630" stroke="var(--water)" stroke-width="56" fill="none"/><path d="M490 -20Q520 90 496 180T493 330T504 450T484 630" stroke="var(--land)" stroke-width="2" stroke-dasharray="14 30" opacity=".35" fill="none"/>';
+  for(const [k,y] of [['north',120],['central',330],['south',470]])
+    s+=`<g data-bridge="${k}"><path d="M458 ${y}H542" stroke="var(--sub)" stroke-width="18"/><path d="M458 ${y}H542" stroke="var(--land)" stroke-width="13"/><g class="shut" hidden><circle cx="500" cy="${y}" r="15" fill="var(--bad)"/><path d="M492 ${y}h16" stroke="white" stroke-width="5"/></g></g>`;
+  s+='<text x="180" y="585" class="area">WEST END</text><text x="800" y="585" class="area">IRONWORKS</text><text x="800" y="28" class="area">UNIVERSITY</text><text x="150" y="28" class="area">ORCHARDS</text>';
+  $('city').innerHTML=s;
+})();
+let plan,now=0,playing=!matchMedia('(prefers-reduced-motion: reduce)').matches,before,first=true,solo=-1,last=0;
+const color=v=>`--c:var(--v${v})`;
+const line=p=>p.map((q,i)=>(i?'L':'M')+q[0]+' '+q[1]).join('');
+const length=(p)=>p.slice(1).reduce((s,q,i)=>s+Math.abs(q[0]-p[i][0])+Math.abs(q[1]-p[i][1]),0);
+// Where a van is at a given minute, and the road it has covered so far.
+function locate(van,t){
+  const trail=[[700,470]];let angle=0;
+  for(const s of van.stops){
+    if(t<=s.left)break;
+    const done=Math.min(1,(t-s.left)/Math.max(1,s.arrival-s.left));
+    let left=done*length(s.path);
+    for(let i=1;i<s.path.length;i++){
+      const [a,b]=[s.path[i-1],s.path[i]],dx=b[0]-a[0],dy=b[1]-a[1],len=Math.abs(dx)+Math.abs(dy);
+      if(!len)continue;
+      if(left<=0)break;
+      angle=Math.atan2(dy,dx)*180/Math.PI;
+      const f=Math.min(1,left/len);
+      trail.push([a[0]+dx*f,a[1]+dy*f]);
+      left-=len;
+    }
+    if(done<1)break;
+  }
+  return {trail,at:trail.at(-1),angle};
+}
+const shift=v=>(v-(plan.vans.length-1)/2)*5;
+function paint(){
+  if(!plan)return;
+  $('clock').textContent=fmtTime(Math.floor(now));
+  $('scrub').value=now;
+  plan.vans.forEach((van,v)=>{
+    if(!van.stops.length)return;
+    const {trail,at,angle}=locate(van,now);
+    $('trail'+v).setAttribute('d',line(trail));
+    $('van'+v).setAttribute('transform',`translate(${at[0]+shift(v)} ${at[1]+shift(v)}) rotate(${angle})`);
+    for(const s of van.stops)if(s.id)$('pin'+s.id).classList.toggle('done',now>=s.start);
+  });
+  const w=$('gantt').querySelector('.gTrack');
+  if(w)$('head').style.left=w.offsetLeft+w.offsetWidth*(now-plan.t0)/(plan.t1-plan.t0)+'px';
+}
+function play(on){
+  playing=on;
+  $('play').innerHTML=icon(on?PAUSE:PLAY);
+  $('play').setAttribute('aria-label',on?'Pause':'Play the morning');
+}
+function frame(ms){
+  const dt=Math.min(.1,(ms-last)/1000);last=ms;
+  if(playing&&plan&&!document.hidden){
+    now=Math.min(plan.t1,now+dt*$('speed').value);
+    if(now>=plan.t1)play(false);
+    paint();
+  }
+  requestAnimationFrame(frame);
+}
+$('play').onclick=()=>{if(!playing&&now>=plan.t1)now=plan.t0;play(!playing);paint()};
+$('scrub').oninput=()=>{play(false);now=+$('scrub').value;paint()};
+function focusVan(v){
+  solo=solo===v?-1:v;
+  document.querySelectorAll('#routes>g,#pins>g,#vans>g').forEach(g=>g.classList.toggle('dim',solo>=0&&+g.dataset.v!==solo));
+}
+const refocus=movable($('lanes'),'y',(id,lane,index)=>{
+  const routes=relocate(plan.routes,id,lane,index);
+  if(JSON.stringify(routes)!==JSON.stringify(plan.routes)){before=null;update({routes,optimize:false})}
+});
+const update=setup('plan_route','Close the central bridge, then replan the morning with three vans. Which stops are at risk?',
+  {depart:480,traffic:100,vans:3,closure:'none',optimize:false,routes:null},
+  (r,a)=>{
+    // Later changes test this plan instead of silently replacing it.
+    a.routes=r.routes;a.optimize=false;
+    const old=plan;
+    plan=r;r.t0=a.depart;r.t1=Math.max(r.finish,a.depart+1);
+    if(old&&(old.t0!==r.t0||now>r.t1)||first)now=r.t0;
+    $('scrub').min=r.t0;$('scrub').max=r.t1;
+    stats([['On time',(r.count-r.late)+' / '+r.count],['Distance',r.distanceKm.toFixed(1)+' km'],['Total delay',r.delayMinutes+' min',r.late],['Run cost',usd(r.costUsd)]]);
+    document.querySelectorAll('[data-bridge]').forEach(g=>g.querySelector('.shut').toggleAttribute('hidden',g.dataset.bridge!==r.closure));
+    const live=r.vans.map((van,v)=>[van,v]).filter(([van])=>van.stops.length);
+    $('routes').innerHTML=live.map(([van,v])=>`<g data-v="${v}" style="${color(v)}" transform="translate(${shift(v)} ${shift(v)})"><path class="route" stroke-width="3" opacity=".4" stroke-dasharray="1 7" d="${van.stops.map(s=>line(s.path)).join('')}"/><path class="route" stroke-width="5" id="trail${v}"/></g>`).join('');
+    $('pins').innerHTML='<g data-v="-1"><rect x="682" y="452" width="36" height="36" rx="9" fill="var(--text)"/><path d="M690 474v-10l10-7 10 7v10z" fill="var(--pin)"/><text x="700" y="508" text-anchor="middle">East Yard</text></g>'+
+      live.flatMap(([van,v])=>van.stops.filter(s=>s.id).map((s,i)=>`<g data-v="${v}" data-pin="${s.id}" id="pin${s.id}" class="stopPin ${s.late?'late':''}" style="${color(v)}" transform="translate(${s.x} ${s.y})"><title>${s.name} · ${fmtTime(s.arrival)} · open ${fmtTime(s.open)}–${fmtTime(s.due)}</title><circle r="13"/><text class="n" y="4.5" text-anchor="middle">${i+1}</text><text y="${s.y>520?-21:30}" text-anchor="${s.x>900?'end':s.x<100?'start':'middle'}" x="${s.x>900?16:s.x<100?-16:0}">${s.name}</text></g>`)).join('');
+    $('vans').innerHTML=live.map(([van,v])=>`<g data-v="${v}" class="van" id="van${v}" style="${color(v)}"><rect x="-14" y="-8.5" width="28" height="17" rx="5"/><path d="M5 -5.5h3a3 3 0 0 1 3 3v5a3 3 0 0 1-3 3h-3z"/></g>`).join('');
+    glide($('lanes'),'[data-item]',()=>{$('lanes').innerHTML=r.vans.map((van,v)=>`<div class="vanLane" data-lane="${v}" style="${color(v)}"><header data-solo="${v}" title="Show only this van"><i></i><b>Van ${v+1}</b><small class="${van.overload?'bad':''}">${van.load} / ${r.capacity} crates${van.stops.length?' · '+van.km.toFixed(1)+' km':''}</small></header><div class="load ${van.overload?'over':''}"><i style="width:${Math.min(100,van.load*100/r.capacity)}%"></i></div><div data-list>`+
+      (van.stops.filter(s=>s.id).map((s,i)=>`<div class="chip ${s.late?'late':''}" data-item="${s.id}" tabindex="0" aria-label="${s.name}, stop ${i+1} on van ${v+1}. Arrow keys move it."><span class="num">${i+1}</span><span><b>${s.name}</b><small>${s.crates} crates${s.start>s.arrival?' · waits '+(s.start-s.arrival)+' min':''}</small></span><time>${fmtTime(s.arrival)}<small>${s.late?s.late+' min late':'by '+fmtTime(s.due)}</small></time><span class="grip" aria-hidden="true">⋮⋮</span></div>`).join('')||'<p class="none">Parked. Drop a stop here to send it out.</p>')+'</div></div>').join('')});
+    const pct=t=>(t-r.t0)*100/(r.t1-r.t0)+'%',box=(a,b)=>`left:${pct(a)};width:calc(${pct(r.t0+b-a)} - 1px)`;
+    let ticks='';for(let t=Math.ceil(r.t0/15)*15;t<=r.t1;t+=15)ticks+=`<span style="left:${pct(t)}">${fmtTime(t)}</span>`;
+    $('gantt').innerHTML=`<div class="gRow gAxis"><div></div><div class="gTrack">${ticks}</div></div>`+live.map(([van,v])=>`<div class="gRow" style="${color(v)}"><span>Van ${v+1}</span><div class="gTrack" data-track>`+van.stops.map((s,i)=>`<i class="road" style="${box(s.left,s.arrival)}"></i>`+(s.start>s.arrival?`<i class="wait" title="Waiting for ${s.name} to open" style="${box(s.arrival,s.start)}"></i>`:'')+(s.id?`<b class="serve ${s.late?'late':''}" title="${s.name} · ${fmtTime(s.start)}–${fmtTime(s.done)}" style="${box(s.start,s.done)}">${i+1}</b>`:'')).join('')+'</div></div>').join('')+'<i id="head"></i>';
+    $('gantt').onclick=e=>{const w=e.target.closest('[data-track]');if(!w)return;const q=w.getBoundingClientRect();play(false);now=r.t0+(r.t1-r.t0)*Math.max(0,Math.min(1,(e.clientX-q.left)/q.width));paint()};
+    $('lanes').querySelectorAll('[data-solo]').forEach(h=>h.onclick=()=>focusVan(+h.dataset.solo));
+    const k=solo;solo=-1;if(k>=0&&r.vans[k]?.stops.length)focusVan(k);
+    $('outcome').hidden=!before;
+    if(before){
+      const b=before.plan,km=b.distanceKm-r.distanceKm,saved=b.costUsd-r.costUsd,same=JSON.stringify(b.routes)===JSON.stringify(r.routes);
+      $('outcome').innerHTML=same?'<span>These routes are already the best the optimizer can find.</span>':`<span><b>Optimized.</b> Late stops ${b.late} → ${r.late}</span><span>${km>=0?km.toFixed(1)+' km shorter':(-km).toFixed(1)+' km longer'}</span><span>${saved>=0?usd(saved)+' cheaper':usd(-saved)+' more'}</span><button id="undo">Undo</button>`;
+      if($('undo'))$('undo').onclick=()=>{const args=before.args;before=null;update(args)};
+      now=r.t0;play(!matchMedia('(prefers-reduced-motion: reduce)').matches);
+      before={...before,shown:true};
+    }
+    first=false;refocus();paint();
+  },r=>[['Van','Stop','Name','Arrival','Service starts','Opens','Due','Minutes late','Crates'],...r.vans.flatMap((van,v)=>van.stops.filter(s=>s.id).map((s,i)=>[v+1,i+1,s.name,fmtTime(s.arrival),fmtTime(s.start),fmtTime(s.open),fmtTime(s.due),s.late,s.crates]))]);
+$('opt').onclick=()=>{before={plan,args:{routes:plan.routes,optimize:false}};update({optimize:true})};
+// Any other change makes the before-and-after comparison stale.
+document.querySelectorAll('[data-field],#reset').forEach(el=>el.addEventListener(el.id?'click':'input',()=>{before=null},true));
+$('map').addEventListener('pointerover',e=>{const id=e.target.closest('[data-pin]')?.dataset.pin;document.querySelectorAll('.chip').forEach(c=>c.classList.toggle('hot',c.dataset.item===id))});
+$('map').addEventListener('click',e=>{const g=e.target.closest('[data-pin]');if(g)focusVan(+g.dataset.v);else if(solo>=0)focusVan(solo)});
+play(playing);requestAnimationFrame(frame);
+addEventListener('resize',paint);
 </script>
 </body>
 </html>

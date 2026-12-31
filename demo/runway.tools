@@ -2,7 +2,7 @@
   {
     "name": "forecast_cash",
     "title": "Forecast cash flow",
-    "description": "Model the next 13 weeks of sample receipts and payments in USD. Delayed receipts move later, including beyond the forecast horizon.",
+    "description": "Model 13 weeks of sample receipts and payments in USD, with a range from 600 simulated quarters. Reports the lowest balance, the chance of dropping below a minimum, the largest affordable purchase in the chosen week and the earliest safe week to buy.",
     "path": "/api/tools/forecast_cash",
     "read_only": true,
     "idempotent": true,
@@ -17,6 +17,20 @@
           "default": 180000,
           "description": "Opening cash USD"
         },
+        "floor": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 150000,
+          "default": 50000,
+          "description": "Minimum cash to keep, USD"
+        },
+        "uncertainty": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 40,
+          "default": 15,
+          "description": "Weekly receipts uncertainty in percent"
+        },
         "sales": {
           "type": "integer",
           "minimum": -30,
@@ -29,14 +43,14 @@
           "minimum": -20,
           "maximum": 30,
           "default": 0,
-          "description": "Operating cost change in percent"
+          "description": "Operating and payroll cost change in percent"
         },
         "delay": {
           "type": "integer",
           "minimum": 0,
           "maximum": 3,
           "default": 0,
-          "description": "Weeks to defer all receipts"
+          "description": "Weeks to defer all receipts. Delayed receipts can fall outside the forecast."
         },
         "purchase": {
           "type": "integer",
@@ -51,6 +65,20 @@
           "maximum": 13,
           "default": 6,
           "description": "Week of purchase"
+        },
+        "hires": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 8,
+          "default": 0,
+          "description": "New employees"
+        },
+        "hireWeek": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 13,
+          "default": 4,
+          "description": "First week new hires are on payroll"
         }
       }
     }

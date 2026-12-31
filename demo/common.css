@@ -16,10 +16,17 @@
   --bad: light-dark(#b3311c, #ff9784);
   --accent: light-dark(#006961, #6de0cc);
   --on: light-dark(white, #16242a);
-  --tint: color-mix(in srgb, var(--accent) 9%, var(--card));
-  --soft: color-mix(in srgb, var(--accent) 20%, var(--card));
+  /* Series colors, checked for color-blind separation in both themes. */
+  --v0: light-dark(#257de0, #338ced);
+  --v1: light-dark(#b86f00, #d28e05);
+  --v2: light-dark(#6a4ce2, #9887ef);
+  --v3: light-dark(#008a17, #0aac23);
+  --v4: light-dark(#d1447f, #e24d8b);
 }
 body {
+  /* Declared here, not on :root, so each app's accent applies. */
+  --tint: color-mix(in srgb, var(--accent) 9%, var(--card));
+  --soft: color-mix(in srgb, var(--accent) 20%, var(--card));
   margin: 0;
   background: var(--bg);
   color: var(--text);
@@ -619,4 +626,102 @@ svg {
   .model #series {
     gap: 10px;
   }
+}
+
+.ico {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vertical-align: -3px;
+}
+.grip {
+  color: var(--sub);
+  cursor: grab;
+  touch-action: none;
+  opacity: 0.55;
+  letter-spacing: -2px;
+  user-select: none;
+}
+.ghost {
+  position: fixed !important;
+  z-index: 50;
+  pointer-events: none;
+  margin: 0 !important;
+  opacity: 0.95;
+  box-shadow: 0 14px 34px #0a172850;
+  rotate: 1.2deg;
+}
+.lifted {
+  opacity: 0.3;
+}
+.moving {
+  cursor: grabbing;
+  user-select: none;
+}
+.dropMarker {
+  display: block;
+  background: var(--accent);
+  border-radius: 3px;
+  pointer-events: none;
+}
+.dropMarker.y {
+  height: 3px;
+  margin: 1px 8px;
+}
+.dropMarker.x {
+  position: absolute;
+  width: 3px;
+  top: 0;
+  bottom: 0;
+  z-index: 5;
+}
+.outcome {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 0 0 18px;
+  padding: 12px 18px;
+  border-radius: 12px;
+  background: var(--tint);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
+  font-size: 14px;
+  animation: arrive 0.35s ease-out;
+}
+.outcome[hidden] {
+  display: none;
+}
+.outcome b {
+  color: var(--accent);
+}
+.outcome button {
+  margin-left: auto;
+  padding: 5px 12px;
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+[hidden] {
+  display: none !important;
+}
+.good {
+  color: light-dark(#15803d, #6adb94);
+}
+.fold {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
 }
