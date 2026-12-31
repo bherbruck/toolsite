@@ -2,7 +2,7 @@
   {
     "name": "read_planner",
     "title": "Read Planner",
-    "description": "Read the saved tasks, dates, status and project members. Lane 0 is Backlog, 1 In progress, 2 Review and 3 Done. Pass a board ID to read another project you joined.",
+    "description": "Read all projects, tasks, assignees, dates, hours, checklists and dependencies. Missing project IDs and main refer to doc.name. Additional projects are in doc.projects. Each depends entry references a predecessor task ID. Lane 0 is Backlog, 1 In progress, 2 Review and 3 Done. Pass a board ID to read another workspace you joined.",
     "path": "/api/tools/read_planner",
     "read_only": true,
     "idempotent": true,
