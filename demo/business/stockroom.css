@@ -1,0 +1,139 @@
+body[data-app='stockroom'] {
+  --tint: color-mix(in srgb, var(--accent) 8%, var(--card));
+  --soft: color-mix(in srgb, var(--accent) 20%, var(--card));
+}
+#stockList {
+  container-type: inline-size;
+}
+#stockList td {
+  min-width: 0;
+}
+#stockList td,
+#stockList th {
+  padding: 14px 12px;
+}
+#stockList td:first-child {
+  min-width: 140px;
+}
+#stockList .actions {
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+}
+#stockList small,
+.banner small,
+#edit small {
+  display: block;
+}
+.banner {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  background: var(--tint);
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid var(--soft);
+  margin-bottom: 16px;
+}
+.banner button {
+  color: var(--accent);
+  border-color: var(--soft);
+}
+.filters label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+}
+#edit .lines {
+  max-height: 42dvh;
+  overflow-y: auto;
+  padding: 0 6px;
+}
+#edit .lines label {
+  align-items: center;
+  grid-template-columns: 1fr 105px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+#edit .lines span {
+  display: block;
+}
+#edit .lines small {
+  font-weight: 450;
+}
+#edit,
+#edit > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#edit .lines input {
+  text-align: right;
+}
+#edit .row > div:last-child {
+  text-align: right;
+}
+.stats strong {
+  overflow-wrap: anywhere;
+}
+@container (max-width:840px) {
+  table,
+  tbody {
+    display: block;
+  }
+  thead {
+    display: none;
+  }
+  #stockList tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 20px;
+    padding: 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  #stockList tr:last-child {
+    border: 0;
+  }
+  #stockList td {
+    display: block;
+    border: none;
+    text-align: left;
+    padding: 0;
+    max-width: 100%;
+  }
+  #stockList td:first-child {
+    width: 100%;
+  }
+  #stockList td:not(:first-child):before {
+    content: attr(data-label);
+    display: block;
+    color: var(--sub);
+    font-size: 12px;
+    margin-bottom: 3px;
+  }
+  #stockList td[data-label='Actions'] {
+    width: 100%;
+  }
+  #stockList td[data-label='Actions']:before {
+    display: none;
+  }
+  #stockList .actions {
+    justify-content: start;
+  }
+  #stockList button {
+    min-height: 40px;
+    flex: 1;
+  }
+}
+@media (max-width: 500px) {
+  .filters input {
+    max-width: 100%;
+  }
+  .stats strong {
+    font-size: 20px;
+  }
+  .toolbar button {
+    flex: auto;
+  }
+}
