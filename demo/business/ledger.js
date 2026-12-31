@@ -154,15 +154,15 @@ function render() {
     sales = invoices || view === 'customers',
     asOf = view === 'balance' || view === 'trial';
   $('screen').innerHTML = `
- <div class="toolbar"><div><div class="eyebrow">Accounting · USD</div><h1>${pages[view]}</h1></div>
- <div class="actions"><button id="export">Export CSV</button><button class="${sales ? '' : 'primary'}" id="add">+ New entry</button>${sales ? '<button class="primary" id="issue">+ New invoice</button>' : ''}</div></div>
+ <div class="toolbar"><div><h1>${pages[view]}</h1></div>
+ <div class="actions"><button id="export" aria-label="Export CSV" title="Export CSV">${glyph('download')}<span>Export CSV</span></button><button class="${sales ? '' : 'primary'}" id="add">+ New entry</button>${sales ? '<button class="primary" id="issue">+ New invoice</button>' : ''}</div></div>
  <section class="stats" id="stats"></section>
  <div class="filters">
- ${sales || journal ? `<input type="search" id="search" aria-label="Search" placeholder="${journal ? 'Search descriptions' : 'Customer or invoice #'}" value="${esc(search)}">` : ''}
+ ${sales || journal ? findField('search', journal ? 'Search descriptions' : 'Customer or invoice #', search) : ''}
  ${
    sales
      ? invoices
-       ? `<select id="status" aria-label="Status">${['All invoices', 'Outstanding', 'Overdue', 'Paid', 'Void'].map((v) => '<option ' + (statusFilter === v ? 'selected' : '') + '>' + v + '</option>').join('')}</select>`
+       ? `<select id="status" aria-label="Status">${['All invoices', 'Outstanding', 'Overdue', 'Next 7 days', 'Later', 'Paid', 'Void'].map((v) => '<option ' + (statusFilter === v ? 'selected' : '') + '>' + v + '</option>').join('')}</select>`
        : ''
      : `${journal ? `<select aria-label="Account" id="filter"><option value="">All accounts</option>${choices(account === '' ? -1 : +account)}</select>` : ''}
  ${asOf ? '' : `<label>From ${dateField(from)}</label>`}<label>${asOf ? 'As of' : 'To'} ${dateField(to)}</label>
@@ -173,19 +173,44 @@ function render() {
   if (sales) {
     const sum = (f) => all.reduce((s, r) => s + (f(r) ? r.open : 0), 0);
     const overdue = sum((r) => r.status === 'Overdue');
-    stats([
-      ['Outstanding', money(sum(() => true))],
-      ['Overdue', money(overdue), !!overdue],
-      ['Due within 7 days', money(sum((r) => r.invoice.due >= day(0) && r.invoice.due <= day(7)))],
-      ['Collected', money(all.reduce((s, r) => s + r.paid, 0))],
+    metrics([
+      ['invoice', 'Outstanding', money(sum(() => true))],
+      ['clock', 'Overdue invoices', all.filter((r) => r.status === 'Overdue').length, !!overdue],
+      [
+        'people',
+        'Customers owing',
+        new Set(all.filter((r) => r.open).map((r) => r.invoice.customer)).size,
+      ],
+      ['done', 'Collected', money(all.reduce((s, r) => s + r.paid, 0))],
     ]);
     $('issue').onclick = () => newInvoice(all);
+    if (invoices) {
+      const buckets = ['Overdue', 'Next 7 days', 'Later'];
+      const outstanding = sum(() => true);
+      if (outstanding) {
+        const parts = buckets.map((label) => ({ label, amount: sum((r) => bucket(r) === label) }));
+        $('stats').insertAdjacentHTML(
+          'afterend',
+          `<section class="collection" aria-label="Expected collections"><div><h2>Balance by due date</h2>
+          <div class="ageBar">${parts.map(({ amount }, index) => `<i class="age${index}" style="width:${(amount / outstanding) * 100}%"></i>`).join('')}</div></div>
+          ${parts.map(({ label, amount }, index) => `<button data-age="${label}" aria-pressed="${statusFilter === label}"><i class="age${index}"></i>${label}<strong>${money(amount)}</strong></button>`).join('')}
+        </section>`,
+        );
+        for (const btn of document.querySelectorAll('[data-age]'))
+          btn.onclick = () => {
+            statusFilter = statusFilter === btn.dataset.age ? 'All invoices' : btn.dataset.age;
+            search = '';
+            render();
+          };
+      }
+    }
   } else {
-    stats([
-      ['Cash balance', money(closing[0])],
-      ['Receivables', money(closing[1])],
-      ['Payables', money(-closing[3] || 0)],
+    metrics([
+      ['wallet', 'Cash balance', money(closing[0])],
+      ['invoice', 'Receivables', money(closing[1])],
+      ['orders', 'Payables', money(-closing[3] || 0)],
       [
+        'chart',
         asOf ? 'Net income to date' : 'Period net income',
         money(pnl(asOf ? closing : activity) || 0),
         pnl(asOf ? closing : activity) < 0,
@@ -223,10 +248,31 @@ function render() {
     };
   }
   $('add').onclick = () => entry();
+  const getters = invoices
+    ? [
+        (r) => r.invoice.number,
+        (r) => r.invoice.customer,
+        (r) => r.invoice.due,
+        (r) => r.status,
+        (r) => r.amount,
+        (r) => r.open,
+      ]
+    : journal
+      ? [
+          (r) => r.date,
+          (r) => r.memo,
+          (r) => accounts[r.debit],
+          (r) => accounts[r.credit],
+          (r) => r.amount,
+        ]
+      : view === 'customers'
+        ? [(r) => r[0], (r) => r[1][0], (r) => r[1][1], (r) => r[1][2], (r) => r[1][3]]
+        : [];
   function table(headers, body, exportRows) {
     $('results').innerHTML =
       `<div class="scroll"><table class="${view}"><thead><tr>${headers.map((h) => '<th>' + h + '</th>').join('')}</tr></thead><tbody>${body}</tbody></table></div>` +
       (body ? '' : '<div class="empty">No matches. Try another filter or add a record.</div>');
+    orderHead(view, $('results'), getters, list);
     $('export').onclick = () => download(view, exportRows);
     $('export').disabled = !body;
   }
@@ -239,19 +285,21 @@ function render() {
           (r) =>
             (statusFilter === 'All invoices' ||
               statusFilter === r.status ||
+              statusFilter === bucket(r) ||
               (statusFilter === 'Outstanding' && r.open)) &&
             match(number(r.invoice.number) + ' ' + r.invoice.customer),
         )
         .sort((a, b) => Number(!a.open) - Number(!b.open) || a.invoice.due.localeCompare(b.invoice.due));
       $('count').textContent = shown.length + ' of ' + all.length + ' invoices';
       if (invoices) {
+        orderRows(view, shown, getters);
         table(
           ['Invoice', 'Customer', 'Due', 'Status', 'Total', 'Balance', ''],
           shown
             .map(
               (r) => `
  <tr><td><button class="link" data-bill="${esc(r.id)}">${number(r.invoice.number)}</button><small>${dateLabel(r.date)}</small></td>
- <td>${esc(r.invoice.customer)}</td><td>${dateLabel(r.invoice.due)}</td>
+ <td><span class="customer">${monogram(r.invoice.customer)}${esc(r.invoice.customer)}</span></td><td data-due>${dateLabel(r.invoice.due)}${r.status === 'Overdue' ? `<small class="bad">${Math.round((Date.parse(day(0)) - Date.parse(r.invoice.due)) / 86400000)}d late</small>` : ''}</td>
  <td><span class="tag ${r.status}">${r.status}</span></td><td>${money(r.amount)}</td>
  <td><b>${money(r.open)}</b></td><td>${r.open ? `<button data-pay="${esc(r.id)}">Record payment</button>` : `<button data-bill="${esc(r.id)}">View</button>`}</td></tr>`,
             )
@@ -287,13 +335,14 @@ function render() {
           groups.set(k, sums);
         }
         const clients = [...groups.entries()].sort((a, b) => b[1][3] - a[1][3]);
+        orderRows(view, clients, getters);
         const headers = ['Customer', 'Current', '1–30 days late', '31+ days late', 'Outstanding'];
         table(
           headers,
           clients
             .map(
               ([name, sums]) =>
-                `<tr><td><button class="link" data-client="${esc(name)}">${esc(name)}</button></td>${sums.map((v) => '<td>' + money(v) + '</td>').join('')}</tr>`,
+                `<tr><td><button class="link" data-client="${esc(name)}">${monogram(name)}${esc(name)}</button></td>${sums.map((v) => '<td>' + money(v) + '</td>').join('')}</tr>`,
             )
             .join(''),
           [headers, ...clients.map(([name, sums]) => [name, ...sums.map((v) => v / 100)])],
@@ -314,6 +363,7 @@ function render() {
         .reverse()
         .sort((a, b) => b.date.localeCompare(a.date));
       $('count').textContent = shown.length + ' of ' + rows.length + ' entries';
+      orderRows(view, shown, getters);
       const label = (r) => (r.reverse ? 'Reversal' : reversed.has(r.id) ? 'Reversed' : '');
       table(
         ['Date', 'Description', 'Debit', 'Credit', 'Amount', ''],
@@ -356,6 +406,9 @@ function render() {
     if (invoices)
       $('status').onchange = (e) => {
         statusFilter = e.target.value;
+        document
+          .querySelectorAll('[data-age]')
+          .forEach((el) => el.setAttribute('aria-pressed', el.dataset.age === statusFilter));
         list();
       };
     if (journal)
@@ -626,8 +679,43 @@ function entry(old, bill) {
     },
   );
 }
+function bucket(r) {
+  if (!r.open) return '';
+  return r.status === 'Overdue' ? 'Overdue' : r.invoice.due <= day(7) ? 'Next 7 days' : 'Later';
+}
+function monogram(name) {
+  const initials = name
+    .trim()
+    .split(/ +/)
+    .slice(0, 2)
+    .map((v) => v[0])
+    .join('')
+    .toUpperCase();
+  return `<span class="initials shade${name.charCodeAt(0) % 4}" aria-hidden="true">${esc(initials)}</span>`;
+}
+findRecords = () => {
+  const { bills, reversed } = ledger(state.doc.rows);
+  return [...bills.values()].map((r) => ({
+    icon: 'invoice',
+    label: number(r.invoice.number) + ' · ' + r.invoice.customer,
+    note: r.status + ' · ' + money(r.amount),
+    keywords: r.invoice.items.map((i) => i.name).join(' '),
+    run: () => detail(r, reversed),
+  }));
+};
+quickActions = () => [
+  {
+    icon: 'invoice',
+    label: 'New invoice',
+    run: () => newInvoice([...ledger(state.doc.rows).bills.values()]),
+  },
+  { icon: 'journal', label: 'New journal entry', run: () => entry() },
+];
 start();
 
+// Keep local selections through live journal refreshes, but never apply
+// pending matches to another workspace or a different opening balance.
+let statementDraft;
 function reconcile(rows) {
   const statements = state.doc.statements || [],
     previous = statements.at(-1);
@@ -640,7 +728,7 @@ function reconcile(rows) {
   const movement = (r) => (r.debit === 0 ? r.amount : -r.amount);
   $('screen').innerHTML = `
  <div class="toolbar"><div><div class="eyebrow">Cash · USD</div><h1>Reconcile</h1></div>
- <button id="export">Export CSV</button></div>
+ <button id="export" aria-label="Export CSV" title="Export CSV">${glyph('download')}<span>Export CSV</span></button></div>
  <p>Check each transaction that appears on your statement. Unchecked entries carry forward.</p>
  <div class="filters"><label>Statement ending ${dateField(earliest > day(0) ? earliest : day(0))}</label>
  <label>Closing balance ${moneyField('close', -5000000000, 5000000000)}</label>
@@ -650,18 +738,25 @@ function reconcile(rows) {
   const ending = document.querySelector('.filters input[type=date]'),
     close = document.querySelector('.filters [name=close]');
   ending.min = earliest;
-  const selected = new Set();
+  if (statementDraft?.board !== state.board || statementDraft?.count !== statements.length) {
+    statementDraft = { board: state.board, count: statements.length, ids: new Set() };
+  }
+  if (statementDraft.date) ending.value = statementDraft.date;
+  if (statementDraft.close) close.value = statementDraft.close;
+  const selected = statementDraft.ids;
   const eligible = () => transactions.filter((r) => r.date <= ending.value);
   function update() {
+    statementDraft.date = ending.value;
+    statementDraft.close = close.value;
     const matches = eligible().filter((r) => selected.has(r.id));
     const movementTotal = matches.reduce((s, r) => s + movement(r), 0);
     const diff = cents(close.value) - opening - movementTotal;
     const ready = close.value !== '' && close.validity.valid && ending.validity.valid;
-    stats([
-      ['Opening balance', money(opening)],
-      ['Net cleared', money(movementTotal)],
-      ['Cleared balance', money(opening + movementTotal)],
-      ['Difference', ready ? money(diff) : '…', ready && diff !== 0],
+    metrics([
+      ['wallet', 'Opening balance', money(opening)],
+      ['checklist', 'Net cleared', money(movementTotal)],
+      ['done', 'Cleared balance', money(opening + movementTotal)],
+      ['bank', 'Difference', ready ? money(diff) : '…', ready && diff !== 0],
     ]);
     $('finish').disabled = !ready || diff !== 0 || !matches.length;
   }

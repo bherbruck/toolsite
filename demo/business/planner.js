@@ -1,9 +1,10 @@
 const lanes = ['Backlog', 'In progress', 'Review', 'Done'],
   colors = ['#8294a6', '#577fe2', '#d7952a', '#219878'],
   priority = ['Low', 'Medium', 'High'];
+const initialAnchor = () => day(matchMedia('(max-width:700px)').matches ? -2 : -6);
 let view = 'board',
   person = '',
-  anchor = day(-6),
+  anchor = initialAnchor(),
   drag;
 const diff = (a, b) => Math.round((Date.parse(a) - Date.parse(b)) / 86400000);
 function seed() {
@@ -58,8 +59,7 @@ function seed() {
 function who(n) {
   const person = state.people.find((p) => p.id === n);
   if (!person) return 'Unassigned';
-  return person.name === 'Member' ||
-    state.people.some((p) => p !== person && p.name === person.name)
+  return person.name === 'Member' || state.people.some((p) => p !== person && p.name === person.name)
     ? person.name + ' #' + person.id
     : person.name;
 }
@@ -111,7 +111,7 @@ function resetFilters() {
 function changeProject(key) {
   project = key;
   resetFilters();
-  anchor = day(-6);
+  anchor = initialAnchor();
 }
 function projectDoc(changes) {
   if (project === 'main') return { ...state.doc, ...changes };
@@ -152,7 +152,9 @@ function editProject(create) {
 function summary(all) {
   const done = all.filter((t) => !pending(t)).length;
   return (
-    '<div class="summary"><div><span>Completed</span><strong>' +
+    '<div class="summary"><div><span>' +
+    glyph('done') +
+    'Completed</span><strong>' +
     done +
     ' / ' +
     all.length +
@@ -170,6 +172,7 @@ function summary(all) {
           '" aria-pressed="' +
           (filter === k) +
           '"><span>' +
+          glyph({ late: 'clock', due: 'date', blocked: 'blocked' }[k]) +
           filters[k][0] +
           '</span><strong class="' +
           (count && k === 'late' ? 'bad' : '') +
@@ -234,29 +237,34 @@ function render() {
   const prior = document.querySelector('.board,.timeline'),
     offset = prior?.scrollLeft || 0,
     top = prior?.scrollTop || 0;
-  $('screen').innerHTML = `<div class="toolbar planner-head">
- <div class="actions">
+  $('projectPicker').innerHTML = `<div class="sectionTitle">Current project</div>
+ <select aria-label="Switch project" id="projects">${options(
+   projects().map((p) => [p.id, p.name]),
+   project,
+ )}</select>
+ <button id="newProject">${glyph('add')}New project</button>`;
+  $('members').innerHTML = `<div class="sectionTitle">Workspace</div>
  <select aria-label="Switch workspace" id="boards">${options(
    state.boards.map((b) => [b.id, b.mine ? 'My workspace' : b.name + ' · #' + b.id]),
    state.board,
  )}</select>
- ${
-   view === 'projects'
-     ? ''
-     : '<select aria-label="Switch project" id="projects">' +
-       options(
-         projects().map((p) => [p.id, p.name]),
-         project,
-       ) +
-       '</select>'
- }
- <button id="newProject">+ Project</button></div>
- <div class="actions"><button id="team">Team · ${state.people.length}</button>${view === 'projects' ? '' : '<button id="export">Export CSV</button>'}</div></div>`;
-  $('boards').onchange = (e) => start(+e.target.value);
+ <button id="team">${glyph('people')}Team (${state.people.length})</button>`;
+  $('screen').innerHTML = '';
+  $('projects').onchange = (e) => {
+    changeProject(e.target.value);
+    toggleSections(false);
+    if (view === 'projects') history.pushState(null, '', '#board');
+    render();
+  };
+  $('boards').onchange = (e) => {
+    toggleSections(false);
+    start(+e.target.value);
+  };
   $('newProject').onclick = () => editProject(true);
   $('team').onclick = team;
   if (view === 'projects') {
     $('screen').insertAdjacentHTML('beforeend', portfolio());
+    $('createProject').onclick = () => editProject(true);
     document.querySelectorAll('[data-project]').forEach(
       (el) =>
         (el.onclick = () => {
@@ -269,26 +277,22 @@ function render() {
   }
   $('screen').insertAdjacentHTML(
     'beforeend',
-    `<div class="toolbar title-row"><div class="actions"><h1>${esc(projectInfo().name)}</h1><button id="rename" aria-label="Rename project" title="Rename project">✎</button></div>
- <button class="primary" id="add">+ New task</button></div>
+    `<div class="toolbar title-row"><div class="actions"><h1>${esc(projectInfo().name)}</h1><button id="rename" aria-label="Rename project" title="Rename project">${glyph('edit')}</button></div>
+ <div class="actions"><button id="export" aria-label="Export CSV" title="Export CSV">${glyph('download')}<span>Export CSV</span></button><button class="primary" id="add">+ New task</button></div></div>
  ${summary(all)}
  <div class="filters">
- <input type="search" id="find" aria-label="Search tasks" placeholder="Search tasks or notes" value="${esc(search)}">
+ ${findField('find', 'Search tasks or notes', search)}
  <select aria-label="Task filter" id="filter">${options(
    Object.entries(filters).map(([k, v]) => [k, v[0]]),
    filter,
  )}</select>
  <select aria-label="Assignee" id="person">${options([['', 'All assignees'], ['none', 'Unassigned'], ...people()], person)}</select>
  ${filter || person || search ? '<button id="clear">Clear filters</button>' : ''}
- <span class="grow"></span><small>${list.length} of ${all.length} tasks</small></div>
+ <span class="grow"></span><small role="status">${list.length} of ${all.length} tasks</small></div>
  ${view === 'gantt' ? '<div class="actions scope"><button id="prev" aria-label="Previous week">←</button><button id="today">Today</button><button id="next" aria-label="Next week">→</button><small>Drag bars to move dates or pull either end to resize.</small></div>' : ''}
  ${{ board: kanban, gantt: timeline, workload, tasks: taskList }[view](list)}
  ${!list.length ? '<p class="empty">' + (all.length ? 'No matching tasks. Clear filters to see the project.' : 'Add your first task with + New task.') + '</p>' : ''}`,
   );
-  $('projects').onchange = (e) => {
-    changeProject(e.target.value);
-    render();
-  };
   $('rename').onclick = () => editProject(false);
   $('export').disabled = !list.length;
   $('export').onclick = () =>
@@ -380,17 +384,42 @@ function render() {
       ['next', 7],
     ])
       $(k).onclick = () => {
-        anchor = n ? plus(anchor, n) : day(-6);
+        anchor = n ? plus(anchor, n) : initialAnchor();
         render();
         document.querySelector('.timeline').scrollLeft = 0;
       };
+  document.querySelectorAll('[data-jump]').forEach(
+    (btn) =>
+      (btn.onclick = () => {
+        const dest = area.querySelector('[data-lane="' + btn.dataset.jump + '"]');
+        area.scrollLeft += dest.getBoundingClientRect().left - area.getBoundingClientRect().left;
+      }),
+  );
   area.onpointerdown = down;
   area.onclick = (e) => {
     if (Date.now() < (down.until || 0)) return;
     const key = e.target.closest('[data-id]')?.dataset.id;
     if (key) edit(byId(key));
   };
-  area.onkeydown = (e) => {
+  area.onkeydown = async (e) => {
+    if (e.target.matches('.card') && e.shiftKey && ['ArrowLeft', 'ArrowRight'].includes(e.key)) {
+      e.preventDefault();
+      if (busy || drag || e.repeat) return;
+      const row = byId(e.target.dataset.id),
+        lane = order()[order().indexOf(row.lane) + (e.key === 'ArrowRight' ? 1 : -1)];
+      if (lane === undefined) return;
+      try {
+        await save({ ...state.doc, rows: state.doc.rows.map((r) => (r === row ? { ...r, lane } : r)) });
+        const card = [...document.querySelectorAll('.board .card')].find(
+          (el) => el.dataset.id === row.id,
+        );
+        (card || document.querySelector('[data-lane="' + lane + '"] header'))?.focus();
+        notice(row.title + ' moved to ' + lanes[lane] + '.');
+      } catch (err) {
+        notice(err.message, true);
+      }
+      return;
+    }
     if (e.target.matches('.lane header') && ['ArrowRight', 'ArrowLeft'].includes(e.key)) {
       e.preventDefault();
       const from = +e.target.parentElement.dataset.lane;
@@ -408,7 +437,7 @@ function render() {
 }
 function portfolio() {
   return (
-    '<h1>Projects</h1><p>Everyone in this workspace shares these projects.</p><div class="portfolio">' +
+    '<div class="toolbar"><h1>Projects</h1><button id="createProject" class="primary">+ New project</button></div><div class="portfolio">' +
     projects()
       .map((p) => {
         const all = state.doc.rows.filter((t) => (t.project || 'main') === p.id);
@@ -435,10 +464,17 @@ function details(t) {
         ) +
         '">Blocked</span>',
     );
-  if (t.hours) labels.push(t.hours + 'h');
+  if (t.hours) labels.push('<span>' + glyph('clock') + t.hours + 'h</span>');
   if (t.checks?.length)
-    labels.push('✓ ' + t.checks.filter((c) => c[0]).length + '/' + t.checks.length);
-  return labels.length ? '<small class="bits">' + labels.join(' · ') + '</small>' : '';
+    labels.push(
+      '<span>' +
+        glyph('checklist') +
+        t.checks.filter((c) => c[0]).length +
+        '/' +
+        t.checks.length +
+        '</span>',
+    );
+  return labels.length ? '<small class="bits">' + labels.join('') + '</small>' : '';
 }
 function workload(list) {
   const groups = [...state.people, { id: null, name: 'Unassigned' }]
@@ -499,7 +535,7 @@ function taskList(list) {
        '</small>'
      : ''
  }</span>
- <span>${esc(who(t.owner))}</span><span>${lanes[t.lane]}</span><span>${priority[t.priority]}</span>
+ <span>${esc(who(t.owner))}</span><span class="stage" style="--color:${colors[t.lane]}">${lanes[t.lane]}</span><span class="priority p${t.priority}">${glyph('flag')}${priority[t.priority]}</span>
  <time class="${late(t) ? 'bad' : ''}">Due ${short(t.end)}</time></button>`,
       )
       .join('') +
@@ -523,7 +559,11 @@ async function moveLane(from, to) {
 }
 function kanban(tasks) {
   return (
-    '<div class="board">' +
+    '<div class="laneJump" aria-label="Jump to column">' +
+    order()
+      .map((i) => `<button data-jump="${i}">${lanes[i]}</button>`)
+      .join('') +
+    '</div><div class="board">' +
     order()
       .map((i) => {
         const label = lanes[i];
@@ -544,26 +584,15 @@ function kanban(tasks) {
           '">+</button></header>' +
           list
             .map(
-              (t) =>
-                '<article class="card" data-id="' +
-                esc(t.id) +
-                '" role="button" tabindex="0"><div class="row"><span class="tag ' +
-                (t.priority === 2 ? 'warn' : '') +
-                '">' +
-                priority[t.priority] +
-                '</span><span class="handle">⠿</span></div><h3>' +
-                esc(t.title) +
-                '</h3>' +
-                details(t) +
-                '<div class="row"><span class="person"><span class="avatar">' +
-                (t.owner ? esc(who(t.owner)[0].toUpperCase()) : '+') +
-                '</span>' +
-                esc(who(t.owner)) +
-                '</span><time class="' +
-                (t.end < day(0) && i !== 3 ? 'bad' : '') +
-                '">' +
-                short(t.end) +
-                '</time></div></article>',
+              (
+                t,
+              ) => `<article class="card" data-id="${esc(t.id)}" aria-keyshortcuts="Shift+ArrowLeft Shift+ArrowRight" role="button" tabindex="0">
+ <div class="row"><span class="priority p${t.priority}">${glyph('flag')}${priority[t.priority]}</span><span class="handle">${glyph('drag')}</span></div>
+ <h3>${esc(t.title)}</h3>
+ ${details(t)}
+ <div class="row"><span class="person" title="${esc(who(t.owner))}"><span class="avatar ${t.owner ? '' : 'nobody'}">${t.owner ? esc(who(t.owner)[0].toUpperCase()) : glyph('user')}</span>${esc(t.owner === state.me ? 'You' : who(t.owner))}</span>
+ <time class="${late(t) ? 'bad' : ''}" datetime="${t.end}">${glyph('date')}${t.end === day(0) ? 'Today' : short(t.end)}</time></div>
+ </article>`,
             )
             .join('') +
           '</section>'
@@ -603,7 +632,9 @@ function timeline(tasks) {
         return (
           '<div class="gantt-row" data-id="' +
           esc(t.id) +
-          '"><button class="task"><i>⠿</i><span>' +
+          '"><button class="task"><i>' +
+          glyph('drag') +
+          '</i><span>' +
           esc(t.title) +
           '</span></button><div class="track" style="width:' +
           days * 38 +
@@ -704,10 +735,7 @@ function edit(t, lane = 0) {
     .join('');
   modal(
     t ? 'Edit task' : 'New task',
-    fields([
-      'Task',
-      '<input name="title" required maxlength="100" value="' + esc(row.title) + '">',
-    ]) +
+    fields(['Task', '<input name="title" required maxlength="100" value="' + esc(row.title) + '">']) +
       '<div class="pair">' +
       fields(
         [
@@ -861,9 +889,7 @@ function edit(t, lane = 0) {
             rows: state.doc.rows
               .filter((r) => r !== t)
               .map((r) =>
-                r.depends?.includes(t.id)
-                  ? { ...r, depends: r.depends.filter((k) => k !== t.id) }
-                  : r,
+                r.depends?.includes(t.id) ? { ...r, depends: r.depends.filter((k) => k !== t.id) } : r,
               ),
           });
           dlg.close();
@@ -973,4 +999,25 @@ async function finish(e) {
 }
 window.addEventListener('pointerup', finish);
 window.addEventListener('pointercancel', finish);
+quickActions = () => [
+  { icon: 'add', label: 'New task', run: () => edit() },
+  { icon: 'projects', label: 'New project', run: () => editProject(true) },
+  { icon: 'people', label: 'Workspace team', run: team },
+];
+findRecords = () =>
+  state.doc.rows.map((t) => {
+    const info = projects().find((p) => p.id === (t.project || 'main'));
+    return {
+      icon: 'tasks',
+      label: t.title,
+      note: info.name + ' · ' + lanes[t.lane] + ' · ' + who(t.owner),
+      keywords: t.note,
+      run: () => {
+        changeProject(info.id);
+        if (view === 'projects') history.pushState(null, '', '#board');
+        render();
+        edit(t);
+      },
+    };
+  });
 restorePage();

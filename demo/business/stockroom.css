@@ -236,3 +236,244 @@ body[data-app='stockroom'] {
     grid-template-columns: 27mm 1fr;
   }
 }
+#stockList .product,
+.itemHead {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  background: none;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+  text-align: left;
+  font-size: 13.5px;
+}
+.product > span {
+  min-width: 0;
+}
+.product:hover b {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.product small {
+  font-weight: 440;
+}
+.productMark {
+  width: 37px;
+  height: 37px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  flex: none;
+  color: var(--swatch);
+  background: color-mix(in srgb, var(--swatch) 10%, var(--card));
+}
+.productMark .glyph {
+  width: 21px;
+  height: 21px;
+  stroke-width: 1.55;
+}
+.swatch-0 {
+  --swatch: light-dark(#a1632f, #ecb889);
+}
+.swatch-1 {
+  --swatch: light-dark(#536dc6, #93a7ff);
+}
+.swatch-2 {
+  --swatch: light-dark(#186e75, #71cbb2);
+}
+.swatch-3 {
+  --swatch: light-dark(#6d579e, #b5a6e3);
+}
+#stockList .historyBtn {
+  padding: 6px;
+  color: var(--sub);
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+}
+#stockList .historyBtn:hover {
+  color: var(--accent);
+  background: var(--tint);
+}
+.itemStats {
+  background: var(--bg);
+  border-radius: 10px;
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 8px;
+  padding: 14px;
+  color: var(--sub);
+  font-size: 12px;
+}
+.itemStats b {
+  display: block;
+  font-size: 20px;
+  color: var(--text);
+}
+.movementLog > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+#stockList .tag {
+  color: var(--good);
+  background: color-mix(in srgb, currentColor 9%, var(--card));
+}
+#stockList .tag.low {
+  color: var(--amber);
+}
+#stockList .tag.warn {
+  color: var(--bad);
+}
+#stockList .tag.ok {
+  background: none;
+  color: var(--text);
+  font-size: 13px;
+  padding-right: 0;
+}
+#stockList th {
+  padding-block: 11px;
+}
+#stockList td:first-child,
+#stockList th:first-child {
+  padding-left: 19px;
+}
+.banner {
+  border-radius: 10px;
+  padding: 12px 17px;
+  background: var(--tint);
+  gap: 13px;
+  color: var(--accent);
+}
+.banner > div {
+  flex: 1;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: 12px;
+}
+.banner b {
+  font-size: 13px;
+}
+.banner > svg {
+  height: 20px;
+  width: 20px;
+}
+.banner button {
+  padding: 7px 10px;
+  background: var(--card);
+  white-space: nowrap;
+}
+.banner button svg {
+  margin-left: 4px;
+  vertical-align: -3px;
+}
+@container (max-width:840px) {
+  #stockList td:first-child {
+    padding-left: 0;
+  }
+  #stockList td:first-child .product {
+    width: 100%;
+    font-size: 14px;
+  }
+  #stockList .historyBtn {
+    flex: 0 0 46px;
+    border-color: var(--field);
+  }
+}
+@media (max-width: 720px) {
+  .toolbar .actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: auto auto 1fr 1fr;
+  }
+  .toolbar .actions button {
+    padding: 9px 6px;
+  }
+  #export span {
+    display: none;
+  }
+  #export .glyph {
+    margin: 0;
+  }
+  .banner {
+    padding: 12px;
+    gap: 9px;
+  }
+  .banner > svg {
+    display: none;
+  }
+  .banner button svg {
+    display: none;
+  }
+  .banner button {
+    font-size: 12px;
+  }
+  .banner small {
+    font-size: 11px;
+  }
+  .banner b {
+    font-size: 12px;
+  }
+}
+@media (max-width: 370px) {
+  .toolbar .actions button {
+    font-size: 11.5px;
+    padding-inline: 5px;
+  }
+  .banner button {
+    width: 100%;
+  }
+}
+
+@container (max-width:560px) {
+  #stockList tr:has([data-label='On hand']) {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 11px 12px;
+  }
+  #stockList tr:has([data-label='On hand']) td:first-child,
+  #stockList td[data-label='Actions'] {
+    grid-column: 1/-1;
+  }
+  #stockList tr:has([data-label='On hand']) td .tag.ok {
+    padding-left: 0;
+  }
+}
+@media (max-width: 720px) {
+  .toolbar .actions:not(:has(#add)) {
+    display: flex;
+    justify-content: flex-end;
+    width: auto;
+  }
+}
+
+#lineMatches:empty {
+  display: none;
+}
+#lineMatches:not(:empty) {
+  margin-top: -10px;
+}
+#modal:has(.lines) {
+  width: min(570px, 94vw);
+  max-width: none;
+}
+#edit .lines {
+  max-height: clamp(150px, 34dvh, 440px);
+}
+@media (max-width: 425px) {
+  #order span {
+    display: none;
+  }
+  .toolbar .actions:has(#add) {
+    grid-template-columns: auto auto 1fr auto;
+  }
+  .toolbar .actions #order {
+    text-transform: capitalize;
+  }
+}

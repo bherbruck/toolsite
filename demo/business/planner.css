@@ -1,14 +1,14 @@
 .board {
   display: grid;
-  grid-template-columns: repeat(4, minmax(235px, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(4, minmax(215px, 1fr));
+  gap: 12px;
   overflow-x: auto;
   align-items: stretch;
   padding-bottom: 12px;
 }
 .lane {
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--line) 42%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--line) 49%, var(--bg));
   padding: 10px;
   min-height: 320px;
   border: 1px solid transparent;
@@ -23,7 +23,7 @@
   background: none;
   padding: 4px 4px 12px;
   font-weight: 650;
-  font-size: 14px;
+  font-size: 13.5px;
 }
 .lane header i {
   border-radius: 50%;
@@ -43,17 +43,18 @@
   background: var(--card);
   border-radius: 10px;
   margin-bottom: 10px;
-  padding: 14px;
+  padding: 13px 14px;
   border: 1px solid var(--line);
-  box-shadow: 0 2px 3px #16204606;
-  touch-action: pan-y;
+  box-shadow: 0 1px 2px #1018280c;
+  touch-action: auto;
 }
 .card:active {
   cursor: grabbing;
 }
 .card h3 {
+  font-size: 14px;
   font-weight: 610;
-  margin: 9px 0 15px;
+  margin: 10px 0 7px;
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
@@ -107,7 +108,7 @@
 .drag-copy {
   position: fixed;
   pointer-events: none;
-  z-index: 5;
+  z-index: 20;
   transform: rotate(3deg);
   box-shadow: 0 12px 30px #0002;
   max-width: 225px;
@@ -226,13 +227,6 @@
   line-height: 30px;
   color: var(--color);
 }
-.planner-head h1 {
-  overflow-wrap: anywhere;
-  max-width: min(700px, 85vw);
-}
-.planner-head select {
-  max-width: 190px;
-}
 @media (max-width: 700px) {
   .board {
     grid-template-columns: repeat(4, 75vw);
@@ -244,7 +238,7 @@
   }
 }
 .title-row {
-  margin: 18px 0 16px;
+  margin: 0 0 22px;
   align-items: center;
 }
 .title-row h1 {
@@ -321,9 +315,6 @@ progress {
 .card h3:has(+ .bits) {
   margin-bottom: 6px;
 }
-.card {
-  touch-action: auto;
-}
 .card:hover {
   border-color: var(--accent);
 }
@@ -349,9 +340,6 @@ progress {
 }
 .portfolio strong {
   font-size: 19px;
-}
-.planner-head:has(+ h1) {
-  margin-bottom: 24px;
 }
 .loads button,
 .register button {
@@ -468,22 +456,14 @@ dialog:has(#checks) {
     max-width: none;
     flex-basis: 100%;
   }
-  .filters select,
-  .planner-head select {
+  .filters select {
     max-width: calc(50% - 6px);
   }
-  .planner-head .actions:first-child,
   .filters select {
     flex: 1 1 auto;
   }
-  .planner-head {
-    gap: 8px;
-  }
-  .planner-head .actions {
-    width: 100%;
-  }
   .title-row {
-    margin: 12px 0;
+    margin: 0 0 16px;
     gap: 8px;
   }
   .title-row h1 {
@@ -494,7 +474,7 @@ dialog:has(#checks) {
     gap: 4px;
   }
   .filters {
-    margin: 12px 0;
+    margin: 0 0 16px;
   }
   .board {
     overscroll-behavior-x: contain;
@@ -503,28 +483,252 @@ dialog:has(#checks) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
-@media (max-width: 700px) {
-  .planner-head {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+
+#rename {
+  padding: 6px;
+  box-shadow: none;
+}
+#rename:hover {
+  background: var(--soft);
+}
+
+.summary > * {
+  gap: 8px;
+  padding: 16px 20px;
+  box-shadow: none;
+}
+.summary span {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+}
+.summary span .glyph {
+  width: 16px;
+  height: 16px;
+  color: var(--accent);
+}
+.summary button[data-filter='late'] .glyph {
+  color: var(--bad);
+}
+.summary button[data-filter='blocked'] .glyph {
+  color: var(--amber);
+}
+.summary button[data-filter='due'] .glyph {
+  color: light-dark(#3568ce, #8eafff);
+}
+.summary progress {
+  border: none;
+  background: var(--line);
+  border-radius: 5px;
+  height: 4px;
+  bottom: 9px;
+  left: 20px;
+  width: calc(100% - 40px);
+}
+progress::-webkit-progress-bar {
+  background: var(--line);
+  border-radius: 4px;
+}
+progress::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: 4px;
+}
+.summary strong {
+  font-size: 23px;
+  font-weight: 620;
+}
+#projectPicker {
+  display: grid;
+  gap: 3px;
+}
+.priority,
+.bits > span,
+.card time {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.card .glyph,
+.bits .glyph {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.card .handle .glyph {
+  width: 17px;
+  height: 17px;
+}
+.priority {
+  font-size: 11.5px;
+  font-weight: 570;
+}
+.priority.p2 {
+  color: var(--bad);
+}
+.priority.p1 {
+  color: var(--amber);
+}
+.priority.p0 {
+  color: var(--sub);
+}
+.priority svg {
+  fill: color-mix(in srgb, currentColor 15%, transparent);
+}
+.card .row:last-child {
+  margin-top: 13px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.card .person {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 62%;
+}
+.card .avatar {
+  margin-right: 0;
+  width: 22px;
+  height: 22px;
+  flex: none;
+}
+.avatar.nobody {
+  color: var(--muted);
+  background: var(--bg);
+  border: 1px dashed var(--field);
+}
+.bits,
+.register .bits,
+.loads .bits {
+  font-size: 12px;
+  display: flex;
+  gap: 11px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.bits .tag {
+  padding: 2px 5px;
+  font-size: 11px;
+}
+.card .bits {
+  margin: 8px 0 0;
+}
+.lane header small {
+  background: var(--card);
+  border-radius: 6px;
+  padding: 1px 6px;
+  color: var(--sub);
+  font-weight: 570;
+}
+.lane header button {
+  box-shadow: none;
+  line-height: 24px;
+  padding: 0 6px;
+  color: var(--sub);
+}
+.lane header button:hover {
+  background: var(--card);
+  color: var(--accent);
+}
+.laneJump {
+  display: none;
+}
+@media (max-width: 740px) {
+  #export span {
+    display: none;
   }
-  .planner-head .actions {
-    display: contents;
+  #export .glyph {
+    margin: 0;
   }
-  .planner-head select {
-    grid-row: 1;
-    grid-column: 1/-1;
-    max-width: calc(50% - 4px);
-    width: 100%;
-    text-overflow: ellipsis;
+  .summary > * {
+    gap: 5px;
+    padding: 11px 13px;
   }
-  .planner-head #projects {
-    justify-self: end;
+  .summary strong {
+    font-size: 20px;
   }
-  .planner-head button {
-    padding-inline: 4px;
+  .summary progress {
+    bottom: 5px;
+    left: 13px;
+    width: calc(100% - 26px);
+    height: 3px;
   }
+  .summary span {
+    font-size: 12px;
+  }
+  .filters .grow,
   .filters small {
     display: none;
   }
+  .laneJump {
+    display: flex;
+    gap: 5px;
+    justify-content: space-between;
+    margin: 15px 0 10px;
+  }
+  .laneJump button {
+    font-size: 12px;
+    padding: 7px 4px;
+    flex: auto;
+    font-weight: 550;
+  }
+  .board {
+    grid-template-columns: repeat(4, 81vw);
+    gap: 10px;
+  }
+  .card .handle {
+    padding: 11px;
+  }
+  .card .handle .glyph {
+    height: 20px;
+    width: 20px;
+  }
+  .card .row:first-child {
+    height: 24px;
+  }
+  .card h3 {
+    font-size: 15px;
+  }
+  .lane header button {
+    line-height: 30px;
+    padding: 0 9px;
+  }
+  .title-row h1 {
+    max-width: min(48vw, 360px);
+  }
+}
+@media (max-width: 375px) {
+  .laneJump button {
+    font-size: 11px;
+  }
+  .title-row h1 {
+    font-size: 20px;
+  }
+}
+
+.stage {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 530;
+}
+.stage:before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  background: var(--color);
+  border-radius: 50%;
+}
+.register .priority .glyph {
+  width: 14px;
+  height: 14px;
+}
+.gantt-row .task i {
+  display: inline-flex;
+  align-items: center;
+}
+.gantt-row .task i .glyph {
+  width: 14px;
 }

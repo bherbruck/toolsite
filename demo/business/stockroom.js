@@ -127,29 +127,33 @@ function render() {
           'Cancellation',
         ];
   $('screen').innerHTML = `
- <div class="toolbar"><div><div class="eyebrow">Warehouse 01</div><h1>${title}</h1></div>
- <div class="actions"><button id="export">Export CSV</button>${stock ? '<button id="count">Cycle count</button>' : ''}${mode !== 'events' ? `<button class="${purchasing ? 'primary' : ''}" id="order">+ Purchase order</button>` : ''}${stock ? '<button class="primary" id="add">+ New item</button>' : ''}</div></div>
+ <div class="toolbar"><div><h1>${title}</h1></div>
+ <div class="actions"><button id="export" aria-label="Export CSV" title="Export CSV">${glyph('download')}<span>Export CSV</span></button>${stock ? '<button id="count">Cycle count</button>' : ''}${mode !== 'events' ? `<button class="${purchasing ? 'primary' : ''}" id="order" aria-label="New purchase order">+ <span>Purchase </span>order</button>` : ''}${stock ? '<button class="primary" id="add">+ New item</button>' : ''}</div></div>
  <section class="stats" id="stats"></section>
  <div class="filters">
- <input type="search" id="query" aria-label="Search records" placeholder="${stock ? 'Find item, SKU or bin' : purchasing ? 'Order, supplier or SKU' : 'Item, SKU or reference'}">
+ ${findField('query', stock ? 'Find item, SKU or bin' : purchasing ? 'Order, supplier or SKU' : 'Item, SKU or reference')}
  <select id="status" aria-label="Filter records">${choices(filters, statusFilter)}</select>
  ${mode === 'events' ? `<label>From <input type="date" id="from" value="${fromDate}"></label><label>To <input type="date" id="to" value="${toDate}"></label>` : ''}
  <span class="grow"></span><small id="resultCount" role="status"></small>
  </div>
  <div id="callout"></div><section class="panel" id="stockList"></section>`;
   if (stock)
-    stats([
-      ['Stock value', money(sum(all, (i) => i.qty * i.cost))],
-      ['Units on hand', sum(all, (i) => i.qty).toLocaleString()],
-      ['Reorder now', toBuy.length + ' SKUs', toBuy.length > 0],
-      ['Inbound units', sum(all, (i) => i.inbound).toLocaleString()],
+    metrics([
+      ['wallet', 'Stock value', money(sum(all, (i) => i.qty * i.cost))],
+      ['box', 'Units on hand', sum(all, (i) => i.qty).toLocaleString()],
+      ['warn', 'Reorder now', toBuy.length + ' SKUs', toBuy.length > 0],
+      ['truck', 'Inbound units', sum(all, (i) => i.inbound).toLocaleString()],
     ]);
   if (purchasing)
-    stats([
-      ['Outstanding value', money(sum(open, (o) => sum(o.lines, (l) => l.open * l.item.cost)))],
-      ['Open orders', open.length],
-      ['Overdue', late.length, late.length > 0],
-      ['Inbound units', sum(all, (i) => i.inbound)],
+    metrics([
+      [
+        'wallet',
+        'Outstanding value',
+        money(sum(open, (o) => sum(o.lines, (l) => l.open * l.item.cost))),
+      ],
+      ['orders', 'Open orders', open.length],
+      ['clock', 'Overdue', late.length, late.length > 0],
+      ['truck', 'Inbound units', sum(all, (i) => i.inbound)],
     ]);
   $('query').value = filter;
   $('query').oninput = (e) => {
@@ -172,6 +176,24 @@ function render() {
   }
   if (stock) $('add').onclick = () => adjust();
   if ($('order')) $('order').onclick = () => purchase(all, orders, []);
+  const sorters = stock
+    ? [(r) => r.name, (r) => r.qty, (r) => r.min, (r) => r.inbound, (r) => r.cost, (r) => r.qty * r.cost]
+    : purchasing
+      ? [
+          (r) => r.po,
+          (r) => r.due,
+          (r) => r.status,
+          (r) => r.received,
+          (r) => sum(r.lines, (l) => l.units * l.item.cost),
+        ]
+      : [
+          (r) => r.item.name,
+          (r) => r.date,
+          (r) => r.type,
+          (r) => r.po || r.memo || '',
+          (r) => r.qty,
+          (r) => r.balance,
+        ];
   function list() {
     $('callout').innerHTML = '';
     const bind = (attr, fn) =>
@@ -179,6 +201,7 @@ function render() {
         .querySelectorAll('[data-' + attr + ']')
         .forEach((el) => (el.onclick = () => fn(el.dataset[attr])));
     function table(rows, heads, columns, filename, headers, convert) {
+      orderRows(mode, rows, sorters);
       $('stockList').innerHTML = rows.length
         ? `<table><thead><tr>${heads.map((h) => `<th>${h}</th>`).join('')}</tr></thead>
  <tbody>${rows
@@ -190,6 +213,7 @@ function render() {
    )
    .join('')}</tbody></table>`
         : `<p class="empty">${purchasing && !orders.length ? 'No purchase orders yet. Use + Purchase order to record incoming stock.' : 'No matches. Try a different search or filter.'}</p>`;
+      orderHead(mode, $('stockList'), sorters, list);
       $('resultCount').textContent =
         rows.length + ' ' + (stock ? 'items' : purchasing ? 'orders' : 'entries');
       $('export').disabled = !rows.length;
@@ -205,7 +229,7 @@ function render() {
       const needed = shown.filter((i) => i.suggest);
       if (needed.length) {
         $('callout').innerHTML =
-          `<div class="banner"><div><b>${needed.length} ${needed.length === 1 ? 'item needs' : 'items need'} replenishment</b><small>Suggested order · ${sum(needed, (i) => i.suggest)} units · ${money(sum(needed, (i) => i.suggest * i.cost))}</small></div><button id="reorder">Review order →</button></div>`;
+          `<div class="banner">${glyph('truck')}<div><b>${needed.length} ${needed.length === 1 ? 'item needs' : 'items need'} replenishment</b><small>Suggested order · ${sum(needed, (i) => i.suggest)} units · ${money(sum(needed, (i) => i.suggest * i.cost))}</small></div><button id="reorder">Review order ${glyph('arrow')}</button></div>`;
         $('reorder').onclick = () => purchase(all, orders, needed);
       }
       $('count').disabled = !shown.length;
@@ -214,13 +238,13 @@ function render() {
         shown,
         ['Item / Bin', 'On hand', 'Reorder at', 'Inbound', 'Unit cost', 'Value', 'Actions'],
         (i) => [
-          itemLabel(i),
-          `<span class="tag ${i.qty <= i.min ? 'warn' : ''}">${i.qty}${!i.qty ? ' · Out' : i.qty <= i.min ? ' · Low' : ''}</span>`,
+          `<button class="product" data-product="${esc(i.sku)}">${productMark(i)}<span>${itemLabel(i)}</span></button>`,
+          `<span class="tag ${!i.qty ? 'warn' : i.qty <= i.min ? 'low' : 'ok'}">${i.qty}${!i.qty ? ' · Out' : i.qty <= i.min ? ' · Low' : ''}</span>`,
           i.min,
           i.inbound || '—',
           money(i.cost),
           money(i.qty * i.cost),
-          `<div class="actions"><button data-move="${esc(i.sku)}">Adjust</button><button data-history="${esc(i.sku)}">History</button></div>`,
+          `<div class="actions"><button data-move="${esc(i.sku)}">Adjust</button><button class="historyBtn" title="Movement history" aria-label="History for ${esc(i.name)}" data-history="${esc(i.sku)}">${glyph('history')}</button></div>`,
         ],
         'inventory',
         [
@@ -248,6 +272,7 @@ function render() {
           ],
         ],
       );
+      bind('product', (sku) => product(items.get(sku)));
       bind('move', (sku) => adjust(items.get(sku)));
       bind('history', (sku) => (location.hash = 'events?q=' + encodeURIComponent(sku)));
     } else if (purchasing) {
@@ -311,11 +336,11 @@ function render() {
           (!fromDate || e.date >= fromDate) &&
           (!toDate || e.date <= toDate),
       );
-      stats([
-        ['Movements', shown.length],
-        ['Units in', sum(shown, (e) => Math.max(0, e.qty))],
-        ['Units out', sum(shown, (e) => Math.max(0, -e.qty))],
-        ['Net change', signed(sum(shown, (e) => e.qty))],
+      metrics([
+        ['history', 'Movements', shown.length],
+        ['add', 'Units in', sum(shown, (e) => Math.max(0, e.qty))],
+        ['orders', 'Units out', sum(shown, (e) => Math.max(0, -e.qty))],
+        ['chart', 'Net change', signed(sum(shown, (e) => e.qty))],
       ]);
       table(
         shown,
@@ -342,6 +367,34 @@ function lines(items, amount, max = () => 1000000) {
   return `<div class="lines">${items.map((i, k) => `<label><span>${itemLabel(i)}<small>${i.qty} in stock · ${money(i.cost)} each</small></span><input aria-label="${esc(i.sku)} units" type="number" step="1" min="0" max="${max(i)}" value="${amount(i)}" name="qty${k}" placeholder="—"></label>`).join('')}</div>`;
 }
 function summary(items, calc) {
+  if (items.length > 5) {
+    const container = form.querySelector('.lines');
+    container.insertAdjacentHTML(
+      'beforebegin',
+      '<input id="lineSearch" aria-label="Find a line" type="search" placeholder="Find item, SKU or bin"><small id="lineMatches" role="status"></small>',
+    );
+    const rows = [...container.children];
+    $('lineSearch').oninput = (e) => {
+      const q = e.target.value.toLowerCase().trim();
+      rows.forEach((row, i) => {
+        const item = items[i];
+        row.hidden = ![item.name, item.sku, item.bin].join(' ').toLowerCase().includes(q);
+      });
+      const count = rows.filter((row) => !row.hidden).length;
+      $('lineMatches').textContent = q
+        ? count + ' of ' + rows.length + ' shown. Totals include hidden lines.'
+        : '';
+      container.scrollTop = 0;
+    };
+    $('lineSearch').onkeydown = (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const target = container.querySelector('label:not([hidden]) input');
+        target?.focus();
+        target?.select();
+      }
+    };
+  }
   const update = () => {
     const values = getForm(form);
     $('summary').textContent = calc(items.map((i, k) => [i, values['qty' + k]]));
@@ -511,6 +564,8 @@ function adjust(item, direction = 1, sku = '') {
           cost: Math.round(Number(f.cost) * 100),
         };
     if (item && item.qty + row.qty < 0) throw Error('Only ' + item.qty + ' units are available.');
+    if (item && !row.memo) throw Error('Add a reason or reference.');
+    if (!item && (!row.name || !row.bin || !row.sku)) throw Error('Enter an item name, SKU and bin.');
     if (!item && state.doc.rows.some((r) => r.sku === row.sku)) throw Error('That SKU already exists.');
     await append([row]);
     if (!item) {
@@ -522,4 +577,72 @@ function adjust(item, direction = 1, sku = '') {
   if (item) form.elements.direction.value = String(direction);
   else form.elements.sku.value = sku;
 }
+
+// Stock cards use a product symbol, with a generic package for custom SKUs.
+const productShapes = {
+  'LT-200': 'M6 20h12m-6 0V11M4 11h16L16 4H8zM9 5l-2 6m10 0v4',
+  'SB-112': 'M3 4h18v3H6v14H3zM6 18 17 7m-5 0-6 6',
+  'CL-010': 'M7 10a5 5 0 1 1 10 0v6a5 5 0 1 1-10 0v-5m3 2v3a2 2 0 0 0 4 0V9a2 2 0 1 0-4 0',
+  'LB-100': 'M4 8h16v12H4zM3 4h18v4H3zM9 12h6v3H9z',
+  'TR-204': 'M3 7l3-3h12l3 3v10l-3 3H6l-3-3zM6 8h12v8H6z',
+  'PL-205': 'M3 5h18v14H3zM6 8h12v8H6zM12 8v8',
+  'CB-810': 'M4 5h6v5H4zM6 2v3m2-3v3m-1 5v5a5 5 0 0 0 10 0v-5m-2 0h4V6h-4zM17 3v3',
+  'WH-701': 'M8 4h8v6H8zM12 10v6a4 4 0 0 0 8 0v-2M12 7v.1',
+};
+function productMark(item) {
+  const path = Object.hasOwn(productShapes, item.sku) ? productShapes[item.sku] : workIcons.box;
+  return `<span class="productMark swatch-${item.sku.charCodeAt(0) % 4}"><svg aria-hidden="true" class="glyph" viewBox="0 0 24 24"><path d="${path}"/></svg></span>`;
+}
+function product(i) {
+  const { events, all, orders } = inventory();
+  const recent = events.filter((r) => r.sku === i.sku);
+  modal(
+    i.name,
+    `<div class="itemHead">${productMark(i)}<div><b>${esc(i.sku)} · Bin ${esc(i.bin)}</b><p>${money(i.cost)} per unit · ${money(i.qty * i.cost)} in stock</p></div></div>
+ <div class="itemStats"><div>On hand<b>${i.qty}</b></div><div>Inbound<b>${i.inbound}</b></div><div>Reorder at<b>${i.min}</b></div></div>
+ ${i.suggest ? `<button id="buySku" type="button">Order ${i.suggest} units · ${money(i.suggest * i.cost)}</button>` : ''}
+ <div class="row"><h3>Recent activity</h3><a href="#events?q=${esc(encodeURIComponent(i.sku))}" id="allMoves">Full history</a></div>
+ <div class="movementLog">${recent
+   .slice(0, 5)
+   .map(
+     (r) =>
+       `<div><span>${esc(r.type)}<small>${short(r.date)} · ${esc(r.memo || r.po || 'Opening count')}</small></span><b>${signed(r.qty)}</b></div>`,
+   )
+   .join('')}</div>`,
+    'Done',
+    () => {},
+    '<button type="button" id="receiveOne">Receive stock</button><button type="button" id="issueOne">Issue stock</button>',
+  );
+  $('allMoves').onclick = () => dlg.close();
+  $('receiveOne').onclick = () => adjust(i);
+  $('issueOne').disabled = !i.qty;
+  $('issueOne').onclick = () => adjust(i, -1);
+  if ($('buySku')) $('buySku').onclick = () => purchase(all, orders, [i]);
+}
+findRecords = () => {
+  const { all, orders } = inventory();
+  return [
+    ...all.map((i) => ({
+      label: i.name,
+      icon: 'box',
+      note: `${i.sku} · Bin ${i.bin} · ${i.qty} in stock`,
+      run: () => product(i),
+    })),
+    ...orders.map((o) => ({
+      label: o.po,
+      icon: 'orders',
+      note: o.supplier + ' · ' + o.status,
+      run: () => details(o),
+    })),
+  ];
+};
+quickActions = () => {
+  const { all, orders } = inventory();
+  return [
+    { label: 'New item', icon: 'add', run: () => adjust() },
+    { label: 'New purchase order', icon: 'orders', run: () => purchase(all, orders, []) },
+    { label: 'Cycle count', icon: 'checklist', run: () => countStock(all) },
+  ];
+};
+
 start();

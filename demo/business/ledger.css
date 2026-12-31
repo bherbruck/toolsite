@@ -255,3 +255,168 @@ label.cash-row {
 #history h2 {
   margin: 24px 0 12px;
 }
+.collection {
+  background: var(--card);
+  border-radius: 12px;
+  padding: 15px clamp(12px, 1.6vw, 28px);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  display: grid;
+  grid-template-columns: minmax(140px, 1fr) repeat(3, auto);
+  align-items: center;
+  gap: clamp(12px, 1.7vw, 24px);
+  margin-top: -12px;
+  margin-bottom: 25px;
+}
+.collection h2 {
+  font-size: 13px;
+  font-weight: 570;
+  letter-spacing: -0.012em;
+  margin-bottom: 10px;
+}
+.ageBar {
+  display: flex;
+  gap: 2px;
+  border-radius: 5px;
+  height: 8px;
+  overflow: hidden;
+  margin-right: 2.2vw;
+}
+.age0 {
+  background: light-dark(#dd6375, #ff97a4);
+}
+.age1 {
+  background: light-dark(#e4ac47, #ffcb6c);
+}
+.age2 {
+  background: light-dark(#2b9d87, #52cdac);
+}
+.collection button {
+  color: var(--sub);
+  font-size: 12px;
+  font-weight: 500;
+  box-shadow: none;
+  border-color: transparent;
+  padding: 8px 12px;
+}
+.collection button:hover,
+.collection button[aria-pressed='true'] {
+  background: var(--tint);
+  border-color: var(--soft);
+}
+.collection button strong {
+  color: var(--text);
+  margin-left: 7px;
+  font-size: 13px;
+}
+.collection button i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  margin-right: 6px;
+}
+.customer,
+.customers button.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.initials {
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: color-mix(in srgb, currentColor 11%, var(--card));
+  border-radius: 50%;
+  font-size: 11px;
+  height: 31px;
+  width: 31px;
+  letter-spacing: -0.02em;
+  color: var(--accent);
+  font-weight: 630;
+}
+.shade0 {
+  color: light-dark(#4259af, #a6b8ff);
+}
+.shade1 {
+  color: light-dark(#8449aa, #cb9bff);
+}
+.shade2 {
+  color: light-dark(#9d5f24, #f9ba7f);
+}
+.invoices .tag:before {
+  content: '';
+  display: block;
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  border-radius: 50%;
+  opacity: 0.85;
+}
+.invoices .tag.Unpaid,
+.invoices .tag.Partial {
+  background: color-mix(in srgb, var(--amber) 10%, var(--card));
+  color: var(--amber);
+}
+.invoices td[data-due] small {
+  font-size: 11px;
+}
+@container (max-width:920px) {
+  .collection button strong {
+    display: block;
+    margin: 5px 0 0;
+  }
+  .collection {
+    gap: 10px;
+  }
+  .collection button {
+    padding: 6px;
+  }
+}
+@container (max-width:700px) {
+  .collection {
+    grid-template-columns: repeat(3, 1fr);
+    margin: -6px 0 12px;
+    gap: 7px;
+    padding: 13px;
+  }
+  .collection > div {
+    grid-column: 1/-1;
+  }
+  .ageBar {
+    margin: 0;
+  }
+  .collection button {
+    font-size: 11.5px;
+    padding: 5px 2px;
+  }
+  .collection button strong {
+    font-size: 12px;
+  }
+  .collection button i {
+    margin-right: 4px;
+  }
+  .collection h2 {
+    font-size: 12px;
+    margin-bottom: 7px;
+  }
+  .invoices .initials {
+    display: none;
+  }
+  .filters small#count {
+    text-align: right;
+  }
+}
+@media (max-width: 370px) {
+  #export span {
+    display: none;
+  }
+  #export .glyph {
+    margin-right: 0;
+  }
+  .collection button {
+    font-size: 11px;
+  }
+}
