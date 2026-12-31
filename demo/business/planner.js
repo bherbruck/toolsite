@@ -76,7 +76,7 @@ function render() {
     options([['', 'All assignees'], ['none', 'Unassigned'], ...people()], person) +
     '</select><span class="grow"></span>' +
     (view === 'board'
-      ? '<small>Drag cards to move them. Select a card to edit.</small>'
+      ? '<small>Drag cards or columns. Select a task to edit.</small>'
       : '<button id="prev" aria-label="Previous week">←</button><button id="today">Today</button><button id="next" aria-label="Next week">→</button>') +
     '</div>' +
     (view === 'board' ? kanban(list) : timeline(list));
@@ -120,21 +120,46 @@ function render() {
     if (key) edit(byId(key));
   };
   area.onkeydown = (e) => {
+    if (e.target.matches('.lane header') && ['ArrowRight', 'ArrowLeft'].includes(e.key)) {
+      e.preventDefault();
+      const from = +e.target.parentElement.dataset.lane;
+      const to = order()[order().indexOf(from) + (e.key === 'ArrowRight' ? 1 : -1)];
+      if (to !== undefined)
+        moveLane(from, to).then(() =>
+          document.querySelector('[data-lane="' + from + '"] header')?.focus(),
+        );
+    }
     if (e.key === 'Enter' && e.target.classList.contains('card')) edit(byId(e.target.dataset.id));
   };
+}
+const order = () => state.doc.order || [0, 1, 2, 3];
+async function moveLane(from, to) {
+  const next = [...order()];
+  const target = next.indexOf(to);
+  next.splice(next.indexOf(from), 1);
+  next.splice(target, 0, from);
+  try {
+    if (from !== to) await save({ ...state.doc, order: next });
+    else render();
+  } catch (e) {
+    render();
+    notice(e.message, true);
+  }
+  resume();
 }
 function kanban(tasks) {
   return (
     '<div class="board">' +
-    lanes
-      .map((label, i) => {
+    order()
+      .map((i) => {
+        const label = lanes[i];
         const list = tasks.filter((t) => t.lane === i);
         return (
           '<section class="lane" data-lane="' +
           i +
           '" style="--color:' +
           colors[i] +
-          '"><header><i></i>' +
+          '"><header tabindex="0" title="Drag or use the left and right arrow keys to reorder"><i></i>' +
           label +
           ' <small>' +
           list.length +
@@ -357,17 +382,20 @@ function edit(t, lane = 0) {
     };
 }
 function down(e) {
-  const item = e.target.closest('[data-id]'),
+  if (e.target.closest('button[data-add]')) return;
+  const column = e.target.closest('.lane header')?.parentElement;
+  const item = column || e.target.closest('[data-id]'),
     bar = e.target.closest('.bar');
   if (!item || e.button !== 0 || busy || drag) return;
   if (!bar && view === 'gantt' && !e.target.closest('i')) return;
-  if (!bar && e.pointerType === 'touch' && !e.target.closest('.handle,i')) return;
+  if (!column && !bar && e.pointerType === 'touch' && !e.target.closest('.handle,i')) return;
   interacting = true;
   drag = {
     item,
     bar,
     area: e.currentTarget,
-    task: byId(item.dataset.id),
+    column,
+    task: column ? null : byId(item.dataset.id),
     edge: e.target.dataset.edge,
     x: e.clientX,
     y: e.clientY,
@@ -402,7 +430,7 @@ window.addEventListener('pointermove', (e) => {
   if (!d.copy) {
     d.copy = document.createElement('div');
     d.copy.className = 'card drag-copy';
-    d.copy.textContent = d.task.title;
+    d.copy.textContent = d.column ? lanes[+d.column.dataset.lane] : d.task.title;
     document.body.append(d.copy);
   }
   d.copy.style.left = e.clientX + 10 + 'px';
@@ -412,6 +440,7 @@ window.addEventListener('pointermove', (e) => {
   d.zone = target?.closest(view === 'board' ? '.lane' : '.timeline');
   if (!d.zone) return;
   d.zone.classList.add('over');
+  if (d.column) return;
   d.before = [...d.zone.querySelectorAll('[data-id]')].find(
     (el) => el !== d.item && e.clientY < el.getBoundingClientRect().top + el.offsetHeight / 2,
   );
@@ -434,6 +463,7 @@ async function finish(e) {
     resume();
     return;
   }
+  if (d.column) return moveLane(+d.column.dataset.lane, +d.zone.dataset.lane);
   const rows = state.doc.rows.filter((t) => t !== d.task);
   const change = d.change || (view === 'board' ? { lane: +d.zone.dataset.lane } : {});
   const i = d.change

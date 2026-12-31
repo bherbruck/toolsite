@@ -10,7 +10,7 @@ Visitors can create a demo username and password without using a real email addr
 
 ## Work apps
 
-- **Planner** starts with your own project. Select **Team → Create invite code** and give the code to another signed-in visitor. They use **Team → Join another project**. Codes expire after one hour and a new code replaces the previous one. Members can see each other's demo usernames and edit any task. Invite only people you trust. Board changes arrive over WebSockets. Drag a card by its grip, move a Gantt bar, drag either end to resize or open a task to type dates and select an assignee.
+- **Planner** starts with your own project. Select **Team → Create invite code** and give the code to another signed-in visitor. They use **Team → Join another project**. Codes expire after one hour and a new code replaces the previous one. Members can see each other's demo usernames and edit any task. Invite only people you trust. Board changes arrive over WebSockets. Drag column headers or focus them and use the left and right arrows. Drag a card by its grip, move a Gantt bar, drag either end to resize or open a task to type dates and select an assignee.
 - **Ledger** records balanced USD entries in integer cents. Corrections post reversing entries. The trial balance and income statement include the entire journal.
 - **Stockroom** tracks receipts and issues by SKU and bin with a fixed unit cost, reorder thresholds and a movement history.
 

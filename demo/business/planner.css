@@ -14,6 +14,8 @@
   border: 1px solid transparent;
 }
 .lane header {
+  cursor: grab;
+  touch-action: none;
   display: flex;
   align-items: center;
   gap: 8px;

@@ -36,6 +36,10 @@ fn int(v: &db::Value) -> ResultOf<i64> {
 fn setup() -> ResultOf<()> {
     query("CREATE TABLE IF NOT EXISTS spaces(id INTEGER PRIMARY KEY,owner TEXT UNIQUE NOT NULL,rev INTEGER NOT NULL DEFAULT 0,doc TEXT NOT NULL DEFAULT 'null',invite TEXT UNIQUE,expires INTEGER)",&[])?;
     query("CREATE TABLE IF NOT EXISTS people(id INTEGER PRIMARY KEY,space INTEGER NOT NULL,account TEXT NOT NULL,alias TEXT NOT NULL,UNIQUE(space,account))",&[])?;
+    query(
+        "CREATE INDEX IF NOT EXISTS member_boards ON people(account,space)",
+        &[],
+    )?;
     Ok(())
 }
 fn boards(uid: &str) -> ResultOf<Vec<Vec<db::Value>>> {
@@ -69,7 +73,16 @@ fn date(v: &Value) -> bool {
         })
         && ("2000-01-01"..="2100-12-31").contains(&d)
         && (1..=12).contains(&d[5..7].parse().unwrap_or(0))
-        && (1..=31).contains(&d[8..].parse().unwrap_or(0))
+        && {
+            let y: u32 = d[..4].parse().unwrap_or(0);
+            let days = match &d[5..7] {
+                "04" | "06" | "09" | "11" => 30,
+                "02" if y % 4 == 0 && (y % 100 != 0 || y % 400 == 0) => 29,
+                "02" => 28,
+                _ => 31,
+            };
+            (1..=days).contains(&d[8..].parse().unwrap_or(0))
+        }
 }
 fn valid(doc: &Value, old: &Value, people: &[Value]) -> bool {
     let Some(rows) = doc["rows"].as_array() else {
@@ -77,6 +90,14 @@ fn valid(doc: &Value, old: &Value, people: &[Value]) -> bool {
     };
     if rows.len() > 500 || doc.to_string().len() > 131072 {
         return false;
+    }
+    if KIND == "planner" && !doc["order"].is_null() {
+        let Some(order) = doc["order"].as_array() else {
+            return false;
+        };
+        if order.len() != 4 || !(0..4).all(|n| order.contains(&json!(n))) {
+            return false;
+        }
     }
     if KIND != "planner" {
         if let Some(prior) = old["rows"].as_array() {
@@ -301,6 +322,8 @@ mod tests {
             "title":"Review","note":"","priority":1,"lane":1,"end":"2026-03-01","owner":42});
         let mut doc = json!({"name":"Team","rows":[first]});
         let members = [json!({"id":42})];
+        assert!(date(&json!("2024-02-29")));
+        assert!(!date(&json!("2026-02-29")));
         assert!(valid(&doc, &Value::Null, &members));
         let old = doc.clone();
         match KIND {
