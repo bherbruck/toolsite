@@ -366,3 +366,38 @@ dialog > button {
     transform: translateX(-50%);
   }
 }
+#drive button {
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+@media (pointer: coarse) {
+  #drive button {
+    min-width: clamp(46px, 14vw, 68px);
+    height: 60px;
+  }
+  #drive {
+    bottom: max(14px, env(safe-area-inset-bottom));
+  }
+  #drive .meter {
+    bottom: 72px;
+  }
+}
+.heading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+#bearing {
+  height: 16px;
+  width: 16px;
+  background: var(--key);
+  clip-path: polygon(50% 0%, 95% 99%, 50% 74%, 5% 99%);
+}
+#drive button {
+  font-size: 28px;
+  font-weight: 750;
+}
+#drive [data-key='16'] {
+  font-size: 22px;
+}

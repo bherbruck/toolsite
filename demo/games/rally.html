@@ -20,7 +20,12 @@
           <small id="online">Connecting…</small>
           <ol id="rank"></ol>
         </section>
-        <section class="goal"><strong id="score">Getting ready</strong><span id="guide"></span></section>
+        <section class="goal">
+          <strong id="score">Getting ready</strong>
+          <div class="heading">
+            <i id="bearing" aria-hidden="true" hidden></i><span id="guide"></span>
+          </div>
+        </section>
         <canvas id="map" width="300" height="300" aria-label="Course map"></canvas>
       </div>
       <div id="result" role="status">Starting the engine…</div>
@@ -35,15 +40,15 @@
           <small>BOOST</small>
         </div>
         <div>
-          <button data-key="16" aria-label="Boost">⚡</button
-          ><button data-key="2" aria-label="Brake and reverse">↓</button
-          ><button data-key="1" aria-label="Accelerate">↑</button>
+          <button data-key="2" aria-label="Brake and reverse">↓</button>
+          <button data-key="1" aria-label="Accelerate">↑</button>
+          <button data-key="16" aria-label="Accelerate with boost">⚡</button>
         </div>
       </div>
     </main>
     <footer>
       <span>Race through the gates in order. First to finish three laps wins.</span
-      ><span>WASD / arrows · Space to boost</span>
+      ><span>WASD or arrows · Tap to adjust, hold to turn · Space to boost</span>
     </footer>
     <dialog>
       <form method="dialog"><button class="x" aria-label="Close">×</button></form>
@@ -65,7 +70,9 @@
         </div>
       </form>
       <button id="public">Return to public match</button>
-      <p>Up to six players per room. Friends need a demo account. Leaving the room resets your score.</p>
+      <p>
+        Up to six players per room. Friends need a demo account. Leaving the room resets your score.
+      </p>
     </dialog>
     <script type="module" src="./play.js"></script>
   </body>

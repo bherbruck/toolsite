@@ -116,7 +116,9 @@ function strip(inner, outer, y, colors) {
   geo.setAttribute('position', new T.Float32BufferAttribute(coords, 3));
   geo.setAttribute('color', new T.Float32BufferAttribute(rgb, 3));
   geo.computeVertexNormals();
-  scene.add(new T.Mesh(geo, new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide })));
+  scene.add(
+    new T.Mesh(geo, new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide })),
+  );
 }
 const targets = [];
 if (race) {
@@ -131,7 +133,16 @@ if (race) {
   }
   for (let i = 0; i < 16; i++)
     for (let j = 0; j < 2; j++)
-      prop(cube, (i + j) % 2 ? 0x142234 : 0xffffff, j * 0.48, 0.02, 12.25 + i * 0.5, 0.48, 0.02, 0.5);
+      prop(
+        cube,
+        (i + j) % 2 ? 0x142234 : 0xffffff,
+        j * 0.48,
+        0.02,
+        12.25 + i * 0.5,
+        0.48,
+        0.02,
+        0.5,
+      );
   for (let i = 0; i < 8; i++) {
     const a = (TAU * (i + 1)) / 8,
       [x, z] = course(a);
@@ -257,7 +268,8 @@ function vehicle(slot) {
   }
   const trail = group(hull);
   for (const s of [-1, 1])
-    box(trail, race ? 0xfece55 : 0xcdffff, s * 0.6, 0.16, 2.1, 0.22, 0.1, 1.65).rotation.y = 0.2 * s;
+    box(trail, race ? 0xfece55 : 0xcdffff, s * 0.6, 0.16, 2.1, 0.22, 0.1, 1.65).rotation.y =
+      0.2 * s;
   return { obj, hull, wheels, trail };
 }
 const actors = new Map(),
@@ -275,16 +287,28 @@ let self = null,
   code = '',
   socket,
   keys = 0,
+  cameraYaw,
+  objective,
+  received = 0,
   last = 0;
 function update() {
   const d = frame?.p.find((p) => p[0] === self);
   if (!d) return;
   const i = d[5] % 8;
-  const objective = race ? course(((i + 1) * TAU) / 8) : null;
+  const distance = ([x, z]) => hypot(x - d[1], z - d[2]);
+  objective = race
+    ? course(((i + 1) * TAU) / 8)
+    : frame.g.map((j) => points[j]).sort((a, b) => distance(a) - distance(b))[0];
+  $('bearing').hidden = !objective;
+
   $('score').textContent = race
     ? 'Lap ' + Math.min(3, 1 + Math.floor(d[5] / 8)) + ' / 3'
     : d[5] + ' / 10 crystals';
-  $('guide').textContent = race ? 'Gold gate ' + (i + 1) + ' of 8' : 'Collect the glowing crystals';
+  $('guide').textContent = race
+    ? 'Gold gate ' + (i + 1) + ' of 8'
+    : objective
+      ? 'Nearest crystal'
+      : 'Waiting for crystals';
   $('speed').textContent = Math.round(Math.abs(d[4]) * 3.6);
   $('tank').firstElementChild.style.width = d[6] + '%';
   $('rank').innerHTML = [...frame.p]
@@ -301,14 +325,17 @@ function update() {
         '</b></li>',
     )
     .join('');
-  $('online').textContent = (code ? 'Room ' + code : 'Public match') + ' · ' + frame.p.length + '/6';
+  $('online').textContent =
+    (code ? 'Room ' + code : 'Public match') + ' · ' + frame.p.length + '/6';
   $('result').textContent = frame.reset
     ? (frame.winner === self ? 'You win!' : names[frame.winner] + ' wins!') +
       ' Next round in ' +
       Math.ceil(frame.reset / 10)
     : active
       ? ''
-      : 'Press ↑ or W to start';
+      : matchMedia('(pointer: coarse)').matches
+        ? 'Hold ↑ to drive · Slide to steer'
+        : 'Hold ↑ or W · Tap to steer';
   map.clearRect(0, 0, 300, 300);
   map.strokeStyle = '#ffffff40';
   map.lineWidth = race ? 32 : 3;
@@ -371,18 +398,47 @@ function gems() {
   }
 }
 const angle = (n) => atan2(sin(n), cos(n));
+// Extrapolate at most one 100 ms tick between authoritative room snapshots.
+// No predicted pose is used for scores, collisions, or sent to the server.
 function draw(ms) {
   const dt = Math.min(0.1, (ms - last) / 1000);
   last = ms;
-  for (const [n, x, z, yaw, v] of frame?.p || []) {
+  const lead = frame?.reset ? 0 : Math.min(0.1, Math.max(0, (ms - received) / 1000));
+  for (const [n, x, z, yaw, v, , , turn = 0] of frame?.p || []) {
     const a = actors.get(n);
     if (!a) continue;
-    const k = Math.hypot(x - a.obj.position.x, z - a.obj.position.z) > 4 ? 1 : 1 - Math.exp(-dt * 15);
-    a.obj.position.x += (x - a.obj.position.x) * k;
-    a.obj.position.z += (z - a.obj.position.z) * k;
-    a.obj.rotation.y += angle(-yaw - a.obj.rotation.y) * k;
-    a.hull.rotation.z = angle(-yaw - a.obj.rotation.y) * 0.22;
-    for (const t of a.wheels) t.rotation.x -= (v * dt) / 0.35;
+    const local = n === self;
+    const steer = Number(!!(keys & 8)) - Number(!!(keys & 4));
+    const preview = local && steer !== Math.sign(turn) ? steer * 0.068 : turn;
+    // Integrate the currently held direction over the unconfirmed part of
+    // this frame, so releasing mid-tick doesn't pull the camera backward.
+    if (a.sample !== received) {
+      a.sample = received;
+      a.lead = 0;
+      a.delta = 0;
+    }
+    a.delta += preview * (lead - a.lead) * 10;
+    a.lead = lead;
+    const heading = yaw + a.delta;
+    const dx = x + sin(yaw) * v * lead - a.obj.position.x;
+    const dz = z - cos(yaw) * v * lead - a.obj.position.z;
+    const snap = hypot(dx, dz) > 4;
+    if (snap && local) cameraYaw = undefined;
+    const k = snap ? 1 : 1 - Math.exp(-dt * (local ? 25 : 15));
+    a.obj.position.x += dx * k;
+    a.obj.position.z += dz * k;
+    a.obj.rotation.y += angle(-heading - a.obj.rotation.y) * k;
+    // Lean the hull and steer the front axle toward the intended direction.
+    const kWheel = 1 - Math.exp(-dt * 18);
+    a.hull.rotation.z +=
+      (preview * Math.min(1, Math.abs(v) / 9) * (race ? 0.23 : 0.65) - a.hull.rotation.z) * kWheel;
+    for (const t of a.wheels) {
+      t.rotation.x -= (v * dt) / 0.35;
+      if (t.position.z < 0) {
+        t.rotation.order = 'YXZ';
+        t.rotation.y += (-preview * 1.75 - t.rotation.y) * kWheel;
+      }
+    }
     a.trail.visible = Math.abs(v) > (race ? 12 : 4);
     if (!race) a.hull.position.y = 0.09 * sin(ms * 0.004 + n);
   }
@@ -395,8 +451,16 @@ function draw(ms) {
   if (player) {
     const { x, z } = player.position,
       yaw = -player.rotation.y;
-    cam.position.set(x - 8 * sin(yaw), 4.75, z + 8 * cos(yaw));
+    // Let the player see the vehicle start its turn before the chase
+    // camera follows. Limit lag around walls and wrap cleanly past north.
+    const lag = angle((cameraYaw ?? yaw) - yaw) * Math.exp(-dt * 14);
+    cameraYaw = yaw + Math.max(-0.12, Math.min(0.12, lag));
+    cam.position.set(x - 8 * sin(cameraYaw), 4.75, z + 8 * cos(cameraYaw));
     cam.lookAt(x + 3 * sin(yaw), 1.05, z - 3 * cos(yaw));
+    if (objective) {
+      const bearing = atan2(objective[0] - x, z - objective[1]) - yaw;
+      $('bearing').style.transform = 'rotate(' + bearing + 'rad)';
+    }
   }
   renderer.render(scene, cam);
   requestAnimationFrame(draw);
@@ -409,9 +473,12 @@ function connect() {
     socket.onmessage = null;
     socket.close();
   }
-  press(31, false);
+  releaseAll();
   active = false;
   frame = null;
+  cameraYaw = undefined;
+  objective = undefined;
+  self = null;
   const match = location.hash.match(/^#([a-f0-9]{8})$/i);
   code = match ? match[1].toLowerCase() : '';
   const url = new URL('./live/ws', location.href);
@@ -426,12 +493,15 @@ function connect() {
       self = data.me;
       points = data.points;
       gems();
+      if (keys) send();
     } else {
+      received = performance.now();
       frame = data;
       update();
     }
   };
   socket.onclose = () => {
+    releaseAll();
     $('online').textContent = 'Disconnected';
     $('result').textContent = 'Reconnecting… Check your sign-in or try another room.';
     setTimeout(() => {
@@ -442,15 +512,11 @@ function connect() {
 function send() {
   if (socket?.readyState === WebSocket.OPEN) socket.send(String(keys));
 }
-function press(mask, held) {
-  let next = held ? keys | mask : keys & ~mask;
-  if (keys === next) return;
-  if (held) active = true;
-  keys = next;
-  send();
-  for (const el of document.querySelectorAll('[data-key]'))
-    el.classList.toggle('active', !!(+el.dataset.key & keys));
-}
+// Keep each physical source distinct. Letting go of A must not cancel a
+// finger or a second arrow key still steering left.
+const sources = new Map();
+const controls = [...document.querySelectorAll('[data-key]')];
+const dialog = document.querySelector('dialog');
 const keymap = {
   ArrowUp: 1,
   KeyW: 1,
@@ -462,28 +528,82 @@ const keymap = {
   KeyD: 8,
   Space: 16,
 };
-const dialog = document.querySelector('dialog');
-for (const type of ['keydown', 'keyup'])
-  addEventListener(type, (e) => {
-    if (!keymap[e.code] || dialog.open || e.ctrlKey || e.metaKey || e.altKey) return;
-    e.preventDefault();
-    press(keymap[e.code], type === 'keydown');
-  });
-for (const el of document.querySelectorAll('[data-key]')) {
+function syncKeys() {
+  let next = 0;
+  for (const mask of sources.values()) next |= mask;
+  if (keys === next) return;
+  if (next) active = true;
+  keys = next;
+  send();
+  for (const el of controls) {
+    const active = !!(+el.dataset.key & keys);
+    el.classList.toggle('active', active);
+    el.setAttribute('aria-pressed', String(active));
+  }
+}
+function releaseAll() {
+  sources.clear();
+  syncKeys();
+}
+addEventListener('keydown', (e) => {
+  if (!keymap[e.code] || dialog.open || e.ctrlKey || e.metaKey || e.altKey) return;
+  e.preventDefault();
+  if (e.repeat) return;
+  sources.set(e.code, keymap[e.code]);
+  syncKeys();
+});
+addEventListener('keyup', (e) => {
+  if (sources.delete(e.code)) syncKeys();
+});
+// Capture each thumb independently. Sliding between neighboring controls
+// changes direction without requiring a lift, even over the narrow gaps.
+for (const el of controls) {
+  const pad = [...el.parentElement.querySelectorAll('[data-key]')];
+  const slide = (e) => {
+    if (!sources.has(e.pointerId)) return;
+    let nearest = Infinity,
+      mask = 0;
+    for (const button of pad) {
+      const rect = button.getBoundingClientRect();
+      const distance = Math.abs(e.clientX - (rect.left + rect.width / 2));
+      if (
+        distance < nearest &&
+        distance <= rect.width / 2 + 16 &&
+        e.clientY > rect.top - 35 &&
+        e.clientY < rect.bottom + 24
+      ) {
+        nearest = distance;
+        mask = +button.dataset.key;
+      }
+    }
+    // The boost button also provides throttle, so two thumbs can boost and turn.
+    sources.set(e.pointerId, mask === 16 ? 17 : mask);
+    syncKeys();
+  };
   el.onpointerdown = (e) => {
+    if (e.button !== 0 || dialog.open) return;
     e.preventDefault();
     el.setPointerCapture(e.pointerId);
-    press(+el.dataset.key, true);
+    sources.set(e.pointerId, 0);
+    slide(e);
   };
-  el.onlostpointercapture = () => press(+el.dataset.key, false);
+  el.onpointermove = slide;
+  el.onpointerup =
+    el.onpointercancel =
+    el.onlostpointercapture =
+      (e) => {
+        if (sources.delete(e.pointerId)) syncKeys();
+      };
+  el.oncontextmenu = (e) => e.preventDefault();
 }
-addEventListener('blur', () => press(31, false));
-document.addEventListener('visibilitychange', () => press(31, false));
+addEventListener('blur', releaseAll);
+addEventListener('pagehide', releaseAll);
+document.addEventListener('visibilitychange', releaseAll);
 setInterval(() => {
   if (keys) send();
 }, 480);
 $('room').onclick = () => {
-  press(31, false);
+  releaseAll();
   $('roomName').textContent = code
     ? 'Room code · ' + code
     : 'You’re in a public match. Start a room to invite friends.';
