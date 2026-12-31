@@ -1,0 +1,21 @@
+# Stockroom on demo.toolsite.ai. See "Publish the work apps" in demo/README.md.
+slug = "stockroom"
+gate = "authenticated"
+
+[[socket]]
+path = "/live/ws"
+
+# Put every workspace back to its samples each night, at 08:00 UTC.
+[[job]]
+name = "nightly"
+schedule = "0 0 8 * * *"
+path = "/api/nightly"
+
+[[tool]]
+name = "read_stockroom"
+title = "Read Stockroom"
+description = "Read stock on hand, bins, reorder points, recent usage and costs in cents for each product, with the units still open on each purchase order line and its due date. latest_movements holds the last 200 journal rows."
+path = "/api/tools/read_stockroom"
+read_only = true
+idempotent = true
+input = { type = "object", additionalProperties = false, properties = { board = { type = "integer", minimum = 1, description = "Optional shared workspace ID from boards. Defaults to your own workspace." }, sku = { type = "string", description = "Optional SKU. Defaults to every product." } } }

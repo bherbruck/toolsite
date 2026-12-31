@@ -62,9 +62,17 @@ Each game runs its own resident WebAssembly handler. The server sends room snaps
 
 ## Deployment
 
-Build the root Dockerfile on the demo/toolsite-ai branch. The service listens on PORT=8080 and responds on /healthz. Mount a dedicated persistent volume at /data. The startup script refreshes only the shipped app bundles and their sidecars. It preserves .site including accounts and the server-generated site key.
+Build the root Dockerfile on the demo/toolsite-ai branch. The service listens on PORT=8080 and responds on /healthz. Mount a dedicated persistent volume at /data. The startup script refreshes only the calculators, the games and their sidecars. It preserves .site including accounts and the server-generated site key.
 
 The visitor registration flow requires TOOLSITE_DEMO=1, TOOLSITE_BASE_URL=https://demo.toolsite.ai and TOOLSITE_DEFAULT_ACCESS=authenticated together. Keep TOOLSITE_REQUIRE_MFA=admins. No static publishing token is needed. The signup and sign-in forms use the built-in hashing, sessions and MFA path. The deployment limits simultaneous password checks and registration attempts. New accounts have no publishing grants. Password registrations stop at 5,000 accounts.
+
+### Publish the work apps
+
+Planner, Ledger and Stockroom are published over MCP, like any Toolsite app, and a redeploy leaves them alone. Connect https://demo.toolsite.ai/mcp with an admin account. For each app:
+
+1. Send the files in `demo/business/migrations/shared` and `demo/business/migrations/<app>` together with `app_migrations`. Each runs once. Add a numbered file for a later change and never edit one that has run.
+2. Run `sh demo/business/bundle.sh <app> <folder>` after `npm ci --ignore-scripts` in `demo/games`, and build the handler with the command under Tests.
+3. Call `create_upload` for the app. Upload the folder with `?bundle`, the handler with `?handler`, `<app>.toml` with `?manifest` and `<app>.icon` with `?icon`. The manifest sets access, the live socket, the AI tool and the nightly job.
 
 ## Provider setup
 

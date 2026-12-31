@@ -1,0 +1,21 @@
+# Ledger on demo.toolsite.ai. See "Publish the work apps" in demo/README.md.
+slug = "ledger"
+gate = "authenticated"
+
+[[socket]]
+path = "/live/ws"
+
+# Put every workspace back to its samples each night, at 08:00 UTC.
+[[job]]
+name = "nightly"
+schedule = "0 0 8 * * *"
+path = "/api/nightly"
+
+[[tool]]
+name = "read_ledger"
+title = "Read Ledger"
+description = "Read USD books. Accounts and open_invoices are totals over the whole journal, and a credit balance is negative. entries holds the latest 200 journal entries in the chosen dates, and entries_found counts all of them. A payment refers to an invoice entry ID and a reverse to the entry it corrects. Statement ids are the cash entries it matched. All amounts are in cents."
+path = "/api/tools/read_ledger"
+read_only = true
+idempotent = true
+input = { type = "object", additionalProperties = false, properties = { board = { type = "integer", minimum = 1, description = "Optional shared workspace ID from boards. Defaults to your own workspace." }, from = { type = "string", description = "Optional first date for entries, as YYYY-MM-DD." }, to = { type = "string", description = "Optional last date for entries, as YYYY-MM-DD." } } }

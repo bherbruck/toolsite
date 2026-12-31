@@ -1,10 +1,11 @@
 #!/bin/sh
 # Refresh only shipped assets and metadata. Keep accounts and app databases.
+# Planner, Ledger and Stockroom are published over MCP, so they are not here.
 set -eu
 umask 077
 dest=${TOOLSITE_DATA_DIR:?}
 src=${DEMO_FILES:-/opt/demo}
-for app in dispatch pressroom runway planner ledger stockroom rally beacons skyline; do
+for app in dispatch pressroom runway rally beacons skyline; do
     out="$dest/$app"
     mkdir -p "$out"
     meta='{"gate":"authenticated","listed":true}'
@@ -15,17 +16,6 @@ for app in dispatch pressroom runway planner ledger stockroom rally beacons skyl
             cp "$src/handler.wasm" "$out/handler.wasm"
             cp "$src/common.css" "$src/common.js" "$out/"
             cp "$assets/$app.tools" "$dest/$app.tools"
-            ;;
-        planner|ledger|stockroom)
-            assets="$src/business"
-            cp "$src/$app.wasm" "$out/handler.wasm"
-            cp "$src/common.css" "$src/common.js" "$assets/work.css" "$assets/work.js" "$assets/$app.js" "$out/"
-            cp "$assets/$app.tools" "$dest/$app.tools"
-            cp "$assets/$app.css" "$out/"
-            if [ "$app" = stockroom ]; then
-                cp "$assets/scanner.js" "$assets/zxing-browser.min.js" "$assets/zxing-licenses.txt" "$out/"
-            fi
-            meta='{"gate":"authenticated","listed":true,"sockets":["/live/ws"]}'
             ;;
         rally|beacons|skyline)
             assets="$src/games"

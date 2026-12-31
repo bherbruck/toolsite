@@ -1,0 +1,21 @@
+# Planner on demo.toolsite.ai. See "Publish the work apps" in demo/README.md.
+slug = "planner"
+gate = "authenticated"
+
+[[socket]]
+path = "/live/ws"
+
+# Put every workspace back to its samples each night, at 08:00 UTC.
+[[job]]
+name = "nightly"
+schedule = "0 0 8 * * *"
+path = "/api/nightly"
+
+[[tool]]
+name = "read_planner"
+title = "Read Planner"
+description = "Read projects and tasks with assignees, dates, hours, checklists and dependencies. Each depends entry is the ID of a task that must finish first. Checklist items are [done, label]. People marked sample are fictional teammates. Lane 0 is Backlog, 1 In progress, 2 Review and 3 Done."
+path = "/api/tools/read_planner"
+read_only = true
+idempotent = true
+input = { type = "object", additionalProperties = false, properties = { board = { type = "integer", minimum = 1, description = "Optional shared workspace ID from boards. Defaults to your own workspace." }, project = { type = "string", description = "Optional project ID. Defaults to every project." } } }
