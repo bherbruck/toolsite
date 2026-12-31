@@ -1,7 +1,7 @@
 # Example for a fresh site. See README.md for the Secret and rollout steps.
 existingSecret: toolsite-storage
 image:
-  tag: v0.2.0
+  tag: v0.2.1
 workers:
   enabled: true
   pools:

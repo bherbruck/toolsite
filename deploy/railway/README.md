@@ -6,7 +6,7 @@ The [Railway template](https://railway.com/new/template/TrkPi9) creates a fresh
 installation with a public HTTPS address. Review the estimated charges before
 deploying. Wait for **Toolsite**, **PlatformDB** and **AppsDB** to be healthy.
 The [template in this repository](postgres.template.json) pins the prebuilt
-image `ghcr.io/bherbruck/toolsite:v0.2.0`. Check the Toolsite service image
+image `ghcr.io/bherbruck/toolsite:v0.2.1`. Check the Toolsite service image
 in Railway before deploying. A previously published template can still
 point to an earlier version. Changing the repository does not update an
 existing installation.

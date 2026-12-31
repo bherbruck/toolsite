@@ -13,7 +13,7 @@ Start with a new site. One public service runs `control,edge` for sign-in, publi
 
 All pools share a site key, user accounts and storage. They separate capacity within one installation. For independent tenants, create separate sites. Use the same image revision, sign-in settings, public URL and limits across the site.
 
-The examples use the [v0.2.0 release](https://github.com/bherbruck/toolsite/releases/tag/v0.2.0). When upgrading, update the gateway and every worker together.
+The examples use the [v0.2.1 release](https://github.com/bherbruck/toolsite/releases/tag/v0.2.1). When upgrading, update the gateway and every worker together.
 
 ## Storage
 
