@@ -38,9 +38,7 @@ pub(super) fn page(config: &Config, next: &str, join: bool, error: &str, name: &
             @if !join && !config.providers.is_empty() {
                 div."column" {
                     @for provider in &config.providers {
-                        a."btn quiet" href={ "/auth/login/" (provider.slug) "?next=" (dest) } {
-                            "Sign in with " (provider.name)
-                        }
+                        (crate::ui::provider_button(&provider.slug, &provider.name, &dest))
                     }
                 }
                 div."divider" { "or" }
