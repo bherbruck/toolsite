@@ -290,3 +290,42 @@ impl Guest for Work {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn validate_records_before_writing() {
+        let first = json!({"id":"one","date":"2026-02-28","sku":"M-1","bin":"A","name":"Bag",
+            "cost":50,"min":2,"qty":3,"amount":2000,"debit":1,"credit":3,"memo":"Delivery",
+            "title":"Review","note":"","priority":1,"lane":1,"end":"2026-03-01","owner":42});
+        let mut doc = json!({"name":"Team","rows":[first]});
+        let members = [json!({"id":42})];
+        assert!(valid(&doc, &Value::Null, &members));
+        let old = doc.clone();
+        match KIND {
+            "planner" => {
+                assert!(!valid(&doc, &old, &[]));
+                doc["rows"][0]["end"] = json!("2026-01-01");
+                assert!(!valid(&doc, &old, &members));
+            }
+            "ledger" => {
+                doc["rows"].as_array_mut().unwrap().push(json!({"id":"two","date":"2026-03-01","amount":2000,"debit":3,"credit":1,"memo":"Cancel","reverse":"one"}));
+                assert!(valid(&doc, &old, &members));
+                doc["rows"][1]["amount"] = json!(1000);
+                assert!(!valid(&doc, &old, &members));
+                doc["rows"][1]["debit"] = json!(1);
+                assert!(!valid(&doc, &Value::Null, &members));
+            }
+            "stockroom" => {
+                doc["rows"].as_array_mut().unwrap().push(
+                    json!({"id":"two","date":"2026-03-01","sku":"M-1","qty":-3,"memo":"Sent"}),
+                );
+                assert!(valid(&doc, &old, &members));
+                doc["rows"][1]["qty"] = json!(-4);
+                assert!(!valid(&doc, &old, &members));
+            }
+            _ => unreachable!(),
+        }
+    }
+}

@@ -18,6 +18,15 @@ Ledger and Stockroom are private to the current visitor. Each workspace supports
 
 Each of the three calculators uses the same WebAssembly component for its UI and its read-only MCP calculation. Open **Connect AI** inside an app to connect to its own OAuth-protected endpoint. No download is needed. The personal connector at https://demo.toolsite.ai/me/mcp can also call app tools with the visitor's existing rights.
 
+## Multiplayer
+
+- **Ridge Rally** runs a three-lap desert circuit. Drive through the gold gates in order.
+- **Beacon Bay** is a speedboat race to collect ten crystals. Watch the map for respawns.
+
+Use the arrow keys, WASD or touch controls. Hold Space or the lightning button while accelerating to boost. The games match up to six players automatically. For a separate match, choose **Play with friends → Start a new room** and share the link or eight-character code. Sign in before opening an invite link. Rooms use temporary color callsigns, with no email addresses or chat.
+
+Each game runs its own resident WebAssembly handler on the demo server. The browser sends inputs over the app's WebSocket. The handler advances the simulation every 100 ms and sends the whole room a snapshot. Closing the tab drops that player. Restarting the demo clears active matches. Three.js and its MIT license ship with both games.
+
 ## Deployment
 
 Build the root Dockerfile on the demo/toolsite-ai branch. The service listens on PORT=8080 and responds on /healthz. Mount a dedicated persistent volume at /data. The startup script refreshes only the shipped app bundles and their sidecars. It preserves .site including accounts and the server-generated site key.
@@ -37,4 +46,4 @@ For Google, use an external audience and a support address approved for display.
 
 ## Tests
 
-Run `TOOLSITE_DEMO=1 cargo test --locked --test hosted_demo` for the visitor lifecycle and `cargo test --locked --test hosted_demo` for the disabled flow. Build the calculation component with `cargo build --manifest-path demo/handler/Cargo.toml --locked --release --lib --examples --target wasm32-wasip2`.
+Run `cargo test --locked --manifest-path demo/handler/Cargo.toml --examples` to check app data rules and game mechanics. Run `TOOLSITE_DEMO=1 cargo test --locked --test hosted_demo` for the visitor lifecycle and `cargo test --locked --test hosted_demo` for the disabled flow. Build the calculation component with `cargo build --manifest-path demo/handler/Cargo.toml --locked --release --lib --examples --target wasm32-wasip2`.

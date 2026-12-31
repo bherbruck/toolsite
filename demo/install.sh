@@ -4,7 +4,7 @@ set -eu
 umask 077
 dest=${TOOLSITE_DATA_DIR:?}
 src=${DEMO_FILES:-/opt/demo}
-for app in dispatch pressroom runway planner ledger stockroom; do
+for app in dispatch pressroom runway planner ledger stockroom rally beacons; do
     out="$dest/$app"
     mkdir -p "$out"
     meta='{"gate":"authenticated","listed":true}'
@@ -24,6 +24,12 @@ for app in dispatch pressroom runway planner ledger stockroom; do
                 meta='{"gate":"authenticated","listed":true,"sockets":["/live/ws"]}'
                 cp "$assets/planner.css" "$out/"
             fi
+            ;;
+        rally|beacons)
+            assets="$src/games"
+            meta='{"gate":"authenticated","listed":true,"sockets":["/live/ws"],"resident":{"tick_ms":100,"memory_mb":24}}'
+            cp "$src/$app.wasm" "$out/handler.wasm"
+            cp "$assets"/three*.js "$assets/THREE-LICENSE.txt" "$assets/play.js" "$assets/play.css" "$out/"
             ;;
     esac
     printf '%s\n' "$meta" >"$dest/$app.meta"

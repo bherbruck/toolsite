@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ridge Rally</title>
+    <link rel="icon" href="/icon/rally" />
+    <link rel="stylesheet" href="./play.css" />
+  </head>
+  <body class="rally">
+    <header>
+      <a href="/">← Apps</a><img alt="" src="/icon/rally" />
+      <h1>Ridge Rally</h1>
+      <button id="room">Play with friends</button>
+    </header>
+    <main>
+      <canvas id="world" aria-label="3D game view"></canvas>
+      <div id="hud">
+        <section>
+          <small id="online">Connecting…</small>
+          <ol id="rank"></ol>
+        </section>
+        <section class="goal"><strong id="score">Getting ready</strong><span id="guide"></span></section>
+        <canvas id="map" width="300" height="300" aria-label="Course map"></canvas>
+      </div>
+      <div id="result" role="status">Starting the engine…</div>
+      <div id="drive">
+        <div>
+          <button data-key="4" aria-label="Left">←</button
+          ><button data-key="8" aria-label="Right">→</button>
+        </div>
+        <div class="meter">
+          <b id="speed">0</b> km/h
+          <div id="tank"><i></i></div>
+          <small>BOOST</small>
+        </div>
+        <div>
+          <button data-key="16" aria-label="Boost">⚡</button
+          ><button data-key="2" aria-label="Brake and reverse">↓</button
+          ><button data-key="1" aria-label="Accelerate">↑</button>
+        </div>
+      </div>
+    </main>
+    <footer>
+      <span>Race through the gates in order. First to finish three laps wins.</span
+      ><span>WASD / arrows · Space to boost</span>
+    </footer>
+    <dialog>
+      <form method="dialog"><button class="x" aria-label="Close">×</button></form>
+      <h2>Play with friends</h2>
+      <p id="roomName"></p>
+      <button id="create">Start a new room</button>
+      <button id="copy">Copy invite link</button>
+      <form id="join">
+        <label for="code">Room code</label>
+        <div>
+          <input
+            id="code"
+            required
+            maxlength="8"
+            pattern="[0-9a-fA-F]{8}"
+            placeholder="8 characters"
+            autocomplete="off"
+          /><button>Join</button>
+        </div>
+      </form>
+      <button id="public">Return to public match</button>
+      <p>Up to six players per room. Friends need a demo account. Leaving the room resets your score.</p>
+    </dialog>
+    <script type="module" src="./play.js"></script>
+  </body>
+</html>

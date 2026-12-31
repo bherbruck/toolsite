@@ -31,8 +31,8 @@ pub(super) fn page(config: &Config, next: &str, join: bool, error: &str, name: &
         Some("Demo"),
         maud::html! {
             p."intro" {
-                @if join { "Choose a username to try all three apps. No email required." }
-                @else { "Plan a delivery route, schedule a production line or explore cash flow with sample data." }
+                @if join { "Choose a username to try the apps and games. No email required." }
+                @else { "Plan a project with your team, try the sample books or race a friend in 3D." }
             }
             (crate::ui::sign_in_error(error))
             @if !join && !config.providers.is_empty() {
