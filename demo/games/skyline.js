@@ -4,12 +4,15 @@ import { FlightModel, RADIUS } from './flight.js';
 import { Practice } from './skyline-practice.js';
 import { buildWorld, makePlane } from './skyline-world.js';
 import { instruments } from './skyline-hud.js';
+import { Effects } from './skyline-fx.js';
+import * as sound from './sound.js';
 const $ = (id) => document.getElementById(id);
 const names = ['Kestrel', 'Gannet', 'Osprey', 'Falcon', 'Swift', 'Merlin', 'Drone'];
 const scene = new T.Scene(),
   cam = new T.PerspectiveCamera(62, 1, 0.35, 32000);
 const panel = instruments($('overlay')),
   world = buildWorld(scene),
+  effects = new Effects(scene),
   planes = new Map();
 let renderer;
 try {
@@ -35,6 +38,7 @@ function setResolution() {
     h,
     Math.min(devicePixelRatio, 1.4, Math.sqrt(1750000 / (w * h))) * resolution,
   );
+  effects.particles.resize(renderer.domElement.height, cam.fov);
 }
 function resize() {
   w = Math.max(1, $('world').clientWidth);
@@ -43,6 +47,7 @@ function resize() {
   cam.aspect = w / h;
   cam.fov = w < h ? 76 : 61;
   cam.updateProjectionMatrix();
+  effects.particles.resize(renderer.domElement.height, cam.fov);
   panel.resize(w, h, Math.min(devicePixelRatio, 1.5));
 }
 new ResizeObserver(resize).observe($('world'));
@@ -122,7 +127,19 @@ function readout(p, now) {
                         : '');
   text('prompt', warn);
 }
-const offset = new T.Vector3();
+const offset = new T.Vector3(),
+  calm = matchMedia('(prefers-reduced-motion: reduce)');
+let rattle = 0;
+// Confirm hits at the gunsight and tint the edges when we take one.
+function mark(hit) {
+  if (!hit) return;
+  const el = $(hit === 'taken' ? 'damage' : 'hit');
+  if (hit === 'taken') rattle = performance.now() + 260;
+  else el.className = hit;
+  el.animate([{ opacity: 1 }, { opacity: 1, offset: 0.3 }, { opacity: 0 }], {
+    duration: hit === 'takedown' ? 1500 : 420,
+  });
+}
 function draw(ms) {
   requestAnimationFrame(draw);
   if (!model) return;
@@ -150,6 +167,7 @@ function draw(ms) {
       time = frames = 0;
     }
   }
+  const dt = Math.min(0.1, Math.max(0, (ms - previous) / 1000));
   previous = ms;
   for (const [slot, a] of planes)
     if (!states.some((j) => j.slot === slot)) {
@@ -164,6 +182,9 @@ function draw(ms) {
     a.group.children[0].visible = j !== p || view === 1;
     a.wheels.visible = (j !== p || view === 1) && j.y < 36 && j.speed < 86;
     a.tracer.visible = !!j.firing;
+    a.tracer.position.z = -61 - ((ms * 0.9) % 40);
+    a.flames.visible = j.throttle > 0.05;
+    a.flames.scale.z = (0.25 + 0.95 * j.throttle ** 2) * (0.92 + 0.08 * Math.sin(ms * 0.09 + j.slot));
     a.shadow.visible = j.y < 45 && !j.wait;
     if (a.shadow.visible) {
       a.shadow.position.set(j.x + j.y * 0.5, 0.19, j.z + j.y * 0.7);
@@ -182,6 +203,11 @@ function draw(ms) {
     offset.set(0, 1.32, -2.7).applyQuaternion(cam.quaternion);
     cam.position.add(offset);
   }
+  mark(effects.update(states, me, dt, now));
+  if (now < rattle && !calm.matches) {
+    cam.rotateX((Math.random() - 0.5) * 0.012);
+    cam.rotateZ((Math.random() - 0.5) * 0.02);
+  }
   world(cam, ms * 0.001);
   renderer.render(scene, cam);
   panel.draw(p, states, cam, view, names, now);
@@ -192,44 +218,17 @@ function draw(ms) {
   }
 }
 requestAnimationFrame(draw);
-// Optional local turbine and airflow sound, synthesized only after a user gesture.
-let audio, gain, turbine, wind;
 function engine(p) {
-  if (!audio) return;
-  const t = audio.currentTime;
-  turbine.frequency.setTargetAtTime(70 + 145 * p.throttle, t, 0.18);
-  wind.frequency.setTargetAtTime(280 + p.speed * 8, t, 0.16);
-  gain.gain.setTargetAtTime(
-    practice?.paused || p.wait || document.hidden ? 0 : 0.026 + 0.035 * p.throttle,
-    t,
-    0.12,
-  );
+  if (practice?.paused || practice?.failure || p.wait || document.hidden || !ready) sound.idle();
+  else sound.drive('jet', Math.min(1, p.speed / 160), p.throttle, p.throttle > 0.95);
 }
-$('audio').onclick = async () => {
-  if (!audio) {
-    audio = new AudioContext();
-    gain = audio.createGain();
-    gain.gain.value = 0;
-    gain.connect(audio.destination);
-    const noise = audio.createBuffer(1, audio.sampleRate * 3, audio.sampleRate);
-    const samples = noise.getChannelData(0);
-    for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
-    const source = audio.createBufferSource();
-    source.buffer = noise;
-    source.loop = true;
-    wind = audio.createBiquadFilter();
-    source.connect(wind);
-    wind.connect(gain);
-    source.start();
-    turbine = audio.createOscillator();
-    turbine.type = 'triangle';
-    turbine.connect(gain);
-    turbine.start();
-    await audio.resume();
-  } else if (audio.state === 'running') await audio.suspend();
-  else await audio.resume();
-  $('audio').setAttribute('aria-pressed', String(audio.state === 'running'));
-};
+let ready = false;
+for (const type of ['keydown', 'pointerdown'])
+  addEventListener(type, () => {
+    ready = true;
+    sound.unlock();
+  });
+sound.soundButton($('audio'));
 const sources = new Map(),
   stick = $('stick');
 const keymap = {
@@ -293,7 +292,6 @@ for (const type of ['keydown', 'keyup'])
     if (document.querySelector('dialog[open]') || e.metaKey || e.ctrlKey || e.altKey) return;
     if (!e.repeat) {
       if (e.code === 'KeyC') $('view').click();
-      if (e.code === 'KeyM') $('audio').click();
       if (e.code === 'KeyP' && practice) $('pause').click();
       if (e.code === 'KeyR' && practice) $('restart').click();
       if (e.key === '?') $('help').click();
@@ -349,7 +347,6 @@ document.addEventListener('visibilitychange', () => {
   releaseAll();
   if (document.hidden) {
     pause(true);
-    if (gain) gain.gain.setTargetAtTime(0, audio.currentTime, 0.03);
   }
 });
 setInterval(() => {
@@ -363,6 +360,8 @@ function connect() {
     ws = null;
   }
   releaseAll();
+  sound.idle();
+  effects.clear();
   frame = null;
   active = false;
   received = 0;
@@ -400,6 +399,7 @@ function connect() {
   };
   ws.onclose = () => {
     releaseAll();
+    sound.idle();
     model = null;
     text('online', 'Offline');
     text('prompt', 'Reconnecting… Check your sign-in or try another room.');

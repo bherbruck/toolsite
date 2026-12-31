@@ -485,3 +485,43 @@ dialog > button {
     touch-action: pan-y;
   }
 }
+#damage,
+#hit {
+  position: absolute;
+  pointer-events: none;
+  opacity: 0;
+}
+#damage {
+  inset: 0;
+  box-shadow: inset 0 0 120px 30px #e5321cc0;
+}
+#hit {
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+}
+#hit i {
+  position: absolute;
+  inset: -17px;
+  background:
+    linear-gradient(45deg, #fff 27%, #0000 27% 73%, #fff 73%),
+    linear-gradient(-45deg, #fff 27%, #0000 27% 73%, #fff 73%);
+  mask:
+    linear-gradient(45deg, #0000 47%, #000 47% 53%, #0000 53%),
+    linear-gradient(-45deg, #0000 47%, #000 47% 53%, #0000 53%);
+}
+#hit b {
+  display: none;
+  position: absolute;
+  top: 30px;
+  transform: translateX(-50%);
+  color: #ffce63;
+  font-size: 19px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-shadow: 0 1px 8px #000;
+}
+#hit.takedown b {
+  display: block;
+}

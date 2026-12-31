@@ -2,7 +2,7 @@
 // one for each aircraft, irrespective of the number of individual parts.
 import * as T from './three.module.min.js';
 import { RADIUS } from './flight.js';
-const { cos, sin, PI } = Math;
+const { abs, cos, sin, PI } = Math;
 let seed = 360;
 function random() {
   seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -167,6 +167,109 @@ function mountains(scene) {
     new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, flatShading: true, roughness: 1 }),
   );
 }
+// Low sand and forest islands give the water scale. Nothing here is solid, so
+// they stay below the height at which an aircraft has already hit the sea.
+function islands(scene) {
+  const { part, box, build } = batch(),
+    disc = new T.CylinderGeometry(0.92, 1, 1, 18),
+    tree = new T.ConeGeometry(1, 1, 5);
+  for (let i = 0; i < 26; i++) {
+    const a = i * 2.4 + random(),
+      r = 700 + 2350 * Math.sqrt((i + 0.5) / 26),
+      x = r * sin(a),
+      z = r * cos(a);
+    if (abs(x) < 420 && abs(z) < 2500) continue;
+    const size = 45 + 150 * random() * random();
+    for (let k = 0; k < 3; k++) {
+      const s = size * (1 - 0.25 * k),
+        u = x + (random() - 0.5) * size * 1.3,
+        w = z + (random() - 0.5) * size * 1.3,
+        turn = random() * 6;
+      part(disc, 0x5fb9a8, u, -0.9, w, s * 1.45, 1, s * 1.1, 0, turn);
+      part(disc, 0xe3cf9c, u, -0.4, w, s * 1.12, 1, s * 0.85, 0, turn);
+      part(disc, 0x5c7c48, u, 0.1, w, s * 0.9, 1, s * 0.66, 0, turn);
+      for (let n = 0; n < s / 5; n++) {
+        const b = random() * 7,
+          d = s * 0.6 * Math.sqrt(random()),
+          h = 5 + random() * 7;
+        part(tree, n % 3 ? 0x2f5a3c : 0x3f6f45, u + d * sin(b), h / 2, w + d * cos(b), h * 0.42, h, h * 0.42);
+      }
+    }
+  }
+  // A few ships under way, with their wakes.
+  for (const [x, z, turn, tint] of [
+    [-950, 600, 0.6, 0xb8402c],
+    [1250, -900, 2.2, 0x2f5d86],
+    [-1500, -1500, 1.1, 0x4c5a62],
+    [900, 2100, -0.5, 0xb8402c],
+  ]) {
+    const at = (f, y, w, h, d, c) => box(c, x - f * sin(turn), y, z - f * cos(turn), w, h, d, 0, turn);
+    at(0, 3, 17, 8, 105, tint);
+    at(-38, 13, 15, 14, 14, 0xf0efe6);
+    for (let k = 0; k < 5; k++)
+      at(-18 + k * 15, 10, 14, 7, 12, [0xd98d3a, 0x3f7f9c, 0xc9c5b5, 0x9c4438, 0x5b8a5a][k]);
+    at(-120, 0.05, 13, 0.1, 140, 0xcfe6e6);
+  }
+  build(scene);
+}
+// Soft cloud banks to fly through. They fade out near the camera.
+function clouds(scene) {
+  const puff = canvasMap(128, 128, (c) => {
+    for (let i = 0; i < 26; i++) {
+      const a = random() * 7,
+        d = 34 * random(),
+        x = 64 + d * cos(a),
+        y = 66 + d * 0.7 * sin(a),
+        r = 12 + 15 * random();
+      const g = c.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, '#ffffff66');
+      g.addColorStop(1, '#ffffff00');
+      c.fillStyle = g;
+      c.fillRect(0, 0, 128, 128);
+    }
+  });
+  const count = 34 * 9,
+    geo = new T.InstancedBufferGeometry(),
+    spots = [],
+    quad = new T.PlaneGeometry(1, 1);
+  geo.index = quad.index;
+  geo.attributes.position = quad.attributes.position;
+  geo.attributes.uv = quad.attributes.uv;
+  for (let i = 0; i < 34; i++) {
+    const a = random() * 7,
+      r = 600 + 4300 * Math.sqrt(random()),
+      y = 640 + 620 * random();
+    for (let k = 0; k < 9; k++)
+      spots.push(
+        r * sin(a) + (random() - 0.5) * 420,
+        y + (random() - 0.4) * 70,
+        r * cos(a) + (random() - 0.5) * 420,
+        110 + 170 * random(),
+      );
+  }
+  geo.setAttribute('spot', new T.InstancedBufferAttribute(new Float32Array(spots), 4));
+  geo.instanceCount = count;
+  const m = mesh(
+    scene,
+    geo,
+    new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: { map: { value: puff } },
+      vertexShader: `attribute vec4 spot; varying vec2 at; varying float fade; varying float lift;
+   void main(){ at=uv; lift=uv.y; vec4 p=viewMatrix*vec4(spot.xyz,1.); float d=length(p.xyz);
+     fade=smoothstep(40.,260.,d)*(1.-smoothstep(3800.,6500.,d));
+     // Hold each puff level with the horizon while the aircraft rolls.
+     vec3 up=normalize((viewMatrix*vec4(0.,1.,0.,0.)).xyz), side=normalize(cross(up,normalize(-p.xyz))); up=cross(normalize(-p.xyz),side);
+     p.xyz+=(side*position.x*1.7+up*position.y)*spot.w; gl_Position=projectionMatrix*p; }`,
+      fragmentShader: `varying vec2 at; varying float fade; varying float lift; uniform sampler2D map;
+   void main(){ float a=texture2D(map,at).a*fade*.85; if(a<.01)discard;
+     gl_FragColor=vec4(mix(vec3(.68,.77,.86),vec3(1.,.98,.94),smoothstep(.25,.7,lift)),a); }`,
+    }),
+  );
+  m.frustumCulled = false;
+  m.renderOrder = 3;
+}
 export function buildWorld(scene) {
   scene.fog = new T.FogExp2(0xc0d8e1, 0.000148);
   scene.add(new T.HemisphereLight(0xe9f2ff, 0x8aa4b1, 1.68));
@@ -228,6 +331,8 @@ export function buildWorld(scene) {
   sky.frustumCulled = false;
   mountains(scene);
   airfield(scene);
+  islands(scene);
+  clouds(scene);
   return (camera, seconds) => {
     sky.position.copy(camera.position);
     sky.material.uniforms.clock.value = seconds;
@@ -338,5 +443,28 @@ export function makePlane(scene, slot) {
   shadow.rotation.x = -PI / 2;
   const tracer = mesh(group, new T.BoxGeometry(0.08, 0.08, 90), new T.MeshBasicMaterial({ color: 0xffec99 }));
   tracer.position.set(0.8, 0, -61);
-  return { group, shadow, wheels, tracer };
+  // Afterburner cones, stretched with the throttle.
+  const flames = new T.Group();
+  flames.position.z = 6.1;
+  for (const s of [-1, 1])
+    for (const [radius, length, color] of [
+      [0.5, 6, 0xff7a24],
+      [0.28, 3.4, 0xcfe4ff],
+    ]) {
+      const flame = mesh(
+        flames,
+        new T.ConeGeometry(radius, length, 12, 1, true),
+        new T.MeshBasicMaterial({
+          color,
+          transparent: true,
+          opacity: 0.6,
+          depthWrite: false,
+          blending: T.AdditiveBlending,
+        }),
+      );
+      flame.rotation.x = PI / 2;
+      flame.position.set(s * 0.76, 0.05, length / 2);
+    }
+  group.add(flames);
+  return { group, shadow, wheels, tracer, flames };
 }

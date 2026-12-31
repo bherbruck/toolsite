@@ -33,7 +33,7 @@ impl Guest for Arcade {
                     let name = if code.is_empty() {
                         (1..=32)
                             .map(|i| format!("open-{i}"))
-                            .find(|k| rooms.get(k).is_none_or(|r| r.players.len() < 6))
+                            .find(|k| rooms.get(k).is_none_or(|r| r.people() < 6))
                             .ok_or("No open seats")?
                     } else {
                         if code.len() != 8 || !code.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -45,9 +45,7 @@ impl Guest for Arcade {
                         return Err("All rooms full".into());
                     }
                     let room = rooms.entry(name.clone()).or_default();
-                    let slot = (0..6)
-                        .find(|i| room.players.values().all(|p| p.slot != *i))
-                        .ok_or("Room full")?;
+                    let slot = room.join(conn.clone()).ok_or("Room full")?;
                     connections::subscribe(&conn, &name)?;
                     connections::send(
                         &conn,
@@ -60,7 +58,6 @@ impl Guest for Arcade {
                             .to_string(),
                         ),
                     )?;
-                    room.players.insert(conn, Driver::spawn(slot));
                     Ok(())
                 }
                 Event::Message(Message::Text(s)) => {
@@ -73,8 +70,8 @@ impl Guest for Arcade {
                 }
                 Event::Close => {
                     rooms.retain(|_, room| {
-                        room.players.remove(&conn);
-                        !room.players.is_empty()
+                        room.leave(&conn);
+                        room.people() > 0
                     });
                     Ok(())
                 }

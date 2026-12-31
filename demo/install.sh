@@ -31,11 +31,11 @@ for app in dispatch pressroom runway planner ledger stockroom rally beacons skyl
             assets="$src/games"
             meta='{"gate":"authenticated","listed":true,"sockets":["/live/ws"],"resident":{"tick_ms":100,"memory_mb":24}}'
             cp "$src/$app.wasm" "$out/handler.wasm"
-            cp "$assets"/three*.js "$assets/THREE-LICENSE.txt" "$assets/rooms.js" "$assets/play.css" "$out/"
+            cp "$assets"/three*.js "$assets/THREE-LICENSE.txt" "$assets/rooms.js" "$assets/sound.js" "$assets/particles.js" "$assets/play.css" "$out/"
             if [ "$app" = skyline ]; then
                 cp "$assets"/skyline*.js "$assets/flight.js" "$assets/skyline.css" "$out/"
             else
-                cp "$assets/play.js" "$assets/driving.js" "$out/"
+                cp "$assets/play.js" "$assets/driving.js" "$assets/scenery.js" "$assets/vehicles.js" "$out/"
             fi
             ;;
     esac

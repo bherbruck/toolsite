@@ -3,22 +3,37 @@ include!("rooms.rs");
 const INPUT_LIMIT: u8 = 32;
 const POINTS: [(f64, f64); 14] = GEMS;
 const GATES: u32 = 8;
+const GOAL: u32 = if RACE { GATES * 3 } else { 10 };
 const GEMS: [(f64, f64); 14] = [
-    (0., -10.),
-    (12., 6.),
-    (-12., 6.),
-    (20., -9.),
-    (-20., -9.),
-    (0., 21.),
-    (-13., -18.),
-    (13., -18.),
-    (18., 16.),
-    (-18., 16.),
-    (0., -24.),
-    (-25., 2.),
-    (25., 2.),
-    (0., 1.),
+    (0., -17.),
+    (20., 10.),
+    (-20., 10.),
+    (34., -15.),
+    (-34., -15.),
+    (0., 36.),
+    (-22., -31.),
+    (22., -31.),
+    (31., 27.),
+    (-31., 27.),
+    (0., -41.),
+    (-42., 3.),
+    (42., 3.),
+    (0., 2.),
 ];
+// Track and bay limits. Keep these and advance() in sync with driving.js.
+const EDGE: f64 = 5.4;
+const BAY: f64 = 48.;
+const ISLANDS: [(f64, f64, f64); 5] = [
+    (16., -9., 4.5),
+    (-15., -11., 5.),
+    (0., 22., 4.5),
+    (31., 9., 3.5),
+    (-29., 13., 4.),
+];
+// Computer drivers fill the field up to this many until people take the seats.
+const FIELD: usize = 4;
+const COUNTDOWN: u8 = 30;
+const WAITING: u8 = 255;
 struct Driver {
     slot: u8,
     x: f64,
@@ -34,15 +49,22 @@ struct Driver {
     yaw_step: f64,
     quiet: u8,
     boost: u8,
+    place: u8,
+    bot: bool,
 }
 impl Driver {
     fn spawn(slot: u8) -> Self {
         let i = slot as f64;
         let (x, z, yaw) = if RACE {
-            (-1. - 3.2 * (i / 2.).floor(), 14.5 + (i % 2.) * 3., PI / 2.)
+            // Two abreast behind the line, facing along the track.
+            let a = -0.045 - 0.075 * (i / 2.).floor();
+            let ((cx, cz), (nx, nz)) = (center(a), center(a + 0.01));
+            let yaw = (nx - cx).atan2(cz - nz);
+            let side = if slot % 2 == 0 { -2.1 } else { 2.1 };
+            (cx + side * yaw.cos(), cz + side * yaw.sin(), yaw)
         } else {
             let a = TAU * i / 6.;
-            (-a.sin() * 8., a.cos() * 8., a)
+            (-a.sin() * 12., a.cos() * 12., a)
         };
         Self {
             slot,
@@ -59,6 +81,8 @@ impl Driver {
             yaw_step: 0.,
             quiet: 0,
             boost: 100,
+            place: 0,
+            bot: false,
         }
     }
     fn input(&mut self, keys: u8) {
@@ -88,7 +112,7 @@ impl Driver {
         // A boat pivots faster in open water than a car on a narrow circuit.
         let ramp = (self.turn_age as f64 / if RACE { 3. } else { 2. }).min(1.);
         let full = if RACE { 0.158 } else { 0.201 };
-        let high_speed = ((self.speed.abs() - 12.) / 7.).clamp(0., 1.);
+        let high_speed = ((self.speed.abs() - 20.) / 10.).clamp(0., 1.);
         self.turn_age = self.turn_age.saturating_add(1);
         turn * (0.068 + (full * (1. - 0.10 * high_speed) - 0.068) * ramp)
     }
@@ -115,7 +139,7 @@ impl Driver {
             self.keys = 0
         }
         let input = self.keys | std::mem::take(&mut self.taps);
-        if self.elapsed > 0 || input & 3 != 0 {
+        if self.place == 0 {
             self.elapsed = self.elapsed.saturating_add(1);
         }
         let key = |mask| if input & mask != 0 { 1.0 } else { 0.0 };
@@ -129,30 +153,30 @@ impl Driver {
         for _ in 0..4 {
             let power = key(1) - key(2);
             let cap = if turbo {
-                19.
+                30.
             } else if RACE {
-                12.
+                20.
             } else {
-                14.
+                21.
             };
             self.yaw = (self.yaw + self.yaw_step / 4.).rem_euclid(TAU);
-            let target = if power < 0. { -6. } else { cap * power };
-            self.speed += (target - self.speed).clamp(-0.55, if turbo { 0.65 } else { 0.34 });
+            let target = if power < 0. { -9. } else { cap * power };
+            self.speed += (target - self.speed).clamp(-0.95, if turbo { 0.95 } else { 0.5 });
             self.x += self.yaw.sin() * self.speed * 0.025;
             self.z -= self.yaw.cos() * self.speed * 0.025;
             if RACE {
-                let a = (self.x / 24.).atan2(self.z / 16.);
+                let a = polar(self.x, self.z);
                 let (cx, cz) = center(a);
                 let (dx, dz) = (self.x - cx, self.z - cz);
                 let dist = dx.hypot(dz);
                 // Riding the kerb should cost time. Keep low speeds usable so
                 // drivers can turn away from it without having to reverse.
-                if dist > 3.1 && self.speed > 6.0 {
-                    self.speed = (self.speed - 0.65).max(6.);
+                if dist > 4.7 && self.speed > 10. {
+                    self.speed = (self.speed - 1.).max(10.);
                 }
-                if dist > 3.65 {
-                    self.x -= dx * (dist - 3.65) / dist;
-                    self.z -= dz * (dist - 3.65) / dist;
+                if dist > EDGE {
+                    self.x -= dx * (dist - EDGE) / dist;
+                    self.z -= dz * (dist - EDGE) / dist;
                     // A banked bend has a different normal than the base ellipse.
                     let (before_x, before_z) = center(a - 0.001);
                     let (after_x, after_z) = center(a + 0.001);
@@ -161,18 +185,27 @@ impl Driver {
                     self.contact(nx / length, nz / length);
                 }
                 let goal = gate(self.score);
-                if (self.x - goal.0).hypot(self.z - goal.1) < 4.25 {
+                if self.score < GOAL && (self.x - goal.0).hypot(self.z - goal.1) < 6.6 {
                     self.score += 1
                 }
             } else {
                 let r = self.x.hypot(self.z);
-                if r > 28. {
-                    self.x *= 28. / r;
-                    self.z *= 28. / r;
-                    self.contact(self.x / 28., self.z / 28.);
+                if r > BAY {
+                    self.x *= BAY / r;
+                    self.z *= BAY / r;
+                    self.contact(self.x / BAY, self.z / BAY);
+                }
+                for (x, z, size) in ISLANDS {
+                    let (dx, dz) = (self.x - x, self.z - z);
+                    let (dist, limit) = (dx.hypot(dz), size + 1.);
+                    if dist < limit && dist > 0. {
+                        self.x = x + dx * limit / dist;
+                        self.z = z + dz * limit / dist;
+                        self.contact(-dx / dist, -dz / dist);
+                    }
                 }
                 for (i, &(x, z)) in GEMS.iter().enumerate() {
-                    if gems[i] == 0 && (self.x - x).hypot(self.z - z) < 1.95 {
+                    if gems[i] == 0 && (self.x - x).hypot(self.z - z) < 2.6 {
                         gems[i] = 95;
                         self.score += 1
                     }
@@ -184,50 +217,242 @@ impl Driver {
 // Modulate the radius, preserving the polar angle used by the track limits.
 // Keep in sync with course() in driving.js.
 fn center(a: f64) -> (f64, f64) {
-    let (x, z) = (24. * a.sin(), 16. * a.cos());
-    let offset = 3.2 * (2. * a).sin().powi(2) - 1.8 * (1. - (3. * a).cos());
+    let (x, z) = (62. * a.sin(), 40. * a.cos());
+    let offset =
+        7. * (2. * a).sin().powi(2) - 8. * (1. - (3. * a).cos()) + 3. * (4. * a).sin();
     let scale = 1. + offset / x.hypot(z);
     (x * scale, z * scale)
+}
+fn polar(x: f64, z: f64) -> f64 {
+    (x / 62.).atan2(z / 40.)
+}
+// What a computer driver presses this tick. It has the same controls as anyone else.
+fn autopilot(p: &Driver, tick: u64, ahead: f64, gems: &[u8; 14]) -> u8 {
+    let skill = f64::from(p.slot % 3) * 0.5;
+    let toward = |x: f64, z: f64| {
+        let want = (x - p.x).atan2(p.z - z);
+        (want - p.yaw + PI).rem_euclid(TAU) - PI
+    };
+    if RACE {
+        let a = polar(p.x, p.z);
+        // Each driver prefers a slightly different line, which keeps them apart.
+        let lane = 1. + (f64::from(p.slot) - 2.5) * 0.012 + 0.01 * (tick as f64 / 23.).sin();
+        let aim = |step: f64| {
+            let (x, z) = center(a + step);
+            toward(x * lane, z * lane)
+        };
+        let (near, far) = (aim(0.13 + p.speed.max(0.) * 0.006), aim(0.55));
+        let turn = steer(near, 0.05);
+        // Lift for sharp bends, and when far enough in front to be a dull race.
+        let limit = 15.5 + skill * 2. - (ahead * 1.2).clamp(-2., 4.);
+        let bend = near.abs() > 0.3 || far.abs() > 1.15;
+        let cruise = 18.6 + skill * 1.4 - ((ahead - 1.) * 1.4).clamp(0., 6.);
+        let go = u8::from(!(bend && p.speed > limit || p.speed > cruise && p.boost < 90));
+        let straight = near.abs() < 0.12 && far.abs() < 0.5;
+        let boost = straight && ahead < 1.5 && p.boost > if p.keys & 16 != 0 { 5 } else { 80 };
+        return turn | go | if boost && go == 1 { 16 } else { 0 };
+    }
+    // Head for the closest crystal, weighing distance against how far to turn.
+    let cost = |&(x, z): &(f64, f64)| {
+        (x - p.x).hypot(z - p.z) + toward(x, z).abs() * 9. + f64::from(p.slot) * (x - z).abs() * 0.05
+    };
+    let Some(goal) = GEMS
+        .iter()
+        .zip(gems)
+        .filter(|(_, wait)| **wait == 0)
+        .map(|(gem, _)| gem)
+        .min_by(|a, b| cost(a).total_cmp(&cost(b)))
+    else {
+        return 1;
+    };
+    let mut error = toward(goal.0, goal.1);
+    // Go around an island that lies between the boat and its crystal.
+    let reach = (goal.0 - p.x).hypot(goal.1 - p.z);
+    for (x, z, size) in ISLANDS {
+        let away = (x - p.x).hypot(z - p.z);
+        let off = toward(x, z);
+        let berth = ((size + 2.8) / away.max(size + 2.9)).asin();
+        let gap = (off - error + PI).rem_euclid(TAU) - PI;
+        if away < reach.min(20.) && gap.abs() < berth {
+            error = off - gap.signum() * berth;
+        }
+    }
+    let cruise = 11.5 + skill * 2.5 - (ahead * 1.5).clamp(-3., 4.);
+    let slow = error.abs() > 0.5 && p.speed > 9. || p.speed > cruise;
+    steer(error, 0.07) | u8::from(!slow)
+}
+fn steer(error: f64, slack: f64) -> u8 {
+    match error {
+        e if e > slack => 8,
+        e if e < -slack => 4,
+        _ => 0,
+    }
 }
 fn gate(score: u32) -> (f64, f64) {
     let a = TAU * ((score + 1) % GATES) as f64 / GATES as f64;
     center(a)
 }
-#[derive(Default)]
 struct Room {
     tick: u64,
     players: BTreeMap<String, Driver>,
     gems: [u8; 14],
     winner: Option<u8>,
     reset: u8,
+    // Ticks until the start. WAITING holds the grid until somebody presses go.
+    hold: u8,
+    closing: u8,
+}
+impl Default for Room {
+    fn default() -> Self {
+        Self {
+            tick: 0,
+            players: BTreeMap::new(),
+            gems: [0; 14],
+            winner: None,
+            reset: 0,
+            hold: WAITING,
+            closing: 0,
+        }
+    }
 }
 impl Room {
+    fn people(&self) -> usize {
+        self.players.values().filter(|p| !p.bot).count()
+    }
+    fn free_slot(&self) -> Option<u8> {
+        (0..6).find(|i| self.players.values().all(|p| p.slot != *i))
+    }
+    // Computer drivers make up the numbers and give way as people arrive.
+    fn seat(&mut self) {
+        let wanted = FIELD.saturating_sub(self.people());
+        loop {
+            let bots: Vec<_> = self.players.iter().filter(|(_, p)| p.bot).collect();
+            if bots.len() > wanted {
+                let last = bots.iter().min_by_key(|(_, p)| p.score).unwrap().0.clone();
+                self.players.remove(&last);
+            } else if bots.len() < wanted {
+                let Some(slot) = self.free_slot() else { return };
+                let mut p = Driver::spawn(slot);
+                p.bot = true;
+                self.players.insert(format!("bot-{slot}"), p);
+            } else {
+                return;
+            }
+        }
+    }
+    fn join(&mut self, conn: String) -> Option<u8> {
+        if self.people() >= 6 {
+            return None;
+        }
+        // With a full field a bot leaves first, so there is always a seat.
+        if self.free_slot().is_none() {
+            let bot = self.players.iter().find(|(_, p)| p.bot)?.0.clone();
+            self.players.remove(&bot);
+        }
+        let slot = self.free_slot()?;
+        self.players.insert(conn, Driver::spawn(slot));
+        self.seat();
+        Some(slot)
+    }
+    fn leave(&mut self, conn: &str) {
+        if self.players.remove(conn).is_some() {
+            self.seat();
+        }
+    }
+    fn restart(&mut self) {
+        self.winner = None;
+        self.closing = 0;
+        self.hold = WAITING;
+        for p in self.players.values_mut() {
+            *p = Driver {
+                ack: p.ack,
+                bot: p.bot,
+                ..Driver::spawn(p.slot)
+            };
+        }
+        self.gems.fill(0);
+    }
     fn frame(&mut self) {
         self.tick += 1;
         if self.reset > 0 {
             self.reset -= 1;
             if self.reset == 0 {
-                self.winner = None;
-                for p in self.players.values_mut() {
-                    *p = Driver {
-                        ack: p.ack,
-                        ..Driver::spawn(p.slot)
-                    };
-                }
-                self.gems.fill(0);
+                self.restart();
             }
-        } else {
-            for g in &mut self.gems {
-                *g = g.saturating_sub(1)
+            return;
+        }
+        if self.hold > 0 {
+            let ready = self.players.values().any(|p| !p.bot && (p.keys | p.taps) & 1 != 0);
+            if self.hold < WAITING {
+                self.hold -= 1;
+            } else if ready {
+                self.hold = COUNTDOWN;
             }
             for p in self.players.values_mut() {
-                p.advance(&mut self.gems);
-                if p.score >= if RACE { GATES * 3 } else { 10 } {
-                    self.winner = Some(p.slot);
-                    self.reset = 55;
-                    break;
+                p.taps = 0;
+            }
+            return;
+        }
+        for g in &mut self.gems {
+            *g = g.saturating_sub(1)
+        }
+        let best = self
+            .players
+            .values()
+            .filter(|p| !p.bot)
+            .map(|p| p.score)
+            .max()
+            .unwrap_or(0);
+        for p in self.players.values_mut() {
+            if p.bot || p.place > 0 {
+                // Finished drivers take a lap of honor, so nobody parks on the track.
+                let ahead = f64::from(p.score) - f64::from(best);
+                p.keys = autopilot(p, self.tick, ahead, &self.gems);
+                p.quiet = 0;
+            }
+            p.advance(&mut self.gems);
+        }
+        self.bump();
+        self.finish();
+    }
+    // Vehicles that touch push each other apart by half the overlap each.
+    fn bump(&mut self) {
+        let mut all: Vec<_> = self.players.values_mut().collect();
+        for i in 1..all.len() {
+            let (left, right) = all.split_at_mut(i);
+            let b = &mut *right[0];
+            for a in left {
+                let (dx, dz) = (b.x - a.x, b.z - a.z);
+                let dist = dx.hypot(dz);
+                if dist < 2.1 && dist > 0.001 {
+                    let push = (2.1 - dist) / 2. / dist;
+                    (a.x, a.z) = (a.x - dx * push, a.z - dz * push);
+                    (b.x, b.z) = (b.x + dx * push, b.z + dz * push);
                 }
             }
+        }
+    }
+    // The race stays open for a while after the winner so others can place.
+    fn finish(&mut self) {
+        let mut placed = self.players.values().map(|p| p.place).max().unwrap_or(0);
+        let mut done: Vec<_> = self
+            .players
+            .values_mut()
+            .filter(|p| p.place == 0 && p.score >= GOAL)
+            .collect();
+        done.sort_by_key(|p| p.elapsed);
+        for p in done {
+            placed += 1;
+            p.place = placed;
+            self.winner.get_or_insert(p.slot);
+        }
+        if self.winner.is_none() {
+            return;
+        }
+        self.closing = self.closing.saturating_add(1);
+        let racing = self.players.values().any(|p| !p.bot && p.place == 0);
+        if !RACE || !racing || self.closing >= 200 {
+            self.reset = 80;
         }
     }
     fn publish(&self, room: &str) {
@@ -248,7 +473,9 @@ impl Room {
                     p.turn_age,
                     p.keys,
                     p.ack,
-                    p.elapsed
+                    p.elapsed,
+                    p.place,
+                    u8::from(p.bot)
                 ])
             })
             .collect();
@@ -263,7 +490,7 @@ impl Room {
                 .collect()
         };
         let frame =
-            json!({"t":self.tick,"p":players,"g":gems,"winner":self.winner,"reset":self.reset});
+            json!({"t":self.tick,"p":players,"g":gems,"winner":self.winner,"reset":self.reset,"hold":self.hold});
         let _ = connections::publish(room, &Message::Text(frame.to_string()));
     }
 }
@@ -282,6 +509,7 @@ mod tests {
         room.frame();
         assert_eq!(room.tick, 1);
         assert_eq!(room.players["test"].ack, 3);
+        room.hold = 0;
         room.reset = 1;
         room.frame();
         assert_eq!(room.tick, 2);
@@ -290,19 +518,89 @@ mod tests {
     }
 
     #[test]
-    fn the_stopwatch_begins_on_drive_and_stops_between_rounds() {
+    fn the_grid_waits_for_a_person_then_counts_down_together() {
         let mut room = Room::default();
-        room.players.insert("test".into(), Driver::spawn(0));
+        let slot = room.join("ada".into()).unwrap();
+        assert_eq!(room.players.len(), FIELD);
+        for _ in 0..50 {
+            room.frame();
+        }
+        assert_eq!(room.hold, WAITING);
+        room.players.get_mut("ada").unwrap().input(1);
+        let start = Driver::spawn(slot);
+        for _ in 0..=COUNTDOWN {
+            room.players.get_mut("ada").unwrap().input(1);
+            room.frame();
+            assert_eq!(room.players["ada"].x, start.x);
+            assert_eq!(room.players["ada"].elapsed, 0);
+        }
         room.frame();
-        assert_eq!(room.players["test"].elapsed, 0);
-        room.players.get_mut("test").unwrap().input(1);
-        room.frame();
-        assert_eq!(room.players["test"].elapsed, 1);
-        room.reset = 2;
-        room.frame();
-        assert_eq!(room.players["test"].elapsed, 1);
-        room.frame();
-        assert_eq!(room.players["test"].elapsed, 0);
+        assert!(room.players.values().all(|p| p.elapsed == 1));
+    }
+
+    #[test]
+    fn people_always_get_a_seat_and_bots_only_fill_gaps() {
+        let mut room = Room::default();
+        for n in 1..=6 {
+            assert!(room.join(format!("person-{n}")).is_some());
+            assert_eq!(room.people(), n);
+            assert_eq!(room.players.len(), n.max(FIELD));
+            let slots: std::collections::BTreeSet<_> =
+                room.players.values().map(|p| p.slot).collect();
+            assert_eq!(slots.len(), room.players.len());
+        }
+        assert!(room.join("late".into()).is_none());
+        for n in 1..=5 {
+            room.leave(&format!("person-{n}"));
+        }
+        assert_eq!((room.people(), room.players.len()), (1, FIELD));
+    }
+
+    #[test]
+    fn every_bot_can_finish_with_the_same_controls_as_a_player() {
+        let mut room = Room::default();
+        room.join("idle".into());
+        room.hold = 0;
+        for _ in 0..1500 {
+            room.frame();
+            if room.reset > 0 {
+                break;
+            }
+        }
+        let best = room.players.values().map(|p| p.place).max().unwrap();
+        assert!(best >= if RACE { 3 } else { 1 }, "placed {best}");
+        let winner = room.players.values().find(|p| p.place == 1).unwrap();
+        assert!(winner.bot && winner.elapsed > 280, "won in {}", winner.elapsed);
+    }
+
+    #[test]
+    fn touching_vehicles_are_pushed_apart() {
+        let mut room = Room::default();
+        room.players.insert("a".into(), Driver::spawn(0));
+        room.players.insert("b".into(), Driver::spawn(0));
+        room.players.get_mut("b").unwrap().x += 0.5;
+        room.bump();
+        let (a, b) = (&room.players["a"], &room.players["b"]);
+        assert!(((a.x - b.x).hypot(a.z - b.z) - 2.1).abs() < 1e-9);
+    }
+
+    // The browser predicts movement with its own copy of these physics.
+    // Both suites replay the same inputs and must land on the same path.
+    #[test]
+    fn the_shared_path_matches_the_browser() {
+        let all: Vec<serde_json::Value> =
+            serde_json::from_str(include_str!("../../games/tests/paths.json")).unwrap();
+        let run = &all[usize::from(!RACE)];
+        let mut p = Driver::spawn(0);
+        let mut path = vec![];
+        for (n, keys) in run["keys"].as_array().unwrap().iter().enumerate() {
+            p.input(keys.as_u64().unwrap() as u8);
+            p.advance(&mut [90; 14]);
+            if n % 5 == 4 {
+                path.push([p.x, p.z, p.yaw, p.speed].map(|v| (v * 1e4).round() / 1e4));
+            }
+        }
+        assert_eq!(json!(path), run["path"], "{}", json!(path));
     }
 
     #[test]
@@ -343,15 +641,18 @@ mod tests {
     #[test]
     fn a_head_on_impact_deflects_and_allows_recovery() {
         let mut p = Driver::spawn(0);
-        (p.x, p.z, p.yaw) = (0., if RACE { 19.64 } else { 27.99 }, PI);
+        let edge = if RACE { 40. + EDGE } else { BAY };
+        (p.x, p.z, p.yaw) = (0., edge - 0.01, PI);
         p.speed = 12.;
         let mut gems = [0; 14];
         for _ in 0..9 {
             p.input(1);
             p.advance(&mut gems);
-            assert!(p.z <= if RACE { 19.65 } else { 28. });
+            let (cx, cz) = if RACE { center(polar(p.x, p.z)) } else { (0., 0.) };
+            let limit = if RACE { EDGE } else { BAY };
+            assert!((p.x - cx).hypot(p.z - cz) <= limit + 1e-3);
         }
-        assert!(p.x.abs() > 1. && p.speed > 4.);
+        assert!(p.x.abs() > 0.5 && p.speed > 3.);
     }
 
     #[test]
@@ -359,34 +660,17 @@ mod tests {
         let mut driving = Driver::spawn(0);
         let mut coasting = Driver::spawn(0);
         let mut gems = [0; 14];
-        let target = if RACE { 3 * GATES } else { 10 };
-        // Follow the road or aim for uncollected crystals, using only player inputs.
-        for _ in 0..500 {
-            let (x, z) = if RACE {
-                let a = (driving.x / 24.).atan2(driving.z / 16.) + 0.25;
-                center(a)
-            } else {
-                GEMS[gems.iter().position(|g| *g == 0).unwrap()]
-            };
-            let intended = (x - driving.x).atan2(driving.z - z);
-            let error = (intended - driving.yaw + PI).rem_euclid(TAU) - PI;
-            let throttle = u8::from(RACE || error.abs() < 0.4);
-            let turn = if error > 0.05 {
-                8
-            } else if error < -0.05 {
-                4
-            } else {
-                0
-            };
-            driving.input(turn | throttle);
+        for tick in 0..900 {
+            let keys = autopilot(&driving, tick, 0., &gems);
+            driving.input(keys);
             coasting.input(1);
             driving.advance(&mut gems);
             coasting.advance(&mut [0; 14]);
-            if driving.score >= target {
+            if driving.score >= GOAL {
                 break;
             }
         }
-        assert!(driving.score >= target);
+        assert!(driving.score >= GOAL);
         if RACE {
             assert!(coasting.score < driving.score);
         }
@@ -414,13 +698,15 @@ mod tests {
         p.score = if RACE { 23 } else { 9 };
         (p.x, p.z) = if RACE { gate(23) } else { GEMS[0] };
         room.players.insert("driver".into(), p);
+        room.hold = 0;
         room.frame();
         assert_eq!(room.winner, Some(3));
-        for _ in 0..55 {
+        assert_eq!(room.players["driver"].place, 1);
+        for _ in 0..80 {
             room.frame()
         }
         assert_eq!(room.winner, None);
         assert_eq!(room.players["driver"].score, 0);
-        assert_eq!(room.gems, [0; 14]);
+        assert_eq!((room.gems, room.hold), ([0; 14], WAITING));
     }
 }

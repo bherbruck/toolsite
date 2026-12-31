@@ -19,7 +19,7 @@
       <nav aria-label="Flight controls">
         <button id="modes">Flight</button>
         <button id="view" title="Change camera (C)">Cockpit</button>
-        <button id="audio" aria-label="Engine audio" aria-pressed="false" title="Engine sound (M)">
+        <button id="audio" aria-label="Turn sound off" aria-pressed="true" title="Sound on (M)">
           <svg
             viewBox="0 0 24 24"
             width="18"
@@ -42,6 +42,8 @@
     <main>
       <canvas id="world" aria-label="Skyline multiplayer flight simulator"></canvas>
       <canvas id="overlay" aria-hidden="true"></canvas>
+      <div id="damage" aria-hidden="true"></div>
+      <div id="hit" aria-hidden="true"><i></i><b>Takedown</b></div>
       <div id="flightStatus"><b id="callsign"></b><span id="mode"></span></div>
       <div id="rankings"></div>
       <div id="prompt" role="status">Preparing aircraft…</div>
@@ -103,7 +105,7 @@
       <h3>Air combat</h3>
       <p>
         Train against the drone or join other pilots. The sight turns amber when you have a firing solution
-        inside 620 m. Five hits down an aircraft. First to five takedowns wins.
+        inside 620 m. A flash at the sight confirms each hit. Five hits down an aircraft. First to five takedowns wins.
       </p>
       <p>Flying continues while this panel is open.</p>
     </dialog>

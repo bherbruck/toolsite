@@ -67,7 +67,11 @@ impl Shop {
         };
         let mut setup = clock;
         // Work is never split around the maintenance window.
-        if press == 1 && self.down > 0 && clock < DOWN_AT + self.down && clock + wash + run > DOWN_AT {
+        if press == 1
+            && self.down > 0
+            && clock < DOWN_AT + self.down
+            && clock + wash + run > DOWN_AT
+        {
             setup = DOWN_AT + self.down;
         }
         let start = setup + wash;
@@ -195,7 +199,12 @@ mod tests {
     }
     #[test]
     fn a_manual_plan_is_kept_exactly() {
-        let plan = json!([[3, 1, 2], [4, 5, 6, 7, 8], [9, 10, 11, 12], [13, 14, 15, 16, 17, 18]]);
+        let plan = json!([
+            [3, 1, 2],
+            [4, 5, 6, 7, 8],
+            [9, 10, 11, 12],
+            [13, 14, 15, 16, 17, 18]
+        ]);
         let r = schedule(&json!({"plan":plan})).unwrap();
         assert_eq!(r["plan"], plan);
         assert_eq!(r["custom"], true);

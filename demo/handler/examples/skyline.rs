@@ -358,6 +358,17 @@ struct Room {
     reset: u8,
 }
 impl Room {
+    fn people(&self) -> usize {
+        self.players.len()
+    }
+    fn join(&mut self, conn: String) -> Option<u8> {
+        let slot = (0..6).find(|i| self.players.values().all(|p| p.slot != *i))?;
+        self.players.insert(conn, Driver::spawn(slot));
+        Some(slot)
+    }
+    fn leave(&mut self, conn: &str) {
+        self.players.remove(conn);
+    }
     fn pilots(&self) -> impl Iterator<Item = &Driver> {
         self.players.values().chain(self.drone.iter())
     }

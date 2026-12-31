@@ -360,11 +360,13 @@ dialog > button {
   color: var(--ink);
   border-color: transparent;
 }
-#fullscreen {
+#fullscreen,
+#sound {
   margin-left: 0;
   padding: 10px;
 }
 #fullscreen svg,
+#sound svg,
 #drive button svg {
   width: 24px;
   height: 24px;
@@ -374,9 +376,101 @@ dialog > button {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-#fullscreen svg {
+#fullscreen svg,
+#sound svg {
   width: 18px;
   height: 18px;
+}
+#sound .off,
+#sound.muted .waves {
+  display: none;
+}
+#sound.muted .off {
+  display: inline;
+}
+#flash {
+  position: absolute;
+  left: 50%;
+  top: 34%;
+  transform: translate(-50%, -50%);
+  font-size: clamp(22px, 3.6vw, 44px);
+  font-weight: 850;
+  font-style: italic;
+  letter-spacing: -0.03em;
+  text-align: center;
+  text-shadow:
+    0 2px 0 #0d1c30,
+    0 4px 22px #0d1c30b0;
+  pointer-events: none;
+}
+#flash.count {
+  color: var(--control);
+  font-size: clamp(90px, 17vw, 190px);
+  line-height: 1;
+}
+#podium {
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  transform: translate(-50%, -50%);
+  width: min(370px, 88vw);
+  padding: 20px 24px;
+  border-radius: 20px;
+  background: var(--glass);
+  border: 1px solid #fff3;
+}
+#podium h2 {
+  font-size: 23px;
+  text-align: center;
+  text-wrap: balance;
+}
+#podium ol {
+  margin: 14px 0;
+}
+#podium li {
+  font-size: 15px;
+  padding: 7px 9px;
+  gap: 10px;
+  border-radius: 9px;
+}
+#podium p {
+  margin: 0;
+  text-align: center;
+  color: #c5d5e7;
+  font-size: 13px;
+}
+.medal {
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  border-radius: 50%;
+  background: #ffffff1c;
+  font-size: 13px;
+}
+.medal.m1 {
+  background: #ffcf40;
+  color: #14233a;
+}
+.medal.m2 {
+  background: #cfd9e4;
+  color: #14233a;
+}
+.medal.m3 {
+  background: #de9a62;
+  color: #14233a;
+}
+li.you {
+  font-weight: 750;
+}
+#podium li.you {
+  background: #ffffff1a;
+}
+#rank em {
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 650;
+  color: #a9bbcf;
 }
 #drive button {
   -webkit-touch-callout: none;
@@ -545,7 +639,8 @@ dialog > button {
   #drive {
     bottom: max(12px, env(safe-area-inset-bottom));
   }
-  #fullscreen {
+  #fullscreen,
+  #sound {
     padding: 8px;
   }
 }
@@ -565,7 +660,8 @@ dialog > button {
   :is(.rally, .beacons) h1 {
     font-size: 16px;
   }
-  #fullscreen {
+  #fullscreen,
+  #sound {
     padding: 7px;
   }
   #drive button {

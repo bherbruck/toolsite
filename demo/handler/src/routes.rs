@@ -180,7 +180,9 @@ pub fn plan(a: &Value) -> Option<Value> {
     let roads = Roads::new(closed);
     let optimize = a.get("optimize").unwrap_or(&json!(true)).as_bool()?;
     if optimize {
-        routes = improve(routes, 60, &|_, r: &[usize]| cost(r, start, traffic, &roads));
+        routes = improve(routes, 60, &|_, r: &[usize]| {
+            cost(r, start, traffic, &roads)
+        });
         routes.sort_by_key(|r| r.is_empty());
     }
     let mut all = Totals::default();
@@ -188,19 +190,29 @@ pub fn plan(a: &Value) -> Option<Value> {
     let mut out = vec![];
     for route in &routes {
         let mut stops = vec![];
-        let t = drive(route, start, traffic, &roads, |from, id, left, arrival, begin| {
-            let s = &STOPS[id];
-            stops.push(json!({"id":id,"name":s.name,"x":s.x,"y":s.y,"left":left,"arrival":arrival,
+        let t = drive(
+            route,
+            start,
+            traffic,
+            &roads,
+            |from, id, left, arrival, begin| {
+                let s = &STOPS[id];
+                stops.push(
+                    json!({"id":id,"name":s.name,"x":s.x,"y":s.y,"left":left,"arrival":arrival,
                 "start":begin,"done":begin+s.service,"open":s.open,"due":s.due,"crates":s.crates,
-                "late":(begin-s.due).max(0),"path":roads.path(from,id)}));
-        });
+                "late":(begin-s.due).max(0),"path":roads.path(from,id)}),
+                );
+            },
+        );
         all.late += t.late;
         all.delay += t.delay;
         all.units += t.units;
         all.finish = all.finish.max(t.finish);
         paid += t.finish - start;
-        out.push(json!({"stops":stops,"load":t.load,"km":t.units as f64/100.0,"finish":t.finish,
-            "overload":(t.load-CAPACITY).max(0)}));
+        out.push(
+            json!({"stops":stops,"load":t.load,"km":t.units as f64/100.0,"finish":t.finish,
+            "overload":(t.load-CAPACITY).max(0)}),
+        );
     }
     // USD: $36 per driver hour and $0.90 per kilometre.
     let cost = paid as f64 * 0.6 + all.units as f64 * 0.009;

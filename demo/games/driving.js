@@ -10,10 +10,21 @@ const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
 export const angle = (n) => atan2(sin(n), cos(n));
 const mix = (a, b, f) => a + (b - a) * f;
 
+// Limits shared with arena.rs. Both test suites replay the same inputs.
+export const EDGE = 5.4,
+  BAY = 48,
+  ISLANDS = [
+    [16, -9, 4.5],
+    [-15, -11, 5],
+    [0, 22, 4.5],
+    [31, 9, 3.5],
+    [-29, 13, 4],
+  ];
+export const polar = (x, z) => atan2(x / 62, z / 40);
 export function course(a, w = 0) {
-  const x = 24 * sin(a),
-    z = 16 * cos(a);
-  const offset = 3.2 * sin(2 * a) ** 2 - 1.8 * (1 - cos(3 * a));
+  const x = 62 * sin(a),
+    z = 40 * cos(a);
+  const offset = 7 * sin(2 * a) ** 2 - 8 * (1 - cos(3 * a)) + 3 * sin(4 * a);
   const scale = 1 + (offset + w) / hypot(x, z);
   return [x * scale, z * scale];
 }
@@ -27,12 +38,12 @@ function deflect(p, nx, nz) {
   p.speed *= 0.88 - 0.18 * into;
 }
 
-function step(p, race) {
+export function step(p, race) {
   const turn = Number(!!(p.keys & 8)) - Number(!!(p.keys & 4));
   if (!turn) p.age = 0;
   if (p.age % 4 === 0) {
     const ramp = Math.min(1, p.age / (race ? 12 : 8));
-    const high = clamp((Math.abs(p.speed) - 12) / 7, 0, 1);
+    const high = clamp((Math.abs(p.speed) - 20) / 10, 0, 1);
     p.turn = turn * mix(0.068, (race ? 0.158 : 0.201) * (1 - 0.1 * high), ramp);
   }
   if (turn) p.age++;
@@ -40,24 +51,24 @@ function step(p, race) {
   if (turbo) p.boost -= 1.25;
   else if (!(p.keys & 16)) p.boost = Math.min(100, p.boost + 0.5);
   const power = (p.keys & 1) - Number(!!(p.keys & 2));
-  const target = power < 0 ? -6 : power * (turbo ? 19 : race ? 12 : 14);
+  const target = power < 0 ? -9 : power * (turbo ? 30 : race ? 20 : 21);
   p.yaw += p.turn / 4;
-  p.speed += clamp(target - p.speed, -0.55, turbo ? 0.65 : 0.34);
+  p.speed += clamp(target - p.speed, -0.95, turbo ? 0.95 : 0.5);
   p.x += sin(p.yaw) * p.speed * 0.025;
   p.z -= cos(p.yaw) * p.speed * 0.025;
 
   // Mirror the track edge so the view doesn't travel through the wall
   // while the next authoritative snapshot is in flight.
   if (race) {
-    const a = atan2(p.x / 24, p.z / 16);
+    const a = polar(p.x, p.z);
     const [cx, cz] = course(a);
     const dx = p.x - cx,
       dz = p.z - cz,
       dist = hypot(dx, dz);
-    if (dist > 3.1 && p.speed > 6) p.speed = Math.max(6, p.speed - 0.65);
-    if (dist > 3.65) {
-      p.x -= (dx * (dist - 3.65)) / dist;
-      p.z -= (dz * (dist - 3.65)) / dist;
+    if (dist > 4.7 && p.speed > 10) p.speed = Math.max(10, p.speed - 1);
+    if (dist > EDGE) {
+      p.x -= (dx * (dist - EDGE)) / dist;
+      p.z -= (dz * (dist - EDGE)) / dist;
       const [bx, bz] = course(a - 0.001),
         [ax, az] = course(a + 0.001);
       const nx = bz - az,
@@ -67,10 +78,21 @@ function step(p, race) {
     }
   } else {
     const r = hypot(p.x, p.z);
-    if (r > 28) {
-      p.x *= 28 / r;
-      p.z *= 28 / r;
-      deflect(p, p.x / 28, p.z / 28);
+    if (r > BAY) {
+      p.x *= BAY / r;
+      p.z *= BAY / r;
+      deflect(p, p.x / BAY, p.z / BAY);
+    }
+    for (const [x, z, size] of ISLANDS) {
+      const dx = p.x - x,
+        dz = p.z - z,
+        dist = hypot(dx, dz),
+        limit = size + 1;
+      if (dist < limit && dist > 0) {
+        p.x = x + (dx * limit) / dist;
+        p.z = z + (dz * limit) / dist;
+        deflect(p, -dx / dist, -dz / dist);
+      }
     }
   }
 }

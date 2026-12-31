@@ -131,19 +131,25 @@ mod tests {
         }
         let certain = forecast(&json!({"uncertainty":0})).unwrap();
         assert_eq!(certain["weeks"][5]["p10"], certain["weeks"][5]["balance"]);
-        let risk = |u: i64| forecast(&json!({"uncertainty":u,"purchase":90000})).unwrap()["riskPct"].as_i64();
+        let risk = |u: i64| {
+            forecast(&json!({"uncertainty":u,"purchase":90000})).unwrap()["riskPct"].as_i64()
+        };
         assert!(risk(5) < risk(40));
     }
     #[test]
     fn hires_only_cost_from_their_start_week() {
         let r = forecast(&json!({"hires":2,"hireWeek":6})).unwrap();
         let base = forecast(&json!({})).unwrap();
-        assert_eq!(r["weeks"][3], json!({"p10":r["weeks"][3]["p10"],"p25":r["weeks"][3]["p25"],
+        assert_eq!(
+            r["weeks"][3],
+            json!({"p10":r["weeks"][3]["p10"],"p25":r["weeks"][3]["p25"],
             "p75":r["weeks"][3]["p75"],"p90":r["weeks"][3]["p90"],"week":4,
             "receipts":base["weeks"][3]["receipts"],"operating":base["weeks"][3]["operating"],
-            "payroll":base["weeks"][3]["payroll"],"purchase":0,"balance":base["weeks"][3]["balance"]}));
+            "payroll":base["weeks"][3]["payroll"],"purchase":0,"balance":base["weeks"][3]["balance"]})
+        );
         assert_eq!(
-            r["weeks"][5]["payroll"].as_i64().unwrap() - base["weeks"][5]["payroll"].as_i64().unwrap(),
+            r["weeks"][5]["payroll"].as_i64().unwrap()
+                - base["weeks"][5]["payroll"].as_i64().unwrap(),
             2 * HIRE
         );
     }
