@@ -1376,7 +1376,7 @@ pub async fn login_form(
         return provider_buttons_page(&config, &encoded_next, StatusCode::OK);
     }
     if demo::enabled(&config) {
-        return demo::page(&config, &next, false, "");
+        return demo::page(&config, &next, false, "", "");
     }
     let markup = crate::ui::form_page(
         "Sign in",

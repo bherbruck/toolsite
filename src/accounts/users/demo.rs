@@ -19,45 +19,64 @@ fn address(name: &str) -> Option<String> {
     .then(|| format!("{name}@demo.invalid"))
 }
 
-pub(super) fn page(config: &Config, next: &str, join: bool, error: &str) -> Response {
-    let label = if join {
-        "Create demo account"
-    } else {
-        "Sign in"
-    };
+pub(super) fn page(config: &Config, next: &str, join: bool, error: &str, name: &str) -> Response {
     let path = if join { "/auth/join" } else { "/auth/login" };
     let dest = urlencoding::encode(next);
-    let html = crate::ui::form_page(
-        "Toolsite Demo",
+    let html = crate::ui::sign_in_page(
+        if join {
+            "Create a demo account"
+        } else {
+            "Sign in to the demo"
+        },
+        Some("Demo"),
         maud::html! {
-            div."column" {
-                img src="/favicon.svg" width="36" height="36" alt="";
-                h1 { "Toolsite Demo" }
-                p."muted" { "Plan a delivery route, schedule a production line or model cash flow with sample data." }
-                @if !join {
-                    a."btn" href={ "/auth/join?next=" (dest) } { "Create demo account" }
-                    @for provider in &config.providers {
-                        a."btn quiet" href={ "/auth/login/" (provider.slug) "?next=" (dest) } { "Sign in with " (provider.name) }
-                    }
-                    h3 { "Sign in with a password" }
-                }
-                @if !error.is_empty() { p role="alert" { (error) } }
-                form."column" method="post" action=(path) {
-                    input type="hidden" name="next" value=(next);
-                    label for="name" { @if join { "Choose a username" } @else { "Username or account email" } }
-                    input id="name" name="email" type="text" autocomplete="username" autocapitalize="none" required;
-                    @if join {
-                        small { "Use 3–30 letters, digits, hyphens or underscores. No email needed." }
-                    }
-                    label for="pw" { @if join { "New password (12 or more characters)" } @else { "Password" } }
-                    input id="pw" name="password" type="password" required
-                        autocomplete=(if join { "new-password" } else { "current-password" }) minlength=(if join { 12 } else { 1 });
-                    @if join { small."muted" { "Use a unique password. Demo usernames have no email recovery. Use sample data only." } }
-                    button."btn quiet" type="submit" { (label) }
-                }
-                @if join { a href={ "/auth/login?next=" (dest) } { "Back to sign in" } }
-                small."muted" { "Viewer access · " a href="https://github.com/bherbruck/toolsite/tree/demo/toolsite-ai" { "Demo source" } }
+            p."intro" {
+                @if join { "Choose a username to try all three apps. No email required." }
+                @else { "Plan a delivery route, schedule a production line or explore cash flow with sample data." }
             }
+            (crate::ui::sign_in_error(error))
+            @if !join && !config.providers.is_empty() {
+                div."column" {
+                    @for provider in &config.providers {
+                        a."btn quiet" href={ "/auth/login/" (provider.slug) "?next=" (dest) } {
+                            "Sign in with " (provider.name)
+                        }
+                    }
+                }
+                div."divider" { "or" }
+            }
+            form method="post" action=(path) {
+                input type="hidden" name="next" value=(next);
+                div."field" {
+                    label for="name" { @if join || config.providers.is_empty() { "Username" } @else { "Username or account email" } }
+                    input id="name" name="email" type="text" value=(name) autocomplete="username"
+                        autocapitalize="none" spellcheck="false" required
+                        aria-describedby=[join.then_some("name-help")];
+                    @if join {
+                        small."help" id="name-help" { "3–30 letters, digits, hyphens or underscores." }
+                    }
+                }
+                div."field" {
+                    label for="pw" { "Password" }
+                    input id="pw" name="password" type="password" required
+                        autocomplete=(if join { "new-password" } else { "current-password" })
+                        minlength=(if join { 12 } else { 1 }) aria-describedby=[join.then_some("pw-help")];
+                    @if join {
+                        small."help" id="pw-help" { "Use a unique password of at least 12 characters. Demo passwords can’t be reset." }
+                    }
+                }
+                button type="submit" { @if join { "Create demo account" } @else { "Sign in" } }
+            }
+            p."switch" {
+                @if join {
+                    "Already have an account? " a href={ "/auth/login?next=" (dest) } { "Sign in" }
+                } @else {
+                    "New here? " a href={ "/auth/join?next=" (dest) } { "Create demo account" }
+                }
+            }
+        },
+        maud::html! {
+            "Viewer access · " a href="https://github.com/bherbruck/toolsite/tree/demo/toolsite-ai" { "Demo source" }
         },
     );
     Html(html.into_string()).into_response()
@@ -67,7 +86,7 @@ pub async fn join_form(State(config): State<Arc<Config>>, Query(p): Query<NextPa
     if !enabled(&config) || !config.passwords {
         return StatusCode::NOT_FOUND.into_response();
     }
-    page(&config, &safe_next(p.next.as_deref()), true, "")
+    page(&config, &safe_next(p.next.as_deref()), true, "", "")
 }
 
 pub async fn join(
@@ -79,7 +98,18 @@ pub async fn join(
         return StatusCode::NOT_FOUND.into_response();
     }
     if headers.get(header::ORIGIN).and_then(|h| h.to_str().ok()) != config.base_url.as_deref() {
-        return StatusCode::FORBIDDEN.into_response();
+        let next = safe_next(c.next.as_deref());
+        return (
+            StatusCode::FORBIDDEN,
+            page(
+                &config,
+                &next,
+                true,
+                "We couldn’t verify this request. Open the demo in a new tab and try again.",
+                "",
+            ),
+        )
+            .into_response();
     }
     submit(config, c, true).await
 }
@@ -106,11 +136,17 @@ fn admit(join: bool) -> bool {
 
 pub(super) async fn submit(config: Arc<Config>, c: Credentials, join: bool) -> Response {
     let next = safe_next(c.next.as_deref());
-    let fail = |status, msg| (status, page(&config, &next, join, msg)).into_response();
+    let fail =
+        |status, msg| (status, page(&config, &next, join, msg, c.email.trim())).into_response();
     let email = if !join && c.email.contains('@') {
         c.email.trim().to_lowercase()
     } else if let Some(email) = address(&c.email) {
         email
+    } else if !join {
+        return fail(
+            StatusCode::UNAUTHORIZED,
+            "Incorrect username or password. Try again.",
+        );
     } else {
         return fail(
             StatusCode::BAD_REQUEST,
@@ -160,7 +196,7 @@ pub(super) async fn submit(config: Arc<Config>, c: Credentials, join: bool) -> R
         }
         Ok(Err(_)) if !join => fail(
             StatusCode::UNAUTHORIZED,
-            "Check your username and password.",
+            "Incorrect username or password. Try again.",
         ),
         _ => fail(
             StatusCode::SERVICE_UNAVAILABLE,

@@ -1192,6 +1192,40 @@ pub(crate) fn shell_with_style(title: &str, sidebar: Markup, body: Markup, scrip
     }
 }
 
+/// Use the same wordmark, panel, fields and theme preferences as the app list.
+pub fn sign_in_page(title: &str, badge: Option<&str>, content: Markup, footer: Markup) -> Markup {
+    let body = html! {
+        main."signin" {
+            div."brand" {
+                img src="/favicon.svg" width="32" height="32" alt="";
+                span { "Toolsite" }
+                @if let Some(badge) = badge { small."badge" { (badge) } }
+            }
+            section."panel" {
+                h1 { (title) }
+                (content)
+            }
+            footer { (footer) }
+        }
+    };
+    render_form(title, body, None, include_str!("signin.css"))
+}
+
+pub fn sign_in_error(message: &str) -> Markup {
+    html! {
+        @if !message.is_empty() {
+            div."flash error" id="form-error" role="alert" tabindex="-1" autofocus {
+                svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor"
+                    stroke-width="2" stroke-linecap="round" aria-hidden="true" {
+                    circle cx="12" cy="12" r="9" {}
+                    path d="M12 7v6m0 4v-.2" {}
+                }
+                span { (message) }
+            }
+        }
+    }
+}
+
 /// A small form centred in the viewport: sign in, choose a password.
 pub fn form_page(title: &str, body: Markup) -> Markup {
     form_page_with_script(title, body, None)
@@ -1215,6 +1249,10 @@ document.querySelectorAll('[data-copy]').forEach((button) => {
 
 /// `form_page` with a script after the body.
 pub fn form_page_with_script(title: &str, body: Markup, script: Option<&str>) -> Markup {
+    render_form(title, body, script, "")
+}
+
+fn render_form(title: &str, body: Markup, script: Option<&str>, style: &str) -> Markup {
     html! {
         (DOCTYPE)
         html lang="en" {
@@ -1229,6 +1267,7 @@ pub fn form_page_with_script(title: &str, body: Markup, script: Option<&str>) ->
                     (PreEscaped(
                         "body { display: grid; place-items: center; min-height: 100vh; padding: 1rem; }"
                     ))
+                    (PreEscaped(style))
                 }
             }
             body {

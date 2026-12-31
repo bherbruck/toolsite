@@ -133,7 +133,11 @@ fn protect_response(path: &str, mut response: Response) -> Response {
         || path.starts_with("/export/")
     {
         headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-        headers.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+        // A no-referrer document sends Origin: null on native form POSTs.
+        // The demo registration form requires its exact origin, including on
+        // retries. Keep referrers private on all cross-site navigations.
+        let policy = if path == "/auth/join" { "same-origin" } else { "no-referrer" };
+        headers.insert(header::REFERRER_POLICY, HeaderValue::from_static(policy));
     }
     if is_toolsite_page(path) {
         headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
