@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Skyline</title>
+    <link rel="icon" href="/icon/skyline" />
+    <link rel="stylesheet" href="./play.css" />
+    <link rel="stylesheet" href="./skyline.css" />
+  </head>
+  <body>
+    <header>
+      <a href="/">← Apps</a><img alt="" src="/icon/skyline" />
+      <h1>Skyline</h1>
+      <button id="room">Play with friends</button>
+    </header>
+    <main>
+      <canvas id="world" aria-label="Flight simulator"></canvas>
+      <canvas id="overlay" aria-hidden="true"></canvas>
+      <div id="standings">
+        <b id="online">Connecting…</b>
+        <div id="rankings"></div>
+      </div>
+      <div id="prompt" role="status">Starting flight…</div>
+      <div id="panel"><strong id="hp">100%</strong><span id="instruments"></span></div>
+      <div id="stick" aria-label="Drag to steer" role="group"><i></i></div>
+      <div id="thrust"><button data-bit="32">Boost</button><button data-bit="64">Brake</button></div>
+      <button data-bit="16" id="fire">Fire</button>
+    </main>
+    <footer>
+      <span>First to five takedowns wins. Aim inside the ring.</span
+      ><span>WASD / arrows to fly · Space to fire · Shift to boost · B to brake</span>
+    </footer>
+    <dialog>
+      <form method="dialog"><button class="x" aria-label="Close">×</button></form>
+      <h2>Play with friends</h2>
+      <p id="roomName"></p>
+      <button id="create">Start a new room</button>
+      <button id="copy">Copy invite link</button>
+      <form id="join">
+        <label for="code">Room code</label>
+        <div>
+          <input
+            id="code"
+            required
+            maxlength="8"
+            pattern="[0-9a-fA-F]{8}"
+            placeholder="8 characters"
+            autocomplete="off"
+          /><button>Join</button>
+        </div>
+      </form>
+      <button id="public">Return to public match</button>
+      <p>Up to six players per room. Friends need a demo account. Leaving the room resets your score.</p>
+    </dialog>
+    <script type="module" src="./skyline.js"></script>
+  </body>
+</html>

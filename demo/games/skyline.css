@@ -1,0 +1,162 @@
+#overlay {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+#standings,
+#panel,
+#prompt {
+  position: absolute;
+  border-radius: 12px;
+  padding: 10px 14px;
+  background: #081d35d9;
+  backdrop-filter: blur(5px);
+  font-size: 13px;
+  pointer-events: none;
+}
+#standings {
+  top: 14px;
+  left: 14px;
+  min-width: 150px;
+}
+#rankings div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: 5px;
+  font-weight: 600;
+}
+#online {
+  font-size: 11px;
+  letter-spacing: 1.3px;
+  text-transform: uppercase;
+  color: #99f1df;
+}
+#panel,
+#prompt {
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+  width: max-content;
+}
+#panel {
+  bottom: 18px;
+  font:
+    600 14px ui-monospace,
+    monospace;
+}
+#hp {
+  margin-right: 14px;
+  color: #77feca;
+}
+#prompt {
+  top: 14%;
+  max-width: 74%;
+  font-weight: 600;
+}
+#prompt:empty {
+  display: none;
+}
+#stick,
+#fire,
+#thrust {
+  position: absolute;
+  bottom: 22px;
+  touch-action: none;
+}
+#stick,
+#fire,
+#thrust button {
+  border: 2px solid #ffffffac;
+  background: #0d273f90;
+  border-radius: 50%;
+  color: white;
+  box-shadow: 0 4px 16px #00173633;
+}
+#stick {
+  left: 20px;
+  width: 126px;
+  height: 126px;
+  display: grid;
+  place-items: center;
+  cursor: grab;
+}
+#stick i {
+  width: 42px;
+  height: 42px;
+  background: #ffffffca;
+  border: 2px solid white;
+  border-radius: 50%;
+  pointer-events: none;
+}
+#fire {
+  right: 24px;
+  width: 82px;
+  height: 82px;
+  background: #bd3516df;
+  font-size: 17px;
+  text-transform: uppercase;
+}
+#thrust {
+  right: 120px;
+  display: grid;
+  gap: 6px;
+}
+#thrust button {
+  border-radius: 14px;
+}
+main button[aria-pressed='true'] {
+  background: #ea6924 !important;
+}
+@media (max-width: 700px), (max-height: 520px) {
+  #standings {
+    top: 9px;
+    left: 8px;
+    padding: 7px 10px;
+    font-size: 11px;
+    min-width: 120px;
+  }
+  #panel {
+    font-size: 12px;
+    bottom: 129px;
+  }
+  #prompt {
+    top: 29%;
+    font-size: 12px;
+    padding: 6px 10px;
+  }
+  #stick {
+    width: 102px;
+    height: 102px;
+    left: 12px;
+    bottom: 12px;
+  }
+  #fire {
+    width: 68px;
+    height: 68px;
+    right: 12px;
+    bottom: 18px;
+  }
+  #thrust {
+    right: 88px;
+    bottom: 12px;
+  }
+  #thrust button {
+    padding: 10px;
+    font-size: 12px;
+  }
+}
+@media (max-height: 520px) {
+  #panel {
+    bottom: 10px;
+  }
+  #prompt {
+    top: 8%;
+  }
+  #rankings div {
+    margin-top: 1px;
+  }
+}

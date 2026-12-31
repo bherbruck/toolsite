@@ -10,11 +10,17 @@ Visitors can create a demo username and password without using a real email addr
 
 ## Work apps
 
-- **Planner** starts with your own project. Select **Team → Create invite code** and give the code to another signed-in visitor. They use **Team → Join another project**. Codes expire after one hour and a new code replaces the previous one. Members can see each other's demo usernames and edit any task. Invite only people you trust. Board changes arrive over WebSockets. Drag column headers or focus them and use the left and right arrows. Drag a card by its grip, move a Gantt bar, drag either end to resize or open a task to type dates and select an assignee.
-- **Ledger** records balanced USD entries in integer cents. Corrections post reversing entries. The trial balance and income statement include the entire journal.
-- **Stockroom** tracks receipts and issues by SKU and bin with a fixed unit cost, reorder thresholds and a movement history.
+- [Planner](https://demo.toolsite.ai/p/planner/) keeps multiple projects in one workspace. Drag cards and columns on the Kanban board. Move a Gantt bar or drag either end to reschedule. Open a task to assign a teammate, add a checklist, set dependencies and estimate hours. Check Workload for overdue work and blocked tasks.
+- [Ledger](https://demo.toolsite.ai/p/ledger/) records itemized USD invoices and partial payments as balanced journal entries. Print an invoice, check customer aging, reconcile a bank statement or export a dated financial report. Correct mistakes with a reversing entry.
+- [Stockroom](https://demo.toolsite.ai/p/stockroom/) tracks quantities, bins, reorder points and supplier orders. Receive a partial shipment, count a shelf or print QR labels. In **Scan barcode**, allow camera access or enter a SKU with a USB scanner or keyboard. Try `LT-200`. Review the item before receiving or issuing stock. The browser decodes images locally. Orders stay in the demo.
 
-Ledger and Stockroom are private to the current visitor. Each workspace supports up to 500 records or 128 KiB. These are small demos, with no guarantee of retention. Each work app provides a read-only MCP tool for the signed-in user's records.
+### Invite a teammate
+
+Each workspace starts private. Open **Team** in Planner or **Members** in Ledger and Stockroom. Select **Create invite code** and send it to a signed-in teammate. They can choose **Join another workspace** in Planner or **Join workspace** in the other apps. Codes expire after one hour. Generating a new code replaces the previous one.
+
+Everyone who joins can see the workspace’s records and demo usernames. Members can edit all projects in a shared Planner workspace or add entries to the shared journal. Changes sync over WebSockets. Invite only people you trust. The demo supports 20 members and up to 500 records or 128 KiB per workspace. Use sample data only. There is no retention guarantee.
+
+Each work app offers a read-only MCP tool for the signed-in user's workspaces. Pass the `board` ID for a shared workspace.
 
 Each of the three calculators uses the same WebAssembly component for its UI and its read-only MCP calculation. Open **Connect AI** inside an app to connect to its own OAuth-protected endpoint. No download is needed. The personal connector at https://demo.toolsite.ai/me/mcp can also call app tools with the visitor's existing rights.
 
@@ -22,10 +28,13 @@ Each of the three calculators uses the same WebAssembly component for its UI and
 
 - **Ridge Rally** runs a three-lap desert circuit. Drive through the gold gates in order.
 - **Beacon Bay** is a speedboat race to collect ten crystals. Watch the map for respawns.
+- [Skyline](https://demo.toolsite.ai/p/skyline/) lets you practice against a drone until another pilot joins. Bank with A/D and climb or dive with W/S. Hold Space to fire, Shift to boost or B to brake. On touchscreens drag the stick and hold Fire. The aiming ring turns green when a target is in range. Five hits down a plane. First to five takedowns wins.
 
-Use the arrow keys, WASD or touch controls. Hold Space or the lightning button while accelerating to boost. The games match up to six players automatically. For a separate match, choose **Play with friends → Start a new room** and share the link or eight-character code. Sign in before opening an invite link. Rooms use temporary color callsigns, with no email addresses or chat.
+In Rally and Beacon Bay, tap to adjust your direction and hold for a tighter turn. Use the arrow keys, WASD or touch controls. Hold Space or the lightning button while accelerating to boost.
 
-Each game runs its own resident WebAssembly handler on the demo server. The browser sends inputs over the app's WebSocket. The handler advances the simulation every 100 ms and sends the whole room a snapshot. Closing the tab drops that player. Restarting the demo clears active matches. Three.js and its MIT license ship with both games.
+The games match up to six players automatically. For a separate match, choose **Play with friends → Start a new room** and share the link or eight-character code. Sign in before opening an invite link. Rooms use temporary color callsigns, with no email addresses or chat.
+
+Each game runs its own resident WebAssembly handler on the demo server. The browser sends inputs over the app's WebSocket. The handler advances the simulation every 100 ms and sends the whole room a snapshot. Closing the tab drops that player. Restarting the demo clears active matches. Three.js and its MIT license ship with all three games.
 
 ## Deployment
 

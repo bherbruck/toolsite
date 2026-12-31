@@ -1,3 +1,4 @@
+import { roomMenu } from './rooms.js';
 import * as T from './three.module.min.js';
 const $ = (id) => document.getElementById(id);
 const race = document.body.classList.contains('rally');
@@ -602,36 +603,5 @@ document.addEventListener('visibilitychange', releaseAll);
 setInterval(() => {
   if (keys) send();
 }, 480);
-$('room').onclick = () => {
-  releaseAll();
-  $('roomName').textContent = code
-    ? 'Room code · ' + code
-    : 'You’re in a public match. Start a room to invite friends.';
-  $('copy').hidden = !code;
-  $('public').hidden = !code;
-  $('copy').textContent = 'Copy invite link';
-  dialog.showModal();
-};
-function change(value) {
-  history.replaceState(null, '', location.pathname + (value ? '#' + value : ''));
-  dialog.close();
-  connect();
-}
-$('create').onclick = () => {
-  change(crypto.randomUUID().slice(0, 8));
-  $('room').click();
-};
-$('public').onclick = () => change('');
-$('join').onsubmit = (e) => {
-  e.preventDefault();
-  change($('code').value.toLowerCase());
-};
-$('copy').onclick = async () => {
-  try {
-    await navigator.clipboard.writeText(location.href);
-    $('copy').textContent = 'Link copied';
-  } catch {
-    $('roomName').textContent = location.href;
-  }
-};
+roomMenu(dialog, releaseAll, connect, () => code);
 connect();
