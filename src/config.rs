@@ -63,6 +63,10 @@ pub struct Config {
     /// The most an app's `[limits]` may ask for, from the
     /// `TOOLSITE_MAX_*` variables.
     pub limits: crate::runtime::limits::Ceilings,
+    /// How many of one app's calls run at once, shared like `connections`
+    /// so every copy of this config counts the same ones. From
+    /// `TOOLSITE_CALLS_PER_APP`.
+    pub turns: std::sync::Arc<crate::runtime::turns::Turns>,
     /// Jobs in progress and queued, shared like `connections` so the
     /// scheduler, a person and an app all see one run per job.
     pub jobs: std::sync::Arc<crate::platform::schedule::Jobs>,
@@ -110,6 +114,7 @@ impl Config {
             apps: self.apps.clone(),
             mfa: self.mfa.clone(),
             limits: self.limits.clone(),
+            turns: self.turns.clone(),
             jobs: self.jobs.clone(),
             app_postgres: self.app_postgres.clone(),
             stores: self.stores.clone(),
@@ -139,6 +144,7 @@ impl Config {
             apps: None,
             mfa: crate::accounts::mfa::Settings::off(),
             limits: Default::default(),
+            turns: Default::default(),
             jobs: Default::default(),
             app_postgres: None,
             stores: Default::default(),

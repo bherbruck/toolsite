@@ -532,6 +532,15 @@ async fn run_handler(
         id: user.id,
         email: user.email,
     });
+    // One app's calls take turns, so a busy one leaves cores for the rest.
+    let Ok(turn) = state.config.turns.take_within(app, crate::runtime::turns::MAX_WAIT).await else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            [(header::RETRY_AFTER, "5")],
+            "this app is busy, try again in a moment",
+        )
+            .into_response();
+    };
     // Guest execution is blocking and CPU-bound, and the database import
     // blocks too, so it must not run on an async worker.
     let outcome = tokio::task::spawn_blocking(move || {
@@ -543,6 +552,7 @@ async fn run_handler(
             user,
             guest_request,
             guards,
+            turn,
         )
     })
     .await;

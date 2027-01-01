@@ -20,7 +20,7 @@
 //! exception is an app that asks to run resident: `Resident` is one store
 //! kept for all of its connection events, under the same guards per call.
 
-use crate::{config::Config as SiteConfig, runtime::db};
+use crate::{config::Config as SiteConfig, runtime::{db, turns::Turn}};
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
@@ -204,6 +204,8 @@ pub struct StoreState {
     /// abandons any not finished; a resident instance empties it after
     /// each call.
     writers: crate::runtime::blobs::Writers,
+    /// This call's turn among its app's, for a call that takes one.
+    turn: Option<Turn>,
 }
 
 impl StoreState {
@@ -532,7 +534,12 @@ impl self::toolsite::app::fetch::Host for StoreState {
             return Err("the call ran out of time before the request could be sent".to_string());
         }
 
-        crate::runtime::outbound::send(&req.method, &req.url, &req.headers, req.body, &allow, left).map(
+        let send = || crate::runtime::outbound::send(&req.method, &req.url, &req.headers, req.body, &allow, left);
+        match self.turn.as_mut() {
+            Some(turn) => turn.lend(send),
+            None => send(),
+        }
+        .map(
             |fetched| self::toolsite::app::fetch::Response {
                 status: fetched.status,
                 headers: fetched.headers,
@@ -648,6 +655,12 @@ pub struct Runtime {
     /// and generation: a publish on any runner moves the generation on, so
     /// the next call here compiles what was published, with no message.
     handlers: Mutex<HashMap<(String, u64), CachedHandler>>,
+    /// Handlers being compiled now, each behind a lock. Whoever else needs
+    /// one waits for it: compiling takes a core for up to seconds, and
+    /// after a restart everyone an app has arrives at once.
+    compiling: Mutex<HashMap<(String, u64), Arc<Mutex<()>>>>,
+    #[cfg(test)]
+    compiles: std::sync::atomic::AtomicUsize,
     linker: Linker<StoreState>,
 }
 
@@ -696,6 +709,9 @@ impl Runtime {
             engine,
             modules: Mutex::new(HashMap::new()),
             handlers: Mutex::new(HashMap::new()),
+            compiling: Mutex::new(HashMap::new()),
+            #[cfg(test)]
+            compiles: Default::default(),
             linker,
         }))
     }
@@ -719,11 +735,32 @@ impl Runtime {
     /// Compiles and links an app's handler, reusing the result while cached.
     fn handler(&self, app: &str, generation: u64, wasm: &[u8]) -> anyhow::Result<AppPre<StoreState>> {
         let key = (app.to_string(), generation);
-        if let Some((handler, last_used)) = self.handlers.lock().unwrap().get_mut(&key) {
-            *last_used = Instant::now();
-            return Ok(handler.clone());
+        if let Some(handler) = self.cached(&key) {
+            return Ok(handler);
         }
+        let turn = self.compiling.lock().unwrap().entry(key.clone()).or_default().clone();
+        let _compiling = turn.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        // Someone else may have compiled it during the wait.
+        if let Some(handler) = self.cached(&key) {
+            return Ok(handler);
+        }
+        let compiled = self.compile(key.clone(), wasm);
+        // Cached by now, so whoever comes next never asks for the lock. If
+        // it failed, each one waiting finds that out for itself.
+        self.compiling.lock().unwrap().remove(&key);
+        compiled
+    }
 
+    fn cached(&self, key: &(String, u64)) -> Option<AppPre<StoreState>> {
+        let mut handlers = self.handlers.lock().unwrap();
+        let (handler, last_used) = handlers.get_mut(key)?;
+        *last_used = Instant::now();
+        Some(handler.clone())
+    }
+
+    fn compile(&self, key: (String, u64), wasm: &[u8]) -> anyhow::Result<AppPre<StoreState>> {
+        #[cfg(test)]
+        self.compiles.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let component = Component::new(&self.engine, wasm)?;
         let handler = AppPre::new(self.linker.instantiate_pre(&component)?)?;
 
@@ -752,7 +789,7 @@ impl Runtime {
         request: Request,
         guards: Guards,
     ) -> anyhow::Result<Response> {
-        self.handle_at(site, app, 0, wasm, user, request, guards)
+        self.handle_at(site, app, 0, wasm, user, request, guards, None)
     }
 
     /// `handle`, for `wasm` as published at the app's `generation`, which
@@ -767,9 +804,11 @@ impl Runtime {
         user: Option<User>,
         request: Request,
         guards: Guards,
+        turn: Option<Turn>,
     ) -> anyhow::Result<Response> {
         let handler = self.handler(app, generation, wasm)?;
         let mut store = self.store(site, app, user, guards);
+        store.data_mut().turn = turn;
         let instance = handler.instantiate(&mut store)?;
         Ok(instance.call_handle(&mut store, &request)?)
     }
@@ -796,12 +835,14 @@ impl Runtime {
         conn: &str,
         event: ConnectionEvent,
         guards: Guards,
+        turn: Option<Turn>,
     ) -> anyhow::Result<Option<Result<(), String>>> {
         let handler = self.handler(app, generation, wasm)?;
         let Some(export) = handler.instance_pre().component().get_export_index(None, ON_CONNECTION) else {
             return Ok(None);
         };
         let mut store = self.store(site, app, user, guards);
+        store.data_mut().turn = turn;
         if matches!(event, ConnectionEvent::Connect(_)) {
             store.data_mut().connecting = Some(conn.to_string());
         }
@@ -878,6 +919,7 @@ impl Runtime {
             db: None,
             scoped: None,
             writers: Default::default(),
+            turn: None,
         };
         let mut store = Store::new(&self.engine, state);
         store.limiter(|state| &mut state.limits);
@@ -1213,6 +1255,30 @@ mod tests {
             runtime.handlers.lock().unwrap().is_empty(),
             "the previous component survived an upload"
         );
+    }
+
+    #[test]
+    fn everyone_who_arrives_at_once_shares_one_compile() {
+        let runtime = runtime();
+        let wasm = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/handler.wasm")).unwrap();
+        let compiles = || runtime.compiles.load(std::sync::atomic::Ordering::Relaxed);
+        let rush = |app: &str, wasm: &[u8]| {
+            let start = std::sync::Barrier::new(16);
+            std::thread::scope(|threads| {
+                let callers: Vec<_> = (0..16)
+                    .map(|_| threads.spawn(|| { start.wait(); runtime.handler(app, 1, wasm).is_ok() }))
+                    .collect();
+                callers.into_iter().map(|caller| caller.join().unwrap()).filter(|ok| *ok).count()
+            })
+        };
+        assert_eq!(rush("app", &wasm), 16);
+        assert_eq!(compiles(), 1, "a crowd compiled the same handler more than once");
+
+        // A handler that does not compile fails for each of them, and
+        // leaves nothing behind that would hold up the next.
+        assert_eq!(rush("broken", b"not wasm"), 0);
+        assert!(runtime.compiling.lock().unwrap().is_empty());
+        runtime.handler("broken", 1, &wasm).unwrap();
     }
 
     // --- one connection per call --------------------------------------------

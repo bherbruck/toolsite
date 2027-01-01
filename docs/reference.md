@@ -808,6 +808,15 @@ on the app, the same as deploying its handler: the ceilings are the owner's
 boundary, and an editor's code can already spend a call's whole budget, so
 `[limits]` moves nothing past what the site allows.
 
+One app's calls also take turns, so a busy or broken app leaves cores for the
+others. At most twice as many as the server has cores run at the same moment
+(`TOOLSITE_CALLS_PER_APP`, `0` for no ceiling) and the rest wait in order. This
+is not a rate limit: nothing counts requests a minute, and since the ceiling is
+at least the number of cores an app alone on a server gets all of it. A call
+waiting on `fetch` gives its turn up until the answer is in. Waiting does not
+count against the call's own time. A request that has waited 30 seconds gets a
+503 with `retry-after`; connection events wait as long as it takes.
+
 ### Writing many rows: db.batch
 
 `db.batch(statements)` runs a list of statements, each `{ sql, params }` with
@@ -2314,6 +2323,7 @@ static token. Deployment profiles require account sign-in.
 | `TOOLSITE_MAX_JOB_FUEL` | no (default `100000000000`) | The most fuel a job may ask for. `none` meters no fuel for jobs. |
 | `TOOLSITE_MAX_QUERY_ROWS` | no (default `50000`) | The most rows one `query` may return when an app asks. |
 | `TOOLSITE_MAX_MEMORY_MB` | no (default `1024`) | The most memory a request or job may ask for. |
+| `TOOLSITE_CALLS_PER_APP` | no (default twice the cores, at least `4`) | How many of one app's requests, tool calls and connection events run at the same moment. Not a rate: an app may take any number a minute, and the rest wait their turn. `0` is no ceiling. See Limits. |
 | `TOOLSITE_JOB_STARTS_PER_MINUTE` | no (default `600`) | Jobs one app may start through `jobs.run` in a minute, queued reruns included. |
 | `TOOLSITE_JOBS_RUNNING_PER_APP` | no (default `4`) | Jobs of one app that may run at once, however they were started. A scheduled turn past it is skipped and recorded; `jobs.run` and Run now are refused. |
 | `TOOLSITE_SECRET_KEY` | with either PostgreSQL URL | Base64, 32 bytes. Encrypts app settings and two-step sign-in secrets. Generated beside the data when unset in file mode, which is weaker; see Settings. Required on Postgres, where admin form tokens are derived from it too. `toolsite key show` prints a file-mode site's key. |

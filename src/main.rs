@@ -507,6 +507,10 @@ async fn main() -> anyhow::Result<()> {
         "TOOLSITE_JOBS_RUNNING_PER_APP",
         toolsite::platform::schedule::DEFAULT_RUNNING_PER_APP as u64,
     ) as usize;
+    let calls_per_app = count(
+        "TOOLSITE_CALLS_PER_APP",
+        toolsite::runtime::turns::Turns::default_per_app() as u64,
+    ) as usize;
     tracing::info!(
         request_fuel = ?limits.request_fuel,
         request_seconds = limits.request_seconds,
@@ -516,6 +520,7 @@ async fn main() -> anyhow::Result<()> {
         memory_mb = limits.memory_mb,
         job_starts_per_minute = job_starts,
         jobs_running_per_app = jobs_running,
+        calls_per_app,
         "app limit ceilings"
     );
 
@@ -548,6 +553,7 @@ async fn main() -> anyhow::Result<()> {
         apps,
         mfa,
         limits,
+        turns: Arc::new(toolsite::runtime::turns::Turns::new(calls_per_app)),
         jobs: Arc::new(toolsite::platform::schedule::Jobs::new(job_starts).with_running_per_app(jobs_running)),
         stores: toolsite::state::Stores::new(backend, runner, settings.secret_key.as_deref())
             .unwrap_or_else(|why| refuse(&why)),
@@ -870,6 +876,7 @@ fn run_user_command(
         apps: None,
         mfa: toolsite::accounts::mfa::Settings::off(),
         limits: Default::default(),
+        turns: Default::default(),
         jobs: Default::default(),
         stores,
     };

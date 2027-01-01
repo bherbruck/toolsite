@@ -503,7 +503,7 @@ pub(crate) async fn execute_job(state: &AppState, app: &str, name: &str) -> Resu
     let owned_app = app.to_string();
     let outcome = tokio::task::spawn_blocking(move || {
         // No identity: a scheduled run is the app acting on its own behalf.
-        runtime.handle_at(config, &owned_app, handler.generation, &handler.wasm, None, request, guards)
+        runtime.handle_at(config, &owned_app, handler.generation, &handler.wasm, None, request, guards, None)
     })
     .await;
 

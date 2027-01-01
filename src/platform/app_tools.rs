@@ -377,8 +377,11 @@ pub async fn call(
     let visitor = user.map(|user| crate::runtime::wasm::User { id: user.id, email: user.email });
     let guards = crate::runtime::limits::of(config, app).await.request;
     let (runtime, config, owned_app) = (runtime.clone(), config.clone(), app.to_string());
+    let Ok(turn) = config.turns.take_within(app, crate::runtime::turns::MAX_WAIT).await else {
+        return refusal(format!("{app} is busy, try again in a moment"));
+    };
     let outcome = tokio::task::spawn_blocking(move || {
-        runtime.handle_at(config, &owned_app, handler.generation, &handler.wasm, visitor, request, guards)
+        runtime.handle_at(config, &owned_app, handler.generation, &handler.wasm, visitor, request, guards, turn)
     })
     .await;
     let response = match outcome {

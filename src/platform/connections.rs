@@ -142,8 +142,11 @@ async fn deliver(
     };
     let (runtime, config, app, user, conn) =
         (state.runtime.clone(), state.config.clone(), app.to_string(), guest_user(visitor), conn.to_string());
+    // Waits without giving up: events are never dropped, and a connection
+    // whose events are behind is not read from.
+    let turn = state.config.turns.take(&app).await;
     tokio::task::spawn_blocking(move || {
-        runtime.connection_event(config, &app, handler.generation, &handler.wasm, user, &conn, event, guards)
+        runtime.connection_event(config, &app, handler.generation, &handler.wasm, user, &conn, event, guards, turn)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -185,7 +188,12 @@ pub async fn open(
         .map_err(Refusal::Full)?;
     let takes = {
         let (runtime, app) = (state.runtime.clone(), app.clone());
-        tokio::task::spawn_blocking(move || runtime.takes_connections(&app, handler.generation, &handler.wasm)).await
+        let turn = state.config.turns.take(&app).await;
+        tokio::task::spawn_blocking(move || {
+            let _turn = turn;
+            runtime.takes_connections(&app, handler.generation, &handler.wasm)
+        })
+        .await
     };
     match takes {
         Ok(Ok(true)) => {}
