@@ -1,4 +1,4 @@
-name: Railway container
+name: Main container
 
 on:
   workflow_dispatch:
@@ -37,7 +37,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
-      - name: Build the Linux image for Railway
+      - name: Build the Linux image
         run: |
           docker buildx build --platform linux/amd64 --load \
             --cache-from type=gha,scope=railway \
@@ -55,7 +55,8 @@ jobs:
           set -euo pipefail
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker tag toolsite:smoke "$image:railway-$GITHUB_SHA"
-          docker push "$image:railway-$GITHUB_SHA"
-          docker tag toolsite:smoke "$image:railway"
-          docker push "$image:railway"
+          # The railway names came first, and existing deployments pull them.
+          for tag in "main-$GITHUB_SHA" "railway-$GITHUB_SHA" main railway; do
+            docker tag toolsite:smoke "$image:$tag"
+            docker push "$image:$tag"
+          done

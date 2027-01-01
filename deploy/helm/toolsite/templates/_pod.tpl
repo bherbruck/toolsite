@@ -5,13 +5,13 @@
 {{- $worker := ne .pool "" -}}
 {{- $tag := $values.image.tag | default (printf "v%s" .root.Chart.AppVersion) -}}
 {{- if and $values.workers.enabled (or (not $values.image.tag) (has $tag (list "0.1.0" "v0.1.0"))) -}}
-  {{- fail "workers.enabled requires a worker-capable image.tag, for example railway" -}}
+  {{- fail "workers.enabled requires a worker-capable image.tag, for example main" -}}
 {{- end -}}
 {{- if and $values.workers.enabled (not $values.existingSecret) -}}
   {{- fail "workers.enabled requires existingSecret with shared database, site key and bucket settings" -}}
 {{- end -}}
 automountServiceAccountToken: false
-{{- if and (or (eq $tag "railway") (hasPrefix "railway-" $tag)) (eq $values.image.repository "ghcr.io/bherbruck/toolsite") }}
+{{- if and (or (has $tag (list "main" "railway")) (hasPrefix "main-" $tag) (hasPrefix "railway-" $tag)) (eq $values.image.repository "ghcr.io/bherbruck/toolsite") }}
 nodeSelector:
   kubernetes.io/arch: amd64
 {{- end }}
@@ -25,7 +25,7 @@ securityContext:
 containers:
   - name: toolsite
     image: "{{ $values.image.repository }}:{{ $tag }}"
-    {{- if eq $tag "railway" }}
+    {{- if has $tag (list "main" "railway") }}
     imagePullPolicy: Always
     {{- end }}
     securityContext:

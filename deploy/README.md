@@ -85,7 +85,7 @@ kubectl rollout status deployment/my-tools-toolsite
 kubectl exec -it deployment/my-tools-toolsite -- toolsite user add you@example.com --admin
 ```
 
-The chart uses the published image matching its app version. Override `image.repository` and `image.tag` to use your own build. Use `storage.existingClaim` for an existing volume writable by UID 10001. Use `existingSecret` to read `TOOLSITE_SECRET_KEY` from a Secret in the same namespace. Uninstalling retains the claim. To reattach it on reinstall set `storage.existingClaim=my-tools-toolsite`.
+The chart uses the published image matching its app version. Set `image.tag=main` for the newest build of the `main` branch, or `main-<full commit>` to stay on one build. Both are Linux amd64 only. Override `image.repository` and `image.tag` to use your own build. Use `storage.existingClaim` for an existing volume writable by UID 10001. Use `existingSecret` to read `TOOLSITE_SECRET_KEY` from a Secret in the same namespace. Uninstalling retains the claim. To reattach it on reinstall set `storage.existingClaim=my-tools-toolsite`.
 
 For [autoscaling worker pools](helm/README.md#autoscaling-worker-pools), configure shared storage and a site key before enabling workers. The chart runs a single server by default.
 
