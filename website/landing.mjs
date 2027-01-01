@@ -30,7 +30,7 @@ export function landing({docsUrl,repo,arrow}) {
 <section class="start" id="setup"><div class="wrap"><h2>Set up Toolsite with AI.</h2>
   <p>Paste this prompt into your assistant. It’ll help you choose between your computer and a server.</p>
   <div class="setup-prompt">
-    <p id="setup-text">Read https://toolsite.ai/start.md and walk me through self-hosting Toolsite. Ask one question at a time and help me connect my AI assistant.</p>
+    <p id="setup-text">Read <a href="/start.md">https://toolsite.ai/start.md</a> and walk me through self-hosting Toolsite. Ask one question at a time and help me connect my AI assistant.</p>
     <button hidden class="button" id="copy-setup" aria-live="polite">Copy prompt</button>
   </div>
   <div class="actions"><a class="text-link" href="/start.md">Read the agent guide ${arrow}</a><a class="text-link" href="${docsUrl}/deploy/">Choose a host ${arrow}</a><a class="text-link" href="${docsUrl}/plugins/">Connect your assistant ${arrow}</a></div>
